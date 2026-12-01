@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { Studio, useDark } from './ModelViewer';
 import { extents, grounds, pieces, wallsOf, type Building, type Piece } from '@/lib/building';
+import { STATIC } from '@/lib/site';
 
 type Controls = ComponentRef<typeof OrbitControls>;
 
@@ -148,12 +149,13 @@ function Fit({ b }: { b: Building }) {
   return null;
 }
 
-export default function BuildingViewer({ b }: { b: Building }) {
+/** Roof and floors live in the page, so the assistant can change them too; hidden counts top floors, so a taller pasted building shows every floor. */
+type Look = { roof: boolean; setRoof: (on: boolean) => void; hidden: number; setHidden: (n: number) => void };
+
+export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden }: { b: Building } & Look) {
   const dark = useDark();
   const controls = useRef<Controls>(null);
   const scene = useRef<THREE.Scene>(null);
-  const [roof, setRoof] = useState(true);
-  const [hidden, setHidden] = useState(0); // top floors hidden; counting from the top keeps every floor shown when a taller building is pasted
   const [ifc, setIfc] = useState<string | null>(null); // the IFC download: 'busy', or why it failed
   const shownLevels = Math.max(1, b.levels.length - hidden);
   const shown = useMemo(() => ({ ...b, levels: b.levels.slice(0, shownLevels) }), [b, shownLevels]);
@@ -259,10 +261,12 @@ export default function BuildingViewer({ b }: { b: Building }) {
           </button>
         )}
         <button type="button" onClick={download}>Download .glb</button>
-        <button type="button" onClick={downloadIfc} disabled={ifc === 'busy'}
-          title="For Revit: storeys, walls with their thickness, doors, windows, floors, roof and grid lines. No furniture, stairs, parapet, site or colours.">
-          {ifc === 'busy' ? 'Making .ifc…' : 'Download .ifc'}
-        </button>
+        {!STATIC && ( /* the IFC is written by the server; the static copy has none */
+          <button type="button" onClick={downloadIfc} disabled={ifc === 'busy'}
+            title="For Revit: storeys, walls with their thickness, doors, windows, floors, roof and grid lines. No furniture, stairs, parapet, site or colours.">
+            {ifc === 'busy' ? 'Making .ifc…' : 'Download .ifc'}
+          </button>
+        )}
       </div>
     </section>
   );

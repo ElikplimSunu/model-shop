@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { ENGINES, PICTURE_ENGINES, type Engine, type GenerationInput, type PictureEngine } from '@/types/3d-model';
+import { OFFLINE, STATIC } from '@/lib/site';
 
 export type Quality = 'draft' | 'high';
 
@@ -61,6 +62,7 @@ export default function InputHandler({ onSubmit, isLoading }: InputHandlerProps)
 
   const makePicture = async () => {
     if (!text.trim()) return setProblem('Describe the object first.');
+    if (STATIC) return setProblem(OFFLINE);
     setDrawing(true); setProblem(null); setPicture(null);
     const r = await fetch('/api/generate-image', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: text.trim(), engine: painter }),

@@ -344,3 +344,40 @@ button, input, textarea { font: inherit; color: inherit; }
 .floors li[data-state="walls"] .num, .floors li[data-state="furniture"] .num { color: var(--red); }
 .floors a { font-size: 11px; color: var(--ink-2); }
 .floors small { width: 100%; font-size: 11px; color: var(--ink-3); }
+
+/* ---------- assistant ---------- */
+/* A closed tab at the bottom right; open, a panel with the chat. The runtime reads the --ns-* colours.
+   White text sits on --ns-primary and --ns-accent, so both stay the light-mode red (4.5:1 or more) in dark mode too. */
+.assistant { position: fixed; right: 16px; bottom: 16px; z-index: 50; max-width: calc(100vw - 32px); }
+.assistant > summary { cursor: pointer; list-style: none; margin-left: auto; width: max-content; padding: 8px 14px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; background: var(--ink); color: var(--paper); }
+.assistant > summary::-webkit-details-marker { display: none; }
+.assistant[open] > summary { background: var(--red); color: var(--on-red); }
+.assistant > section { width: 440px; max-width: 100%; max-height: calc(100dvh - 90px); overflow: auto; margin-top: 8px; padding: 16px; background: var(--sheet); border: 1px solid var(--rule); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18); display: grid; gap: 8px; }
+#agent-app {
+  --ns-font: var(--font-sans), system-ui, sans-serif;
+  --ns-bg: var(--sheet);
+  --ns-fg: var(--ink);
+  --ns-primary: #b93c16;
+  --ns-accent: #b93c16;
+  --ns-border: var(--rule);
+  --ns-panelbg: var(--sheet);
+  --ns-msgbg: var(--well);
+  --ns-muted: var(--ink-2);
+}
+/* Heights only once the runtime has mounted, so a failed load leaves no empty box. */
+#agent-app.ns-composed-app [data-ns-slot="chat"] { height: 420px; }
+#agent-app.ns-composed-app [data-ns-slot="agents"] { max-height: 160px; overflow: auto; margin-top: 8px; }
+#agent-app .ns-chat { background: var(--ns-bg); }
+/* From the skill's assistant.css: undo site-wide rules that reach the runtime's own controls. */
+#agent-app input[type="checkbox"], #agent-app input[type="radio"] { width: auto; }
+#agent-app .ns-header { flex-wrap: wrap; }
+#agent-app .ns-settings-body label { margin: 4px 0; font-weight: 400; }
+#agent-app .ns-w-label { font-family: inherit; }
+#agent-app .ns-widget label { margin: 0; }
+#agent-app .ns-w-radio label, #agent-app .ns-w-multi label, #agent-app .ns-w-toggle { font-weight: 400; }
+#agent-app .ns-w-toggle { font-size: 13px; }
+#agent-app button { margin: 0; }
+#agent-app .ns-w-choice { color: var(--ns-fg); }
+#agent-app .ns-msg { overflow-wrap: break-word; }
+body > dialog h2 { margin: 0 0 12px; font: 600 1.15em var(--font-sans), system-ui, sans-serif; }
+body > dialog button { margin-right: 8px; }

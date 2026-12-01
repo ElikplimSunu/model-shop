@@ -25,6 +25,7 @@ The heavy AI work runs on rented GPUs (graphics cards that do the maths for AI m
 - [The models](#the-models)
 - [Set it up from scratch](#set-it-up-from-scratch)
 - [Run it](#run-it)
+- [The assistant](#the-assistant)
 - [Test it](#test-it)
 - [Project structure](#project-structure)
 - [Costs and speed](#costs-and-speed)
@@ -313,6 +314,32 @@ uv run tools/read_drawing.py <job folder>
 
 It needs `ANTHROPIC_API_KEY` in the environment and writes `status.json`, `building.json` and `check-<n>.jpg` into the job folder. Development flags: `--stop-after sort` or `--stop-after find` stops early, `--yes` reads every floor found without waiting, `--only <names>` reads only the named plans, `--cap <dollars>` changes the spending cap (15 dollars unless you set it), and `--boxes <json>` skips step 1 with plan positions you already know.
 
+## The assistant
+
+The **Ask Model Shop** tab at the bottom right of every page opens a chat assistant. On the Buildings page it reads the building on screen and answers questions about its sizes, switches samples, changes the numbers, lifts the roof and shows single floors. It can undo its own changes. It cannot make models from photos or read drawings: those stay with the page's own buttons.
+
+It is an open agentic website in the sense of the [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic-web) spec: an agent network described in a file (`public/model_shop.hocon`, built into `public/model_shop.network.json`), a browser runtime that runs it (`public/runtime/`, copied unchanged from that repository's agentify-website skill), and five actions the network can take on the page (`public/site-actions.js`). Each action calls the same code the page's own controls use (`window.ModelShop.page`, set in `app/buildings/page.tsx`), so the assistant follows the page's rules: a building it sends is checked like one typed into the Numbers box, and a refusal changes nothing.
+
+The chat runs in the visitor's browser with the visitor's own AI provider. In **⚙ AI model settings**, select **Connect with Otari** (or another provider and its key). Nothing goes through a Model Shop server, and Model Shop pays for nothing.
+
+After changing the network or the manifest, rebuild and check them:
+
+```bash
+node <agentify-website skill folder>/scripts/build_network.mjs public/model_shop.hocon --manifest public/agent-manifest.json
+```
+
+The skill folder is `skills/agentify-website` in a clone of the agentic-web repository. The build also writes `public/agent-mcp.json`, `public/.well-known/` and `public/bridge/`; do not edit those by hand.
+
+### The static copy
+
+The Buildings page, the How it works page and the assistant need no server, so they also work as plain files, for static hosting such as GitHub Pages:
+
+```bash
+pnpm run build:static
+```
+
+This writes the site to `out/`, for serving from the `/model-shop/` folder of a host. It leaves out the `/api` routes, so in this copy the Objects page opens `.glb` files and the sample mug only, and the Buildings page has no drawing reader and no `.ifc` download; each says so where its button would be. To try it on this computer, serve a folder that holds `out/` renamed to `model-shop/` (with the skill's `scripts/serve_site.mjs`, or any static server), and open `http://127.0.0.1:8080/model-shop/`.
+
 ## Test it
 
 ```bash
@@ -331,14 +358,20 @@ This checks the `.ifc` writer on the three samples and two harder buildings (thi
 pnpm exec vitest run
 ```
 
-This runs every test file; today the `lib` tests above are the only ones. `pnpm test` starts the same runner in watch mode (it reruns the tests whenever a file changes).
+This runs every test file: the `lib` tests above, and `app/buildings/page.test.tsx`, which works the Buildings page through the assistant's page object (samples, new numbers, a refused building, the roof and floors, undo) and checks the page after each step. `pnpm test` starts the same runner in watch mode (it reruns the tests whenever a file changes).
+
+```bash
+node --test tools/test_agent.mjs
+```
+
+This runs the assistant's network with the real browser runtime and a scripted model in place of an AI provider, so it sends nothing anywhere: the front agent gets all five page actions within the skill's size limit per call, a scripted turn reaches the page exactly as asked, arguments outside an action's rules never reach the page, and every action refuses with a reason away from the Buildings page.
 
 ```bash
 pnpm run lint
 pnpm exec tsc --noEmit
 ```
 
-Lint (a scan for common code mistakes) and type checks (TypeScript checking that every value is used as its declared type). Both report errors in the three old test files; lint also flags one old line in `app/api/generate-model/route.ts`.
+Lint (a scan for common code mistakes) and type checks (TypeScript checking that every value is used as its declared type). Both pass with no errors. Lint skips the copied runtime in `public/runtime/`.
 
 **On Modal**, `modal run <file>::check_imports` is a cheap check, on a CPU, that an app's image builds and its libraries load.
 
@@ -348,10 +381,12 @@ There is no CI workflow (continuous integration: checks that run by themselves o
 
 ```text
 app/
-  layout.tsx                    Page frame: fonts, tab titles, the shared header
+  layout.tsx                    Page frame: fonts, tab titles, the shared header, the assistant
+  assistant.tsx                 The Ask Model Shop panel, where the browser runtime mounts the chat
   workshop.tsx                  Header and page links; holds the run log and the GPU job across pages
   page.tsx                      Objects page, with the waiting panel and run log
-  buildings/page.tsx            Buildings page: samples, the numbers editor, the floor summary
+  buildings/page.tsx            Buildings page: samples, the numbers editor, the floor summary, the assistant's page object
+  buildings/page.test.tsx       Tests the page object the assistant works through
   buildings/layout.tsx          The Buildings tab title
   how-it-works/page.tsx         How it works page
   api/generate-image/route.ts   Description to picture (Z-Image Turbo or FLUX.1 [dev])
@@ -368,16 +403,24 @@ app/
 lib/
   building.ts                   A building as numbers, turned into exact 3D pieces; plain-word checks
   building.test.ts              Tests for building.ts
+  agent.ts                      What the assistant reads about a building; the Numbers box's check
+  site.ts                       Full app or static copy: the base path, and the note where a server is needed
   cursor-swarm.js               Animation library that draws the How it works sheet (vendored: copied in, not installed)
 types/3d-model.ts               Request types, and the lists of 3D models and picture models
 tools/read_drawing.py           The drawing reader (Python, run with uv)
 tools/to_ifc.py                 A building to IFC2X3 for Revit (IfcOpenShell, run with uv)
 tools/check_ifc.py              Checks to_ifc.py on five buildings: validator rules, sizes, walls, holes, grids
+tools/test_agent.mjs            Runs the assistant's network with a scripted model
 trellis_modal.py                TRELLIS.2 on Modal, with Draft and High
 trellis1_modal.py               TRELLIS v1 on Modal (and the unused text model)
 hunyuan3d_modal.py              Hunyuan3D-2.1 on Modal
 zimage_modal.py                 Z-Image Turbo on Modal
 public/samples/                 The sample mug: its photo and a ready-made TRELLIS.2 model
+public/model_shop.hocon         The assistant's agent network (source); model_shop.network.json is built from it
+public/agent-manifest.json      The assistant's manifest: network, default AI router, actions
+public/site-actions.js          The five actions the assistant can take on the Buildings page
+public/site.js                  Boots the browser runtime in the Ask Model Shop panel
+public/runtime/                 The browser runtime, copied unchanged from the agentify-website skill (Apache 2.0)
 docs/                           Images for this README
 ```
 
@@ -484,6 +527,8 @@ All figures were measured on this project, with one or a few runs each; the sing
 
 **Libraries**: [Next.js](https://nextjs.org), [React](https://react.dev), [three.js](https://threejs.org), [React Three Fiber and drei](https://github.com/pmndrs/react-three-fiber), [Tailwind CSS](https://tailwindcss.com), [Gradio's JavaScript client](https://www.npmjs.com/package/@gradio/client) (for the Hugging Face fallback), [Modal](https://modal.com) and FastAPI for the GPU apps, and [pdfplumber](https://github.com/jsvine/pdfplumber), Pillow and Anthropic's Python SDK for the drawing reader. Tests use [Vitest](https://vitest.dev) and Testing Library.
 
+**Assistant runtime**: the browser runtime and the network format from Cognizant AI Lab's [agentic-web](https://github.com/cognizant-ai-labs/agentic-web) repository (agentify-website skill, copied at commit f8a4713), under the Apache License 2.0, kept with its licence in `public/runtime/LICENSE.txt`. `public/site.js` and the assistant's styles start from the same skill's templates.
+
 **Animation**: [cursor-swarm.js](https://github.com/ZhengLinLei/cursor-swarm.js) by ZhengLinLei, vendored in `lib/cursor-swarm.js` with its licence notice at the top of the file.
 
 **Fonts**: IBM Plex Sans, IBM Plex Mono and Instrument Serif, through Google Fonts.
@@ -497,4 +542,4 @@ All figures were measured on this project, with one or a few runs each; the sing
 
 ## Licence
 
-Model Shop's own code is under the [MIT licence](LICENSE). The AI models it calls, the vendored `lib/cursor-swarm.js` and the photos above keep their own licences (see [The models](#the-models) and [Credits](#credits)).
+Model Shop's own code is under the [MIT licence](LICENSE). The AI models it calls, the vendored `lib/cursor-swarm.js`, the assistant runtime in `public/runtime/` (Apache 2.0) and the photos above keep their own licences (see [The models](#the-models) and [Credits](#credits)).

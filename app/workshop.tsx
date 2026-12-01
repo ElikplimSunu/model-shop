@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { createContext, useContext, useRef, useState } from 'react';
 import type { Engine, GenerationInput, GenerateModelResponse } from '@/types/3d-model';
 import type { Quality } from './components/InputHandler';
+import { BASE, OFFLINE, STATIC } from '@/lib/site';
 
 export type Kind = 'photo' | 'text' | 'file';
 // ponytail: runs live only in this tab's memory (GLBs are 2 to 36 MB each); add storage if people want them back later
@@ -47,7 +48,7 @@ export default function Workshop({ children }: { children: React.ReactNode }) {
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<Problem>(null);
   const lastDone = useRef<Partial<Record<Engine, number>>>({}); // per engine: each model has its own GPU
-  const path = usePathname();
+  const path = usePathname().replace(/(.)\/$/, '$1'); // the static copy's paths end in a slash (trailingSlash)
 
   const addRun = (run: Omit<Run, 'id'>) => {
     const id = Date.now();
@@ -59,6 +60,7 @@ export default function Workshop({ children }: { children: React.ReactNode }) {
   };
 
   const submit = async (input: GenerationInput, quality: Quality, engine: Engine) => {
+    if (STATIC) return setError({ message: OFFLINE });
     const kind = input.type === 'image' ? 'photo' : 'text';
     const started = Date.now();
     const high = quality === 'high';
@@ -101,9 +103,9 @@ export default function Workshop({ children }: { children: React.ReactNode }) {
   };
 
   const openSample = async () => {
-    const blob = await fetch('/samples/mug.glb').then((r) => (r.ok ? r.blob() : null)).catch(() => null);
+    const blob = await fetch(`${BASE}/samples/mug.glb`).then((r) => (r.ok ? r.blob() : null)).catch(() => null);
     if (!blob) return setError({ message: 'The sample is missing from public/samples.' });
-    addRun({ kind: 'file', label: 'Sample: mug (TRELLIS.2)', url: URL.createObjectURL(blob), bytes: blob.size, ref: '/samples/mug.jpg' });
+    addRun({ kind: 'file', label: 'Sample: mug (TRELLIS.2)', url: URL.createObjectURL(blob), bytes: blob.size, ref: `${BASE}/samples/mug.jpg` });
   };
 
   const shop: Shop = { runs, active: runs.find((r) => r.id === activeId) ?? null, setActiveId, job, error, setError, submit, openFile, openSample };

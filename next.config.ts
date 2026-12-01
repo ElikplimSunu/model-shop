@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
 
-const nextConfig: NextConfig = {
-  /* config options here */
-};
+// `pnpm build:static` writes a plain-files copy of the site to out/ for static hosting such as GitHub Pages.
+// It has no server, so every route.ts (the /api handlers) is left out: only .tsx files become pages.
+const nextConfig: NextConfig = process.env.NEXT_PUBLIC_STATIC === "1"
+  ? { output: "export", basePath: process.env.NEXT_PUBLIC_BASE_PATH || undefined, pageExtensions: ["tsx"], trailingSlash: true, images: { unoptimized: true } }
+  : {};
 
 export default nextConfig;
