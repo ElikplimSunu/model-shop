@@ -31,6 +31,7 @@ The heavy AI work runs on rented GPUs (graphics cards that do the maths for AI m
 - [Security](#security)
 - [Limitations](#limitations)
 - [Credits](#credits)
+- [Licence](#licence)
 
 ## What it does
 
@@ -493,3 +494,7 @@ All figures were measured on this project, with one or a few runs each; the sing
 - The sample mug photo: ["Bucharest mug (Unsplash)"](https://commons.wikimedia.org/wiki/File:Bucharest_mug_(Unsplash).jpg), by Alexandru Stavrică, CC0, Wikimedia Commons.
 
 **Test drawings**: a 12-floor office building drawing set (third-party, not in the repository).
+
+## Licence
+
+Model Shop's own code is under the [MIT licence](LICENSE). The AI models it calls, the vendored `lib/cursor-swarm.js` and the photos above keep their own licences (see [The models](#the-models) and [Credits](#credits)).
