@@ -6,6 +6,7 @@
 
     uv run tools/read_drawing.py <job dir>          # the job dir holds input.pdf; writes status.json, building.json, check-<n>.jpg
 
+First a free check stops a PDF with no dimension numbers stored as text (it could never be measured).
 The steps: 1 sort the pages (Claude looks at every sheet), 2 find each floor (grid lines and scale
 measured from the PDF's own text, never the written scale), 3 walls, doors and windows and 4 furniture (one Claude
 reading each per floor, then the walls measured from the drawing's own lines, free), 5 stack the floors by their
@@ -242,6 +243,24 @@ def measure_scale(words, gx):
             if 1.5 <= bay / unit <= 15:
                 return unit / r, len(g), {1000: 'mm', 100: 'cm', 1: 'm'}[unit]
     raise Stop('no dimension between the grid lines reads as a grid bay of 1.5 to 15 m')
+
+
+def text_check(path):
+    """Free, before the paid sorting: step 2 measures every floor from dimension numbers stored as text,
+    so a set with none (a scan, or numbers drawn as lines) is stopped here instead of after sorting."""
+    import pypdfium2 as pdfium  # comes with pdfplumber; under a second for 107 pages
+    with PDFIUM:
+        doc = pdfium.PdfDocument(path)
+        best = max((sum(1 for w in doc[i].get_textpage().get_text_range().split() if NUMBER.fullmatch(w))
+                    for i in range(len(doc))), default=0)
+        doc.close()
+    # ponytail: counts number-like words on the best page, not on the plans; a set that passes can still stop at step 2
+    # (after sorting) as before. Best page on 1 Dec: the two sets step 2 reads, 72 and 63; a set with its numbers drawn as lines, 1.
+    if best < 5:
+        raise Stop('no page of this PDF has its dimension numbers stored as text (a scan, or numbers drawn as lines), '
+                   'so no floor can be measured. Nothing was charged. A PDF exported so that its numbers can be '
+                   'selected with the cursor would work')
+    return best
 
 
 def find_floor(pdf, plan):
@@ -502,6 +521,8 @@ def main():
 def run(job, a):
     import pdfplumber
     pdf = pdfplumber.open(job.dir / 'input.pdf')
+    job.log('Checking that the numbers are text (free)', stage='check')
+    text_check(job.dir / 'input.pdf')
     client = None
     if not a.boxes or not a.stop_after:
         import anthropic
