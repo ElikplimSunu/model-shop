@@ -1,36 +1,77 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import BuildingViewer from '../components/BuildingViewer';
 import DrawingUpload from '../components/DrawingUpload';
-import { area, pretty, problems, SAMPLES, wallsOf, type Building } from '@/lib/building';
+import { pretty, problems, SAMPLES, type Building } from '@/lib/building';
+import { describe, levelFacts, read } from '@/lib/agent';
+import { OFFLINE, STATIC } from '@/lib/site';
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-
-function read(text: string): { b?: Building; issues: string[] } {
-  try {
-    const b = JSON.parse(text) as Building;
-    const issues = problems(b);
-    return issues.length ? { issues } : { b, issues };
-  } catch (e) {
-    return { issues: [`These numbers could not be read: ${e instanceof Error ? e.message : 'unknown error'}`] };
-  }
-}
+type Shown = { pick: number; view: string; text: string; good: Building };
 
 export default function Buildings() {
   const [pick, setPick] = useState(0);
   const [text, setText] = useState(() => pretty(SAMPLES[0]));
   const [good, setGood] = useState<Building>(SAMPLES[0]);
   const [view, setView] = useState('0'); // remounts the viewer for each new building
+  const [roof, setRoof] = useState(true);
+  const [hidden, setHidden] = useState(0); // top floors hidden
+  const undo = useRef<Shown[]>([]); // the buildings the assistant replaced, newest last
   const { issues } = read(text);
   const drawn = view.startsWith('drawing');
 
-  const choose = (i: number) => { setPick(i); setView(String(i)); setText(pretty(SAMPLES[i])); setGood(SAMPLES[i]); };
+  const show = ({ pick: p, view: v, text: t, good: g }: Shown) => { setPick(p); setView(v); setText(t); setGood(g); };
+  const fresh = () => { setRoof(true); setHidden(0); }; // a new building starts whole
+  const choose = (i: number) => { show({ pick: i, view: String(i), text: pretty(SAMPLES[i]), good: SAMPLES[i] }); fresh(); };
   const fromDrawing = useCallback((b: Building, id: string) => {
-    setPick(-1); setView(`drawing-${id}`); setText(pretty(b));
+    setPick(-1); setView(`drawing-${id}`); setText(pretty(b)); setRoof(true); setHidden(0);
     if (!problems(b).length) setGood(b);
   }, []);
   const edit = (t: string) => { setText(t); const r = read(t); if (r.b) setGood(r.b); };
+
+  // The assistant (public/site-actions.js) works the page through this object, with the page's own rules.
+  // Each method returns what the assistant sees next, or {ok: false, reason} with nothing changed.
+  useEffect(() => {
+    const now: Shown = { pick, view, text, good };
+    const state = (g: Building, page: Partial<Shown> = {}, look = { roof, floors: g.levels.length - hidden }) => {
+      const p = { ...now, ...page, good: g };
+      return describe(g, look, { sample: p.pick >= 0 ? SAMPLES[p.pick].name : null, fromDrawing: p.view.startsWith('drawing'), issues: read(p.text).issues });
+    };
+    const replace = (next: Shown) => { undo.current.push(now); show(next); return next; };
+    const w = window as unknown as { ModelShop?: object };
+    w.ModelShop = {
+      page: {
+        getState: () => state(good),
+        showSample: (name: string) => {
+          const i = SAMPLES.findIndex((s) => s.name === name);
+          if (i < 0) return { ok: false, reason: `There is no sample called "${name}". The samples are: ${SAMPLES.map((s) => s.name).join('; ')}.` };
+          fresh();
+          return state(SAMPLES[i], replace({ pick: i, view: String(i), text: pretty(SAMPLES[i]), good: SAMPLES[i] }), { roof: true, floors: SAMPLES[i].levels.length });
+        },
+        setBuilding: (json: string) => {
+          const r = read(json);
+          if (!r.b) return { ok: false, reason: `Nothing changed. ${r.issues.join(' ')}` };
+          // same view key, as when the visitor types: the camera stays where they put it
+          return state(r.b, replace({ pick: -1, view, text: pretty(r.b), good: r.b }), { roof, floors: Math.max(1, r.b.levels.length - hidden) });
+        },
+        undo: () => {
+          const last = undo.current.pop();
+          if (!last) return { ok: false, reason: 'There is no change of the assistant\'s left to undo.' };
+          show(last);
+          return state(last.good, last);
+        },
+        setView: ({ roof: on, floors }: { roof?: boolean; floors?: number }) => {
+          const n = good.levels.length;
+          if (floors !== undefined && !(Number.isInteger(floors) && floors >= 1 && floors <= n)) return { ok: false, reason: `floors must be a whole number from 1 to ${n}, the floors this building has.` };
+          if (on !== undefined) setRoof(on);
+          if (floors !== undefined) setHidden(n - floors);
+          return state(good, {}, { roof: on ?? roof, floors: floors ?? n - hidden });
+        },
+      },
+    };
+    return () => { delete w.ModelShop; };
+  });
 
   return (
     <div className="shop">
@@ -47,26 +88,27 @@ export default function Buildings() {
               ))}
             </ul>
           </div>
-          <DrawingUpload onBuilding={fromDrawing} />
+          {STATIC ? (
+            <div className="block">
+              <h2 className="label"><b>·</b>From a drawing</h2>
+              <p className="hint">{OFFLINE}</p>
+            </div>
+          ) : <DrawingUpload onBuilding={fromDrawing} />}
           <div className="block">
             <h2 className="label"><b>·</b>Measured</h2>
             <dl className="facts num">
-              {good.levels.map((lv) => {
-                const walls = wallsOf(lv);
-                const doors = (lv.openings ?? []).filter((o) => o.kind === 'door' || o.sill === undefined).length;
-                return (
-                  <div key={lv.name}>
-                    <dt>{lv.name}</dt>
-                    <dd>{area(lv.outline).toFixed(1)} m² · {count(walls.length, 'wall')} · {count(doors, 'door')} · {count((lv.openings?.length ?? 0) - doors, 'window')} · {lv.height.toFixed(2)} m high</dd>
-                  </div>
-                );
-              })}
+              {levelFacts(good).map((lv) => (
+                <div key={lv.name}>
+                  <dt>{lv.name}</dt>
+                  <dd>{lv.area_m2.toFixed(1)} m² · {count(lv.walls, 'wall')} · {count(lv.doors, 'door')} · {count(lv.windows, 'window')} · {lv.height_m.toFixed(2)} m high</dd>
+                </div>
+              ))}
             </dl>
             <p className="hint">Area is measured inside the wall centrelines. The .ifc download is for Revit: storeys, walls with their thickness, doors, windows, floors, roof and grid lines (both ways). It leaves out furniture, stairs, the parapet, the site and colours.</p>
           </div>
         </aside>
 
-        <BuildingViewer key={view} b={good} />
+        <BuildingViewer key={view} b={good} roof={roof} setRoof={setRoof} hidden={hidden} setHidden={setHidden} />
 
         <aside className="rail right">
           <div className="block grow">

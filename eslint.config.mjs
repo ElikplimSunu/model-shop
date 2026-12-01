@@ -14,6 +14,11 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // vendored third-party file, kept byte-for-byte
     "lib/cursor-swarm.js",
+    // the agentify-website skill's browser runtime, copied unchanged (Apache 2.0)
+    "public/runtime/**",
+    // local, gitignored: notes (with a clone of the challenge repo) and demo recordings
+    "handoff/**",
+    "demo/**",
   ]),
 ]);
 

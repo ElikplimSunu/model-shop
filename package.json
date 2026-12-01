@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "next dev -H 127.0.0.1",
     "build": "next build",
+    "build:static": "NEXT_PUBLIC_STATIC=1 NEXT_PUBLIC_BASE_PATH=/model-shop next build",
     "start": "next start -H 127.0.0.1",
     "lint": "eslint",
     "test": "vitest"

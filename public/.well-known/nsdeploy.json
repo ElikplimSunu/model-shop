@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "model_shop",
+      "front_man": "model_shop_guide",
+      "aliases": [
+        "model_shop",
+        "model_shop_guide"
+      ],
+      "url": "model_shop"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

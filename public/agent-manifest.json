@@ -1,0 +1,80 @@
+{
+  "brand": "Model Shop Assistant",
+  "networks": [
+    {
+      "name": "model_shop",
+      "front_man": "model_shop_guide",
+      "hocon": "./model_shop.network.json",
+      "description": "Ask about the building on the Buildings page, and have the assistant switch samples, change its numbers and change the 3D view.",
+      "tags": [
+        "agentified-website"
+      ],
+      "sample_queries": [
+        "How big is this building, and how many windows does each floor have?",
+        "Show me the two-storey house and lift the roof so I can see inside.",
+        "Make the ground floor 3.2 m high.",
+        "Undo that change.",
+        "Turn this photo of my chair into a 3D model."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Local agents and page-local actions only."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "model_shop",
+    "front_man": "model_shop_guide",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#b93c16"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "model_shop",
+        "front_man": "model_shop_guide",
+        "aliases": [
+          "model_shop",
+          "model_shop_guide"
+        ],
+        "url": "model_shop"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_building",
+      "show_sample",
+      "set_building",
+      "set_view",
+      "undo"
+    ]
+  }
+}

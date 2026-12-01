@@ -1,0 +1,10 @@
+{
+  "networks": [
+    {
+      "name": "model_shop"
+    }
+  ],
+  "actions": {
+    "version": 1
+  }
+}
