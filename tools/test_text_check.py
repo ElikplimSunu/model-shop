@@ -37,8 +37,8 @@ def check(text):
             return str(e)
 
 
-assert check('3275 7800 7800 7800 34725 GF PLAN') == 5  # dimensions as text: passes, and counts them
-assert 'Nothing was charged' in check('7,800 7.80 GF PLAN 1:100')  # two numbers: stops
-assert 'Nothing was charged' in check('Scale 1:100 Date 2024.04 L2-A01-001')  # a title block only (the 30 Nov set)
+assert check('2400 6000 6000 6000 20400 FIRST FLOOR PLAN') == 5  # dimensions as text: passes, and counts them
+assert 'Nothing was charged' in check('6,000 6.00 FIRST FLOOR PLAN 1:50')  # two numbers: stops
+assert 'Nothing was charged' in check('Scale 1:50 Date 2025.06 A-101')  # a title block only
 assert 'Nothing was charged' in check('')  # no text at all (a scan)
 print('text check: 4 cases pass')
