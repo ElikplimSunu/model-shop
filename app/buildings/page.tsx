@@ -8,7 +8,7 @@ import { describe, levelFacts, read } from '@/lib/agent';
 import { OFFLINE, STATIC } from '@/lib/site';
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-type Shown = { pick: number; view: string; text: string; good: Building };
+type Shown = { pick: number; view: string; text: string; good: Building; roof: boolean; hidden: number };
 
 export default function Buildings() {
   const [pick, setPick] = useState(0);
@@ -17,61 +17,62 @@ export default function Buildings() {
   const [view, setView] = useState('0'); // remounts the viewer for each new building
   const [roof, setRoof] = useState(true);
   const [hidden, setHidden] = useState(0); // top floors hidden
-  const undo = useRef<Shown[]>([]); // the buildings the assistant replaced, newest last
   const { issues } = read(text);
   const drawn = view.startsWith('drawing');
 
-  const show = ({ pick: p, view: v, text: t, good: g }: Shown) => { setPick(p); setView(v); setText(t); setGood(g); };
-  const fresh = () => { setRoof(true); setHidden(0); }; // a new building starts whole
-  const choose = (i: number) => { show({ pick: i, view: String(i), text: pretty(SAMPLES[i]), good: SAMPLES[i] }); fresh(); };
+  const choose = (i: number) => { setPick(i); setView(String(i)); setText(pretty(SAMPLES[i])); setGood(SAMPLES[i]); setRoof(true); setHidden(0); };
   const fromDrawing = useCallback((b: Building, id: string) => {
     setPick(-1); setView(`drawing-${id}`); setText(pretty(b)); setRoof(true); setHidden(0);
     if (!problems(b).length) setGood(b);
   }, []);
   const edit = (t: string) => { setText(t); const r = read(t); if (r.b) setGood(r.b); };
 
-  // The assistant (public/site-actions.js) works the page through this object, with the page's own rules.
+  // The assistant (public/site-actions.js) works the page through the object below, with the page's own rules.
+  // A model can send several calls in one reply, run with no redraw between them, so the object keeps what is
+  // on screen in `now` and updates it at once; after each redraw, `now` is set from the page again.
+  const now = useRef<Shown>({ pick: 0, view: '0', text: pretty(SAMPLES[0]), good: SAMPLES[0], roof: true, hidden: 0 });
+  useEffect(() => { now.current = { pick, view, text, good, roof, hidden }; });
+  const undo = useRef<Shown[]>([]); // what the assistant replaced, newest last
+
   // Each method returns what the assistant sees next, or {ok: false, reason} with nothing changed.
   useEffect(() => {
-    const now: Shown = { pick, view, text, good };
-    const state = (g: Building, page: Partial<Shown> = {}, look = { roof, floors: g.levels.length - hidden }) => {
-      const p = { ...now, ...page, good: g };
-      return describe(g, look, { sample: p.pick >= 0 ? SAMPLES[p.pick].name : null, fromDrawing: p.view.startsWith('drawing'), issues: read(p.text).issues });
+    const set = (next: Partial<Shown>) => {
+      const c = { ...now.current, ...next };
+      now.current = c;
+      setPick(c.pick); setView(c.view); setText(c.text); setGood(c.good); setRoof(c.roof); setHidden(c.hidden);
+      return c;
     };
-    const replace = (next: Shown) => { undo.current.push(now); show(next); return next; };
+    const state = (c = now.current) => describe(c.good, { roof: c.roof, floors: Math.max(1, c.good.levels.length - c.hidden) },
+      { sample: c.pick >= 0 ? SAMPLES[c.pick].name : null, fromDrawing: c.view.startsWith('drawing'), issues: read(c.text).issues });
+    const replace = (next: Partial<Shown>) => { undo.current.push(now.current); return state(set(next)); };
     const w = window as unknown as { ModelShop?: object };
     w.ModelShop = {
       page: {
-        getState: () => state(good),
+        getState: () => state(),
         showSample: (name: string) => {
           const i = SAMPLES.findIndex((s) => s.name === name);
           if (i < 0) return { ok: false, reason: `There is no sample called "${name}". The samples are: ${SAMPLES.map((s) => s.name).join('; ')}.` };
-          fresh();
-          return state(SAMPLES[i], replace({ pick: i, view: String(i), text: pretty(SAMPLES[i]), good: SAMPLES[i] }), { roof: true, floors: SAMPLES[i].levels.length });
+          return replace({ pick: i, view: String(i), text: pretty(SAMPLES[i]), good: SAMPLES[i], roof: true, hidden: 0 });
         },
         setBuilding: (json: string) => {
           const r = read(json);
           if (!r.b) return { ok: false, reason: `Nothing changed. ${r.issues.join(' ')}` };
-          // same view key, as when the visitor types: the camera stays where they put it
-          return state(r.b, replace({ pick: -1, view, text: pretty(r.b), good: r.b }), { roof, floors: Math.max(1, r.b.levels.length - hidden) });
+          // the same view key, as when the visitor types: the camera stays where they put it
+          return replace({ pick: -1, text: pretty(r.b), good: r.b });
         },
         undo: () => {
           const last = undo.current.pop();
-          if (!last) return { ok: false, reason: 'There is no change of the assistant\'s left to undo.' };
-          show(last);
-          return state(last.good, last);
+          return last ? state(set(last)) : { ok: false, reason: 'There is no change of the assistant\'s left to undo.' };
         },
         setView: ({ roof: on, floors }: { roof?: boolean; floors?: number }) => {
-          const n = good.levels.length;
+          const n = now.current.good.levels.length;
           if (floors !== undefined && !(Number.isInteger(floors) && floors >= 1 && floors <= n)) return { ok: false, reason: `floors must be a whole number from 1 to ${n}, the floors this building has.` };
-          if (on !== undefined) setRoof(on);
-          if (floors !== undefined) setHidden(n - floors);
-          return state(good, {}, { roof: on ?? roof, floors: floors ?? n - hidden });
+          return state(set({ ...(on !== undefined && { roof: on }), ...(floors !== undefined && { hidden: n - floors }) }));
         },
       },
     };
     return () => { delete w.ModelShop; };
-  });
+  }, []);
 
   return (
     <div className="shop">

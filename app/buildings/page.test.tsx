@@ -40,12 +40,20 @@ test('the assistant works the Buildings page through its own rules, and can undo
   expect(String(bad.reason)).toMatch(/wallThickness/);
   expect(numbers()).toBe(pretty(taller));
 
-  // undo walks back through the assistant's changes, then says there is nothing left
+  // undo walks back through the assistant's changes, roof and floors included, then says there is nothing left
   run('undo');
   expect(numbers()).toBe(pretty(SAMPLES[2]));
+  expect(view()).toBe(`${SAMPLES[2].name}|roof false|hidden 1`);
   run('undo');
   expect(numbers()).toBe(pretty(SAMPLES[0]));
+  expect(view()).toBe(`${SAMPLES[0].name}|roof true|hidden 0`);
   expect(page().undo()).toMatchObject({ ok: false });
+
+  // a model can send several calls in one reply, with no redraw between them: each sees the one before
+  let seen: Record<string, unknown> = {};
+  act(() => { page().showSample(SAMPLES[2].name); page().setView({ floors: 1 }); seen = page().getState(); });
+  expect(seen).toMatchObject({ sample: SAMPLES[2].name, view: { floors_shown: 1, floors: 2 } });
+  expect(view()).toBe(`${SAMPLES[2].name}|roof true|hidden 1`);
 
   // leaving the page takes the object away, so the actions refuse instead of acting on nothing
   unmount();
