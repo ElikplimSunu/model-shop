@@ -316,7 +316,7 @@ It needs `ANTHROPIC_API_KEY` in the environment and writes `status.json`, `build
 
 ## The assistant
 
-The **Ask Model Shop** tab at the bottom right of every page opens a chat assistant. On the Buildings page it reads the building on screen and answers questions about its sizes, switches samples, changes the numbers, lifts the roof and shows single floors. It can undo its own changes. It cannot make models from photos or read drawings: those stay with the page's own buttons.
+The **Ask Model Shop** tab at the bottom right of every page opens a chat assistant in a sheet on the right; on screens 1600 px and wider the page narrows beside it. On the Buildings page it reads the building on screen and answers questions about its sizes, switches samples, changes the numbers, lifts the roof and shows single floors. It can undo its own changes. It cannot make models from photos or read drawings: those stay with the page's own buttons.
 
 It is an open agentic website in the sense of the [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic-web) spec: an agent network described in a file (`public/model_shop.hocon`, built into `public/model_shop.network.json`), a browser runtime that runs it (`public/runtime/`, copied unchanged from that repository's agentify-website skill), and five actions the network can take on the page (`public/site-actions.js`). Each action calls the same code the page's own controls use (`window.ModelShop.page`, set in `app/buildings/page.tsx`), so the assistant follows the page's rules: a building it sends is checked like one typed into the Numbers box, and a refusal changes nothing.
 

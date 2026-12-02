@@ -51,6 +51,8 @@ export class AssistantMount {
       status.textContent = needsKey
         ? "Assistant needs your AI provider key. Add it in AI model settings below."
         : "Assistant connected to this page.";
+      // The header badge and the chat say this too, so the CSS keeps the line for screen readers only.
+      status.dataset.state = needsKey ? "key" : "ok";
       if (!needsKey) {
         AssistantMount.greet();
       }
