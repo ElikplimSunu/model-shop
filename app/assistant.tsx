@@ -17,12 +17,10 @@ function Assistant() {
   }, []);
   return (
     <details className="assistant">
-      <summary className="mono">Ask Model Shop</summary>
-      <section aria-labelledby="assistant-heading">
-        <h2 id="assistant-heading" className="label"><b>·</b>Ask Model Shop</h2>
-        <p className="hint">On the Buildings page it reads the building on screen, answers questions about its sizes, switches samples, changes the numbers, lifts the roof and shows single floors. It can undo its own changes.</p>
-        <p className="hint">Your messages and the building&apos;s numbers go to the AI provider you choose in the settings below.</p>
-        <p id="assistant-status" className="hint" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+      <summary>Ask Model Shop</summary>
+      <section aria-label="Ask Model Shop">
+        <p className="intro">Reads and changes the building on the Buildings page: its sizes, the samples, the roof, single floors, and undo. Your messages and the building&apos;s numbers go to the AI provider you pick in the settings below.</p>
+        <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
         <div id="agent-app">
           <div data-ns-slot="header" />
           <div data-ns-slot="chat" />
