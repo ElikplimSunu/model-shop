@@ -407,18 +407,21 @@ button, input, textarea { font: inherit; color: inherit; }
 #agent-app.ns-composed-app [data-ns-slot="chat"] > .ns-chat { min-height: 0; }
 
 /* header: model status and the developer switch, as a thin strip */
-#agent-app .ns-header { flex-wrap: wrap; gap: 10px; padding: 8px 20px; border-bottom: 1px solid var(--rule); }
+#agent-app .ns-header { flex-wrap: nowrap; gap: 10px; padding: 8px 20px; border-bottom: 1px solid var(--rule); }
 #agent-app .ns-title { display: none; }
 #agent-app .ns-llmbadge {
-  display: inline-flex; align-items: center; gap: 7px; margin-left: 0; padding: 0; border: 0; border-radius: 0; background: none;
-  font-family: var(--font-mono), monospace; font-size: 10.5px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2);
+  display: block; margin-left: 0; padding: 0; border: 0; border-radius: 0; background: none;
+  font-family: var(--font-mono), monospace; font-size: 10.5px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-2);
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-#agent-app .ns-llmbadge::before { content: ''; width: 6px; height: 6px; background: var(--ink-3); }
+#agent-app .ns-llmbadge::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 7px; vertical-align: 1px; background: var(--ink-3); }
+/* The runtime's text for a working model starts with its own dot, so it gets no square, only the green. */
+#agent-app .ns-llmbadge.real { color: var(--ok); }
+#agent-app .ns-llmbadge.real::before { display: none; }
 #agent-app .ns-llmbadge.error::before { background: var(--red); }
-#agent-app .ns-llmbadge.real::before { background: var(--ok); }
 #agent-app .ns-llmbadge.mock::before { background: var(--ink-2); }
 #agent-app .ns-devtoggle {
-  margin-left: auto; padding: 4px 8px; border: 1px solid var(--rule); background: none; color: var(--ink-3);
+  flex: none; margin-left: auto; padding: 4px 8px; border: 1px solid var(--rule); background: none; color: var(--ink-3);
   font-family: var(--font-mono), monospace; font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase;
 }
 #agent-app .ns-devtoggle:hover { color: var(--ink); border-color: var(--ink-3); }
