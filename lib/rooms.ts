@@ -10,14 +10,14 @@ export type Room = { name: string | null; number: string | null; labels: number;
 
 const MIN = 0.5; // m2: smaller gaps are ducts and leftovers between walls, not rooms
 const path = (pts: Point[]) => pts.map(([x, y]) => ({ x, y }));
-type Shape = [outline: Point[], holes: Point[][]];
-const net = ([outline, holes]: Shape) => area(outline) - holes.reduce((s, h) => s + area(h), 0);
+export type Shape = [outline: Point[], holes: Point[][]];
+export const net = ([outline, holes]: Shape) => area(outline) - holes.reduce((s, h) => s + area(h), 0);
 
 /** Every separate piece of `keep` once `cut` is taken away, pieces standing inside a hole included. */
-function shapes(keep: Point[][], cut: Point[][], fill: FillRule): Shape[] {
+export function shapes(keep: Point[][], cut: Point[][], fill: FillRule, type = cut.length ? ClipType.Difference : ClipType.Union): Shape[] {
   const left = new PolyTreeD(), out: Shape[] = [];
   try {
-    booleanOpDWithPolyTree(cut.length ? ClipType.Difference : ClipType.Union, keep.map(path), cut.map(path), left, fill, 6); // 6 decimals: a thousandth of a millimetre
+    booleanOpDWithPolyTree(type, keep.map(path), cut.map(path), left, fill, 6); // 6 decimals: a thousandth of a millimetre
   } catch { return []; } // corners millions of kilometres out overflow its whole numbers: no rooms, and the page carries on
   const ring = (p: PolyPathD) => (p.poly ?? []).map(({ x, y }): Point => [x, y]);
   const walk = (node: PolyPathD) => {

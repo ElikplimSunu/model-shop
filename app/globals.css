@@ -228,7 +228,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .viewbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px 14px; }
 .viewbar small { font-size: 13px; color: var(--ink-3); }
 .viewbar .field select { max-width: 190px; }
-.viewbar .get { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.viewbar .get { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; color: var(--ink-2); }
 .viewbar p { width: 100%; font-size: 14px; color: var(--bad); }
 .dim-label { display: block; padding: 1px 6px; border-radius: 3px; background: var(--sheet); color: var(--ink); font-size: 12px; line-height: 1.4; white-space: nowrap; pointer-events: none; box-shadow: 0 0 0 1px var(--rule); }
 
@@ -318,6 +318,9 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .plan .axis text { font-size: 12px; fill: var(--ink-2); }
 .plan .size path { fill: none; stroke: var(--ink-2); }
 
+.north { position: sticky; left: calc(100% - 52px); bottom: 8px; display: block; width: 44px; height: 44px; margin-top: -44px; overflow: visible; pointer-events: none; }
+.north path { fill: var(--ink); }
+.north text { fill: var(--ink); font-size: 9px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
 .scalebar { position: sticky; left: 12px; bottom: 8px; height: 20px; margin-top: -28px; padding-top: 1px; background: var(--well); color: var(--ink-2); font-size: 12px; line-height: 1.2; border: solid var(--ink-2); border-width: 0 1.5px 1.5px; text-align: center; }
 .sizes mark { padding: 1px 6px; border-radius: 3px; background: var(--mark); color: var(--on-mark); font-weight: 600; }
 .pair { display: inline-flex; }
@@ -427,7 +430,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
   .linkish { display: inline-block; padding: 11px 0; margin: -11px 0; }
   .viewbar .field, .viewbar .get { width: 100%; order: 1; }
   .viewbar .field select { max-width: none; }
-  .viewbar .get > * { flex: 1; }
+  .viewbar .get > button { flex: 1; }
   .prompt, .field select { font-size: 16px; } /* under 16px an iPhone zooms the page in */
 }
 @media (prefers-reduced-motion: reduce) {
