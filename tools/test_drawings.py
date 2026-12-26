@@ -176,10 +176,10 @@ with tempfile.TemporaryDirectory() as d:
     rd.run(job, argparse.Namespace(boxes=job.dir / 'input.boxes.json', only=None, stop_after=None, yes=True, cap=0, lines=True))
     back = json.loads((job.dir / 'building.json').read_text())['levels'][0]
     read = [o for o in back['openings'] if o['kind'] == 'door']
-    assert sorted(o.get('door', '?') for o in read) == ['double'] + ['single'] * (len(doors) - 3), read  # never a swing where none is drawn
+    assert sorted(o.get('door', '?') for o in read) == ['double', 'folding'] + ['single'] * (len(doors) - 3), read  # never a swing where none is drawn; the folding one is a gap with a tag, and the schedule says what it is
     d3 = [o for o in read if o.get('tag') == 'D3']
     assert d3 and all(o['width'] == 1.1 for o in d3), d3
     doubts = job.s['floors'][0]['doubts']
     assert sum('the schedule says 1.10 m' in m for m in doubts) == len(d3) and sum('D9: it is not in the schedule' in m for m in doubts) == 1, doubts
-    assert sum(', but ' in m for m in doubts) == 2, doubts  # the two doors no swing gave away: their tags say they are there
+    assert sum(', but ' in m for m in doubts) == 1, doubts  # the sliding door is not found: its tag says it is there
     print(f"ok  a door that slides or folds is not called a swing ({len(read)} of {len(doors)} doors found), a schedule's size wins, and what disagrees is listed")

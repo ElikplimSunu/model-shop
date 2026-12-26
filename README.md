@@ -335,7 +335,7 @@ uv run --quiet tools/draw_building.py public/samples/clinic.json <job folder>/in
 uv run tools/read_drawing.py <job folder> --lines --yes
 ```
 
-A second sign is needed before a part counts as sure: a wall is closely hatched, or holds a door, or (on a drawing that does not hatch its walls) meets others at both ends; a door has its swing; a window has its tag. Two bare lines on a drawing that hatches its walls are more often a desk or a stair, so they are left out and kept in a list. Where the windows carry tags, glass without one is left out too, and a tag with no window beside it gets one, of the size its fellows were measured at. What it could not place is listed as doubtful, never guessed. How good it is, as the mean F1 score of inside walls, doors and windows (1 is perfect):
+A second sign is needed before a part counts as sure: a wall is closely hatched, or holds a door, or (on a drawing that does not hatch its walls) meets others at both ends; a door has its swing; a window has its tag. A plain gap in a wall counts as a door in doubt, and where the other doors have swings only if a door tag stands by it. Two bare lines on a drawing that hatches its walls are more often a desk or a stair, so they are left out and kept in a list. Where the windows carry tags, glass without one is left out too, and a tag with no window beside it gets one, of the size its fellows were measured at. What it could not place is listed as doubtful, never guessed. How good it is, as the mean F1 score of inside walls, doors and windows (1 is perfect):
 
 | Drawings | No AI | Claude pipeline |
 |---|---|---|
@@ -346,6 +346,8 @@ A second sign is needed before a part counts as sure: a wall is closely hatched,
 The 0.61 is from the first version of the rules, the only one those ten floors were unseen for. They have been looked at since; with today's rules they score 0.70, which is not a clean test.
 
 **How far to trust "sure".** On all 12 of those floors, 293 of the 313 parts marked sure were right (94%), against 69 of the 136 walls marked in doubt (51%). Of 199 pairs of lines left out, 35 were walls after all. The rules were written with these floors in view, so expect less on another office's drawings.
+
+**A benchmark anyone can check.** The office drawings are private, so [benchmark/](benchmark/README.md) holds 56 made-up ones in seven drawing styles, with exact answers and one command that scores any reader. They are easier than real drawings: ours scores 0.82 there, with 0 on the style whose words are shapes.
 
 On real plans it finds most walls, but misses about a third of the doors, and still takes some ramps, desks and wall finishes for walls. Use it for clean drawings or as a first draft, and check it. The answers it is scored against were checked by hand, but first drafted with Claude's help.
 
@@ -498,6 +500,8 @@ tools/shut_in.py                The walls round the process that opens a PDF: no
 tools/test_hostile.py           Damaged, oversized and trapped PDFs, and a program that tries to get out
 tools/schedules.py              Door and window tags on a plan, and the schedules with their sizes
 tools/pdf_walls.py              Walls measured from the drawing's own lines, with a self-check
+benchmark/                      Made-up drawings in seven styles with exact answers, and our reader's results
+tools/benchmark.py              Draws the benchmark, scores any reader on it and shows where it went wrong
 tools/draw_building.py          A building to a CAD-style PDF drawing set, with exact answers
 tools/test_drawings.py          Checks the reader's free steps and the no-AI reading on the demo clinic's drawings
 tools/test_models.py            Runs the whole reader with a stand-in for the AI model

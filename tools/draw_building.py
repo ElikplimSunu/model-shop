@@ -23,7 +23,7 @@ from pathlib import Path
 from reportlab.lib.units import mm
 from reportlab.pdfgen.canvas import Canvas
 from shapely import unary_union
-from shapely.geometry import Point, Polygon
+from shapely.geometry import LineString, Point, Polygon
 
 W, H = 594 * mm, 420 * mm  # A2, landscape
 WALL, THIN, GRID = 0.6, 0.25, 0.2  # line weights in points: cut walls heavy, everything else light
@@ -58,7 +58,29 @@ def corners(f):
     return [turned(f)(*q) for q in ((-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2))]
 
 
-def draw_level(c, b, lv, level, sheet, scale):
+def as_shapes(c, x, y, s, size):
+    """Words as filled outlines, as some CAD exports write them: they look the same and hold no text."""
+    from fontTools.pens.basePen import BasePen
+    from fontTools.ttLib import TTFont
+    import reportlab
+    font = as_shapes.font = getattr(as_shapes, 'font', None) or TTFont(Path(reportlab.__file__).parent / 'fonts' / 'Vera.ttf')
+    glyphs, names, k = font.getGlyphSet(), font.getBestCmap(), size / font['head'].unitsPerEm
+    path, at = c.beginPath(), [x - sum(glyphs[names[ord(ch)]].width for ch in s if ord(ch) in names) * k / 2]
+
+    class Pen(BasePen):
+        def _moveTo(self, p): path.moveTo(at[0] + p[0] * k, y + p[1] * k)
+        def _lineTo(self, p): path.lineTo(at[0] + p[0] * k, y + p[1] * k)
+        def _curveToOne(self, *q): path.curveTo(*(v for p in q for v in (at[0] + p[0] * k, y + p[1] * k)))
+        def _closePath(self): path.close()
+    for ch in s:
+        if ord(ch) in names:
+            g = glyphs[names[ord(ch)]]; g.draw(Pen(glyphs)); at[0] += g.width * k
+    c.drawPath(path, stroke=0, fill=1)
+
+
+def draw_level(c, b, lv, level, sheet, scale, how={}):
+    # how: another office's habits (tools/benchmark.py): hatch, fill, weight, finish, swings, tags, every, columns, units, inner_dims, crowd, outlined
+    heavy = how.get('weight', WALL)
     k = 1000 * mm / scale  # points per metre
     walls = walls_of(b, lv)
     pts = [p for l in b['levels'] for p in l['outline']]
@@ -69,7 +91,7 @@ def draw_level(c, b, lv, level, sheet, scale):
         c.setLineWidth(w); c.setDash(*([list(dash)] if dash else [[]])); c.line(*P(*p), *P(*q))
 
     def text(x, y, s, size, angle=0, font='Helvetica'):  # centred on x, y (points)
-        c.saveState(); c.translate(x, y); c.rotate(angle); c.setFont(font, size); c.drawCentredString(0, -0.36 * size, s); c.restoreState()
+        c.saveState(); c.translate(x, y); c.rotate(angle); c.setFont(font, size); as_shapes(c, 0, -0.36 * size, s, size) if how.get('outlined') else c.drawCentredString(0, -0.36 * size, s); c.restoreState()
 
     # walls: the union of their bodies less the openings, each edge its own line, as CAD programs export them
     body = unary_union([strip(a, *along(a, z)[:2], -t / 2, along(a, z)[2] + t / 2, t / 2) for a, z, t in walls])
@@ -82,14 +104,16 @@ def draw_level(c, b, lv, level, sheet, scale):
         Q = lambda s, d: (a[0] + u[0] * s + v[0] * d, a[1] + u[1] * s + v[1] * d)
         s0, s1 = o['at'], o['at'] + o['width']
         if o.get('kind') == 'door' or 'sill' not in o:
-            how = o.get('door')
-            if how in ('sliding', 'folding'):  # two leaves side by side in the wall, or a zigzag; no swing
+            if how.get('swings') is False or how.get('every') and i % how['every'] == 1:
+                continue  # a gap in the wall is all there is
+            hung = o.get('door')
+            if hung in ('sliding', 'folding'):  # two leaves side by side in the wall, or a zigzag; no swing
                 m, w = (s0 + s1) / 2, o['width']
-                for (p, d), (q, e) in ((((s0, 0.03), (m + 0.05, 0.03)), ((m - 0.05, -0.03), (s1, -0.03))) if how == 'sliding' else
+                for (p, d), (q, e) in ((((s0, 0.03), (m + 0.05, 0.03)), ((m - 0.05, -0.03), (s1, -0.03))) if hung == 'sliding' else
                                        [((s0 + w * j / 4, w / 4 * (j % 2)), (s0 + w * (j + 1) / 4, w / 4 * ((j + 1) % 2))) for j in range(4)]):
                     line(Q(p, d), Q(q, e), THIN * 1.5)
                 continue
-            pair = how == 'double' or (not how and o['width'] >= 1.5)
+            pair = hung == 'double' or (not hung and o['width'] >= 1.5)
             swing = lambda side, flip: unary_union([Point(Q(h, side * t / 2)).buffer(o['width'] / (2 if pair else 1)) for h in ((s0, s1) if pair else (s1,) if flip else (s0,))]) \
                 .intersection(strip(Q(0, side * t / 2), u, (v[0] * side, v[1] * side), s0, s1, o['width']))
             # its own swing, or else the one that hits the least: walls, furniture, other doors
@@ -115,7 +139,25 @@ def draw_level(c, b, lv, level, sheet, scale):
         for ring in (poly.exterior, *poly.interiors):
             q = list(ring.simplify(1e-6).coords)
             for p, r in zip(q, q[1:]):
-                line(p, r, WALL)
+                line(p, r, heavy)
+    def lines_in(area, w):
+        for g in getattr(area, 'geoms', [area]):
+            if g.geom_type == 'LineString' and g.length > 0.01:
+                for p, q in zip(g.coords, g.coords[1:]):
+                    line(p, q, w)
+    if how.get('hatch'):  # slanted lines close together inside the walls
+        (l, m, r, n), gap = cut.bounds, how['hatch'] * math.sqrt(2)
+        for i in range(int((r - l + n - m) / gap) + 1):
+            lines_in(cut.intersection(LineString([(l + i * gap - (n - m), m), (l + i * gap, n)])), 0.1)
+    if how.get('fill'):
+        c.setFillGray(how['fill'])
+        path = c.beginPath()
+        for poly in getattr(cut, 'geoms', [cut]):
+            for ring in (poly.exterior, *poly.interiors):
+                path.moveTo(*P(*ring.coords[0])); [path.lineTo(*P(*p)) for p in ring.coords[1:]]; path.close()
+        c.drawPath(path, stroke=0, fill=1, fillMode=0); c.setFillGray(0)
+    if how.get('finish'):  # plaster or tiles: a thin line beside every wall face, stopping at the openings
+        lines_in(cut.buffer(how['finish'], join_style='mitre').boundary.difference(unary_union(holes).buffer(how['finish'] + 0.02) if holes else Polygon()), THIN)
 
     for f in lv.get('fixtures') or []:
         (w, d), F, ring = f['size'], turned(f), corners(f)
@@ -139,7 +181,7 @@ def draw_level(c, b, lv, level, sheet, scale):
             text(x, y - (5 if both else 0), r['number'], 7)
 
     for i, o in enumerate(lv.get('openings') or []):  # tags: a door's on the side it does not open to, a window's outside the building
-        if o.get('tag'):
+        if o.get('tag') and how.get('tags', True) and not (how.get('every') and i % how['every'] == 2):
             a, z, t = walls[o['wall']]
             u, v, _ = along(a, z)
             s, d = o['at'] + o['width'] / 2, -sides.get(i, 1) * (t / 2 + 0.28)
@@ -171,11 +213,32 @@ def draw_level(c, b, lv, level, sheet, scale):
             c.line(*((at, p, at, q) if vertical else (p, at, q, at)))
             for m in (p, q):
                 c.line(*((at - 3, m - 3, at + 3, m + 3) if vertical else (m - 3, at - 3, m + 3, at + 3)))
-            text(*((at - 5, (p + q) / 2) if vertical else ((p + q) / 2, at + 5)), str(round((e - s) * 1000)), 7, 90 if vertical else 0)
+            text(*((at - 5, (p + q) / 2) if vertical else ((p + q) / 2, at + 5)), str(round((e - s) * (100 if how.get('units') == 'cm' else 1000))), 7, 90 if vertical else 0)
     for stops, vertical, near, far in (([g['x'] for g in ups], False, by - 14 * mm, by - 8 * mm), ([g['y'] for g in across], True, bx + 14 * mm, bx + 8 * mm)):
         if len(stops) > 1:
             dims(near, stops, vertical)
             dims(far, [stops[0], stops[-1]], vertical)
+
+    if how.get('columns'):  # one at every crossing of the grid inside the building
+        for g in ups:
+            for h in across:
+                s = how['columns'] / 2
+                if Polygon(lv['outline']).buffer(0.01).contains(Point(g['x'], h['y'])):
+                    x, y = P(g['x'] - s, h['y'] - s); c.setFillGray(0.3); c.rect(x, y, 2 * s * k, 2 * s * k, fill=1); c.setFillGray(0)
+    if how.get('inner_dims'):  # and one across every room, near its lower wall
+        for room in lv.get('rooms') or []:
+            x, y = room['at']
+            free = LineString([(x - 60, y - 1.6), (x + 60, y - 1.6)]).difference(body)
+            for g in getattr(free, 'geoms', [free]):
+                (s, h), (e, _) = g.coords[0], g.coords[-1]
+                if s < x < e and e - s < 30:
+                    p, q = P(s, h), P(e, h)
+                    c.setLineWidth(THIN); c.setDash([]); c.line(*p, *q); text((p[0] + q[0]) / 2, p[1] + 5, str(round((e - s) * 1000)), 6)
+    if how.get('crowd'):  # shelves along the walls: pairs of lines that are not walls
+        for room in (lv.get('rooms') or [])[::2]:
+            x, y = room['at']
+            for d in (0, 0.3, 0.6):
+                line((x - 0.9, y + 1.1 + d), (x + 0.9, y + 1.1 + d), THIN)
 
     # level mark, in the middle of nothing: under the plan, with the drawing's name
     foot = P(0, y0)[1] - 18 * mm
@@ -185,8 +248,11 @@ def draw_level(c, b, lv, level, sheet, scale):
     tx = W - 95 * mm
     c.setLineWidth(WALL); c.rect(10 * mm, 10 * mm, W - 20 * mm, H - 20 * mm); c.line(tx, 10 * mm, tx, H - 10 * mm)
     for i, (label, value) in enumerate((('PROJECT', b['name']), ('DRAWING', f"{lv['name']} plan"), ('SCALE', f'1:{scale} at A2'), ('SHEET', f'A-{101 + sheet}'),
-                                        ('NOTE', 'A made-up building, drawn by Model Shop'), ('UNITS', 'Dimensions in mm, levels in m'))):
+                                        ('NOTE', 'A made-up building, drawn by Model Shop'), ('UNITS', f"Dimensions in {how.get('units', 'mm')}, levels in m"))):
         y = H - 25 * mm - i * 16 * mm
+        if how.get('outlined'):
+            as_shapes(c, tx + 40 * mm, y - 6 * mm, value, 9)
+            continue
         c.setFont('Helvetica', 6); c.drawString(tx + 5 * mm, y, label)
         c.setFont('Helvetica', 11); c.drawString(tx + 5 * mm, y - 6 * mm, value)
     corner = P(x1, y0)
@@ -223,7 +289,7 @@ def draw_schedules(c, tables):
         y -= len(rows) * row + 20 * mm
 
 
-def draw(b, out: Path, schedules=None):
+def draw(b, out: Path, schedules=None, how={}):
     pts = [p for l in b['levels'] for p in l['outline']]
     wide, deep = (max(p[i] for p in pts) - min(p[i] for p in pts) for i in (0, 1))
     scale = next((s for s in (50, 100, 200) if wide * 1000 / s * mm <= W - LEFT - AWAY - 110 * mm and deep * 1000 / s * mm <= H - TOP - AWAY - 40 * mm), None)
@@ -233,11 +299,11 @@ def draw(b, out: Path, schedules=None):
     c.setTitle(b['name'])
     boxes, floor = [], b.get('base', 0)
     for i, lv in enumerate(b['levels']):
-        box = draw_level(c, b, lv, floor, i, scale)
+        box = draw_level(c, b, lv, floor, i, scale, how)
         boxes.append({'page': i + 1, 'name': f"{lv['name']} plan", 'level': round(floor, 3), 'box': [round(v, 1) for v in box], 'furniture': bool(lv.get('fixtures'))})
         floor += lv['height'] + b.get('slab', 0.2)
         c.showPage()
-    if schedules := schedule_of(b) if schedules is None else schedules:
+    if schedules := [] if how.get('outlined') else schedule_of(b) if schedules is None else schedules:
         draw_schedules(c, schedules)
         c.showPage()
     c.save()
