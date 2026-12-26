@@ -80,7 +80,7 @@ def read(case):
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / 'input.pdf').write_bytes(data)
         t = time.time()
-        r = subprocess.run([sys.executable, str(ROOT / 'tools/read_drawing.py'), d, '--lines', '--yes'], capture_output=True, text=True, timeout=LIMIT, env={**os.environ, 'ANTHROPIC_API_KEY': KEY, 'READER_CPU': '40'})
+        r = subprocess.run([sys.executable, str(ROOT / 'tools/read_drawing.py'), d, '--lines', '--yes'], capture_output=True, text=True, timeout=LIMIT, env={**os.environ, 'ANTHROPIC_API_KEY': KEY, 'READER_CPU': '40', 'READER_GB': '2'})
         s = json.loads((Path(d) / 'status.json').read_text())
         left = [f for f in Path(d).iterdir() if KEY in f.read_bytes().decode('latin1')]
     return name, s, time.time() - t, left, r.stdout + r.stderr
