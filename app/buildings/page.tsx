@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import BuildingViewer from '../components/BuildingViewer';
 import DrawingUpload from '../components/DrawingUpload';
+import { type Picked } from '../components/FloorPlan';
 import FloorRooms from '../components/FloorRooms';
 import SampleDrawing from '../components/SampleDrawing';
 import { pretty, problems, SAMPLES, type Building } from '@/lib/building';
@@ -22,7 +23,15 @@ export default function Buildings() {
   const [roof, setRoof] = useState(true);
   const [hidden, setHidden] = useState(0); // top floors hidden
   const [rule, setRule] = useState<Rule>('faces'); // how rooms are measured
+  const [plan, setPlan] = useState<number | null>(null); // the floor shown from above; null: the 3D view
+  const [picked, setPicked] = useState<Picked>(null); // the room marked on the plan and in the list
   const [side, setSide] = useState<'rooms' | 'numbers'>('rooms'); // which panel is open beside the view
+  const floor = plan === null ? null : Math.min(plan, good.levels.length - 1);
+  const pickRow = (p: Picked) => { // picked in the list: show it on its floor's plan, which on a phone is further up
+    setPicked(p);
+    if (p) setPlan(p.level);
+    if (p && matchMedia('(max-width: 899px)').matches) document.querySelector('.view')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
   const { issues } = read(text);
   const drawn = view.startsWith('drawing');
   const sampled = view === 'drawing-sample';
@@ -105,7 +114,8 @@ export default function Buildings() {
           </div>
         </aside>
 
-        <BuildingViewer key={view} b={good} roof={roof} setRoof={setRoof} hidden={hidden} setHidden={setHidden} />
+        <BuildingViewer key={view} b={good} roof={roof} setRoof={setRoof} hidden={hidden} setHidden={setHidden}
+          rule={rule} plan={floor} setPlan={(n) => { setPlan(n); if (n !== picked?.level) setPicked(null); }} picked={picked} setPicked={setPicked} />
 
         <aside className="rail right" aria-label="What was measured">
           <div className="block head">
@@ -128,7 +138,7 @@ export default function Buildings() {
               <section className="floor" key={i}>
                 <h2>{lv.name}<span className="num">{lv.area_m2.toFixed(1)} m²</span></h2>
                 <p>{count(lv.walls, 'wall')}, {count(lv.doors, 'door')}, {count(lv.windows, 'window')}, {lv.height_m.toFixed(2)} m high</p>
-                <FloorRooms b={good} lv={good.levels[i]} rule={rule} open={good.levels.length < 4 || i === 0} />
+                <FloorRooms b={good} level={i} rule={rule} open={good.levels.length < 4 || i === 0} picked={picked} onPick={pickRow} />
               </section>
             ))}
             <details className="about">

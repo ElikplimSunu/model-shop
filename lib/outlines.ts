@@ -1,6 +1,6 @@
 // A floor's rooms as files for other programs, and the list of rooms to look at before using them.
 import { type Building, type Level, type Point } from './building.ts';
-import { roomsOf, type Rule } from './rooms.ts';
+import { roomsOf, type Room, type Rule } from './rooms.ts';
 
 export const RULES: Record<Rule, string> = { faces: 'to the inside faces of the walls', centres: 'to the middle of the walls' };
 
@@ -15,18 +15,21 @@ function place(b: Building, [x, y]: Point) {
   return ax && ay ? `between ${ax}, ${ay}` : `${x.toFixed(1)} m across, ${y.toFixed(1)} m up`;
 }
 
-/** What to check before the rooms are used, in plain words, each with its place. Empty: every space has one name, and a number if the building uses numbers. */
+/** Why one room needs a look, in plain words with its place, or null. On a floor with no labels at all, that is said once for the floor. */
+export function doubtOf(b: Building, lv: Level, r: Room): string | null {
+  if (!lv.rooms?.length) return null;
+  const where = place(b, r.at);
+  if (r.labels > 1) return `${r.name ?? r.number}: ${r.labels} labels in one space, ${where}. An open plan, or a wall is missing.`;
+  if (!r.labels) return `A space of ${r.area.toFixed(1)} m² has no name, ${where}.`;
+  // a building without room numbers is not told so room by room
+  return !r.number && b.levels.some((l) => l.rooms?.some((x) => x.number)) ? `${r.name} has no number, ${where}.` : null;
+}
+
+/** What to check before the rooms are used. Empty: every space has one name, and a number if the building uses numbers. */
 export function roomDoubts(b: Building, lv: Level): string[] {
   const rooms = roomsOf(b, lv), labels = lv.rooms ?? [];
   if (!labels.length) return rooms.length ? ['No room has a name here.'] : [];
-  const numbered = b.levels.some((l) => l.rooms?.some((r) => r.number)); // a building without room numbers is not told so room by room
-  const out: string[] = [];
-  for (const r of rooms) {
-    const where = place(b, r.at);
-    if (r.labels > 1) out.push(`${r.name ?? r.number}: ${r.labels} labels in one space, ${where}. An open plan, or a wall is missing.`);
-    else if (!r.labels) out.push(`A space of ${r.area.toFixed(1)} m² has no name, ${where}.`);
-    else if (numbered && !r.number) out.push(`${r.name} has no number, ${where}.`);
-  }
+  const out = rooms.flatMap((r) => doubtOf(b, lv, r) ?? []);
   const lost = labels.length - rooms.reduce((s, r) => s + r.labels, 0);
   if (lost > 0) out.push(`${lost === 1 ? '1 label is' : `${lost} labels are`} not inside any room: on a wall, or in a gap under half a square metre.`);
   return out;
