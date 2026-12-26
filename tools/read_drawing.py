@@ -26,13 +26,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pdf_walls  # tools/pdf_walls.py, beside this script
+import scale  # tools/scale.py
 import shut_in  # tools/shut_in.py
 
 MODEL, PRICE_IN, PRICE_OUT = 'claude-opus-5-5', 4 / 1e6, 20 / 1e6  # dollars per token; thinking is billed as output
 MAX_OUT, SIDE, PER_FLOOR = 32000, 2576, 0.50  # output cap per call; picture side (Claude's full resolution); $ per floor (measured 17 Nov: two floors, walls and furniture, $0.98 and $1.02)
 KINDS = ['desk', 'table', 'chair', 'armchair', 'sofa', 'cabinet', 'counter', 'sink', 'fridge', 'wc', 'basin', 'planter', 'stair', 'landing']  # lib/building.ts SHAPES
 LABEL = re.compile(r'[A-Z]{1,2}|\d{1,2}')  # grid bubble text
-NUMBER = re.compile(r'\d{3,}|\d{1,3}(,\d{3})+|\d+\.\d+')  # a grid bay is 500 (cm), 5000 or 5,000 (mm) or 5.00 (m); lone digits are tags
 
 
 faulthandler.enable()  # a crash inside PDFium (native code) still leaves a trace in the log
@@ -345,40 +345,19 @@ LEVEL = re.compile(r'[+\-±]\d{1,3}\.\d{2,3}')  # a level mark: +2.80, -5.60, ±
 
 
 def level_mark(words):
+    """The storey's level in metres: +2.80, or +9'-2" where the drawing is in feet."""
     marks = [w['text'] for w in words if LEVEL.fullmatch(w['text'])]
+    if not marks:
+        lines = sorted((w for w in words if w['upright']), key=lambda w: (round(w['top']), w['x0']))
+        for i, w in enumerate(lines):  # its sign, feet and inches may be three words
+            if w['text'][0] in '+\u00b1' or re.match(r'-\d', w['text']):
+                said = [(k, scale.feet(' '.join(v['text'] for v in lines[i:i + k])[1:])) for k in (4, 3, 2, 1)]
+                m = next((m for _, m in said if m is not None), None)
+                if m is not None:
+                    marks.append(f"{w['text'][0]}{m:.3f}")
     if any(m.startswith('±') for m in marks):
         return 0.0
     return float(statistics.mode(marks)) if marks else None
-
-
-def measure_scale(words, gx):
-    """PDF points per metre, from the dimension numbers written centred between neighbouring vertical grid lines."""
-    nums = [w for w in words if NUMBER.fullmatch(w['text']) and w['upright']]
-    ratios = []
-    xs = sorted(gx.values())
-    for a, b in zip(xs, xs[1:]):
-        gap = b - a
-        for w in nums:
-            if abs(centre(w)[0] - (a + b) / 2) <= max(4, 0.06 * gap):
-                v = float(w['text'].replace(',', ''))
-                if v > 0:
-                    ratios.append((v / gap, v))
-    if not ratios:
-        raise Stop('no dimension written between the grid lines, so the scale cannot be measured')
-    ratios.sort()
-    groups = []
-    for r in ratios:
-        if groups and r[0] <= groups[-1][0][0] * 1.012:
-            groups[-1].append(r)
-        else:
-            groups.append([r])
-    for g in sorted(groups, key=len, reverse=True):  # the best-supported reading that gives a believable bay
-        r = statistics.median(x[0] for x in g)
-        bay = statistics.median(x[1] for x in g)
-        for unit in (1000, 100, 1):  # mm, cm, m: the one that makes a grid bay 1.5 to 15 m
-            if 1.5 <= bay / unit <= 15:
-                return unit / r, len(g), {1000: 'mm', 100: 'cm', 1: 'm'}[unit]
-    raise Stop('no dimension between the grid lines reads as a grid bay of 1.5 to 15 m')
 
 
 MAX_PAGES = 600
@@ -411,7 +390,7 @@ def text_check(path):
     import pypdfium2 as pdfium  # comes with pdfplumber; under a second for 107 pages
     with PDFIUM:
         doc = pdfium.PdfDocument(path)
-        best = max((sum(1 for w in doc[i].get_textpage().get_text_range().split() if NUMBER.fullmatch(w))
+        best = max((sum(1 for w in doc[i].get_textpage().get_text_range().split() if scale.NUMBER.fullmatch(w) or scale.feet(w))
                     for i in range(len(doc))), default=0)
         doc.close()
     # ponytail: counts number-like words on the best page, not on the plans; a set that passes can still stop at step 2
@@ -488,15 +467,20 @@ def find_floor(pdf, plan):
     gx, gy = label_lines(words, box)
     if len(gx) < 2 or len(gy) < 2:
         raise Stop(f'grid bubbles not found in the text ({len(gx)} across, {len(gy)} down)')
-    try:
-        taken = [number for *_, number in room_labels(words) if number]  # rooms 201, 202, 203 in the middle of three bays would pass for 2 m dimensions
-        ppm, votes, unit = measure_scale([w for w in words if not any(w is n for n in taken)], gx)
-    except Stop as e:  # the grid is there; the scale may still come from the other floors of the set
-        ppm, votes, unit = None, 0, str(e)
+    taken = [number for *_, number in room_labels(words) if number]  # rooms 201, 202, 203 in the middle of three bays would pass for 2 m dimensions
+    said = [w for w in words if not any(w is n for n in taken)]
+    grid, why = scale.by_grid(said, gx)
+    lines = scale.by_lines(page, box, said)  # a second way, from the dimension lines themselves
+    if grid and lines and abs(grid[0] / lines[0] - 1) > 0.01 and lines[1] >= 3 * grid[1]:
+        grid = None  # one number that happens to stand midway between two grid lines, against a whole row that agrees
+    # none of the two: the grid is there, and the scale may still come from the other floors of the set
+    ppm, votes, unit = grid or lines or (None, 0, why)
+    apart = abs(grid[0] / lines[0] - 1) if grid and lines else 0
     mark = level_mark(words)
     level = mark if mark is not None else plan['level']
     return {**plan, 'level': level, 'level_from': 'mark' if mark is not None else ('Claude' if level is not None else None),
-            'gx': gx, 'gy': gy, 'ppm': ppm, 'votes': votes, 'unit': unit, 'words': words}
+            'gx': gx, 'gy': gy, 'ppm': ppm, 'votes': votes, 'unit': unit, 'words': words, 'way': 'the grid' if grid else 'the dimension lines' if lines else None,
+            'ways': (grid[0], lines[0]) if apart > 0.01 else None}
 
 
 def common_origin(floors):
@@ -971,7 +955,7 @@ def run(job, a):
             floors.append(find_floor(pdf, p))
             f = floors[-1]
             job.log(f"{p['name']}: grid {'-'.join(sorted(f['gx'], key=f['gx'].get))} by {'-'.join(sorted(f['gy'], key=f['gy'].get))}, "
-                    + (f"{f['ppm']:.2f} pt per metre from {f['votes']} dimension(s) in {f['unit']}" if f['ppm'] else f"scale not measured here: {f['unit']}"))
+                    + (f"{f['ppm']:.2f} pt per metre from {f['votes']} dimension(s) in {f['unit']}{'' if f['way'] == 'the grid' else ', from the dimension lines: none is written between the grid lines'}" if f['ppm'] else f"scale not measured here: {f['unit']}"))
         except Stop as e:
             job.log(f"{p['name']}: left out, {e}")
             job.s.setdefault('left_out', []).append({'name': p['name'], 'why': str(e)})
@@ -992,6 +976,15 @@ def run(job, a):
                             'This drawing set writes its grid dimensions in a way the reader does not follow yet, so sizes would likely be wrong.')
         job.log(job.s['warning'])
         for f in floors:
+            f.setdefault('notes', []).append('scale uncertain')
+    odd = [f for f in floors if f['ways']]
+    if odd and 'warning' not in job.s:
+        a_, b_ = odd[0]['ways']
+        job.s['warning'] = (f"Two ways of measuring the scale do not agree on {', '.join(f['name'] for f in odd)}: the numbers between the grid lines and the numbers on the dimension lines "
+                            f"are {abs(a_ / b_ - 1) * 100:.0f} percent apart. Sizes there may be wrong: check a known length first.")
+        job.log(job.s['warning'])
+    for f in odd:
+        if 'scale uncertain' not in f.get('notes', []):
             f.setdefault('notes', []).append('scale uncertain')
     lx, ly = common_origin(floors)
     if lx is None or ly is None:

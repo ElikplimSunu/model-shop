@@ -1,0 +1,68 @@
+// pnpm exec vitest run lib/walk.test.ts
+// Walks the demo clinic: every room on both floors is reached from the waiting room, by the doors and the stairs, and no wall is crossed.
+import { readFileSync } from 'node:fs';
+import { expect, test } from 'vitest';
+import { SAMPLES, wallsOf, type Building, type Point } from './building';
+import { floorAt, free, openPieces, placeOf, roomAt, stands, walk, wells, type Place, type Spot } from './walk';
+
+const clinic = JSON.parse(readFileSync('public/samples/clinic.json', 'utf8')) as Building;
+const name = (s: ReturnType<typeof roomAt>) => (s ? `${s.level} ${s.room.name}` : 'outside');
+
+/** Every place that can be walked to from here, on a grid, each with the step that led there. */
+function reach(place: Place, from: Spot, step = 0.25, within = 12) {
+  const key = (s: Spot) => `${Math.round(s.at[0] / step)},${Math.round(s.at[1] / step)},${Math.round(s.feet / 0.6)}`, seen = new Map([[key(from), from]]), next = [from];
+  while (next.length) {
+    const s = next.pop()!;
+    for (const d of [[step, 0], [-step, 0], [0, step], [0, -step]] as Point[]) {
+      const t = walk(place, s, d);
+      if (seen.has(key(t)) || Math.hypot(t.at[0] - place.middle[0], t.at[1] - place.middle[1]) > within) continue;
+      seen.set(key(t), t); next.push(t);
+    }
+  }
+  return [...seen.values()];
+}
+
+test('every room of the clinic is walked to from the waiting room, up the stairs too, and never through a wall', () => {
+  const place = placeOf(clinic), all = stands(clinic, place);
+  expect(all.length).toBe(18);
+  const start = all.find((s) => s.room.name === 'Waiting room')!, been = reach(place, start);
+  expect(new Set(been.map((s) => name(roomAt(all, s))))).toEqual(new Set([...all.map(name), 'outside']));
+  expect(Math.max(...been.map((s) => s.feet))).toBeCloseTo(3.2, 6);
+  for (const s of been) expect(free(place, s)).toBe(true);
+}, 60_000);
+
+test('with the doors walled up there is no way out, so the walls do stop a walk', () => {
+  const shut = { ...clinic, levels: clinic.levels.map((lv) => ({ ...lv, openings: lv.openings!.filter((o) => o.kind !== 'door') })) };
+  const place = placeOf(shut), all = stands(shut, place), start = all.find((s) => s.room.name === 'Waiting room')!;
+  expect(new Set(reach(place, start).map((s) => name(roomAt(all, s))))).toEqual(new Set(['0 Waiting room']));
+}, 60_000);
+
+test('a wall met straight on stops a person half their width away; met at an angle, they go along it', () => {
+  const place = placeOf(SAMPLES[0]), from = { at: [3, 2] as Point, feet: 0 };
+  const north = walk(place, from, [0, 9]);
+  expect(north.at[0]).toBeCloseTo(3, 6); expect(north.at[1]).toBeCloseTo(4 - 0.1 - 0.2, 3);
+  const along = walk(place, from, [1.5, 9]);
+  expect(along.at[1]).toBeCloseTo(3.7, 3); expect(along.at[0]).toBeGreaterThan(4);
+  expect(walk(place, from, [90, 0]).at[0]).toBeCloseTo(5.7, 3); // one long stride does not jump it
+});
+
+test('nobody steps off an upper floor, into a stairwell from its side, or away for good', () => {
+  const place = placeOf(clinic), all = stands(clinic, place), open = all.find((s) => s.level === 1 && s.room.name === 'Corridor')!;
+  for (const s of reach(place, open).filter((s) => s.feet > 3)) for (const d of [[2, 0], [-2, 0], [0, 2], [0, -2]] as Point[]) {
+    const t = walk(place, s, d), steps = t.feet - 3.2;
+    expect(steps).toBeGreaterThan(-1.7); // only down the flight, never the whole storey at once
+    if (steps < -0.01) expect(wells(clinic, 1).some((w) => { const xs = w.map((p) => p[0]), ys = w.map((p) => p[1]); return t.at[0] >= Math.min(...xs) - 0.11 && t.at[0] <= Math.max(...xs) + 0.11 && t.at[1] >= Math.min(...ys) - 0.11 && t.at[1] <= Math.max(...ys) + 0.11; })).toBe(true);
+  }
+  const out = walk(placeOf(SAMPLES[0]), { at: [1.45, -2], feet: -0.2 }, [0, -500]);
+  expect(out.at[1]).toBeGreaterThan(-35);
+}, 60_000);
+
+test('floors are open over the stairs, and only there', () => {
+  const slabs = (b: Building) => openPieces(b).filter((p) => p.kind === 'slab');
+  expect(slabs(SAMPLES[2]).every((p) => !p.holes?.length)).toBe(SAMPLES[2].levels.every((l) => !l.fixtures?.some((f) => f.kind === 'stair')));
+  const place = placeOf(clinic);
+  expect(floorAt(place, [6.9, 8.9], 3.2)).toBeLessThan(1.7); // over the lower flight one sees down to it
+  expect(floorAt(place, [3, 3], 3.2)).toBe(3.2);
+  expect(wells(clinic, 0)).toEqual([]);
+  expect(wallsOf(clinic.levels[0]).length).toBeGreaterThan(4);
+});

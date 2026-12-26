@@ -64,7 +64,7 @@ export type Building = {
 // Three.js space: x = plan x, y = up, z = -plan y (so north stays up the screen from above).
 export type Piece =
   | { kind: 'wall' | 'glass' | 'frame' | 'thing'; center: [number, number, number]; size: [number, number, number]; rotY: number; exterior?: boolean; roof?: boolean; mat?: Mat }
-  | { kind: 'slab'; outline: Point[]; y: number; thickness: number; roof?: boolean };
+  | { kind: 'slab'; outline: Point[]; holes?: Point[][]; y: number; thickness: number; roof?: boolean };
 
 export type Mat = 'wood' | 'fabric' | 'porcelain' | 'steel' | 'stone' | 'plant';
 type Part = [x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, mat: Mat]; // a box in the fitting's own frame, front at -y
