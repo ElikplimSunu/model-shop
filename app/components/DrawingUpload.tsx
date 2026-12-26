@@ -1,17 +1,14 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import type { Reading } from '@/lib/agent';
 import type { Building } from '@/lib/building';
 import type { Kept } from '@/lib/drawings';
 
 // Upload a CAD drawing set (PDF or DXF); Claude reads it into a building, or the drawing's own lines do and nothing is sent anywhere
 // (app/api/read-drawing, tools/read_drawing.py). What is sent, and to whom, is said before a file is chosen.
-type Floor = { name: string; level: number; state: string; note: string; pick?: boolean; doubts?: string[] };
-type Status = {
-  id: string; name?: string; lines?: boolean; stage?: string; place?: number; log?: string[]; cost?: number; cap?: number; estimate?: number;
-  floors?: Floor[]; done?: boolean; error?: string | null; warning?: string; left_out?: { name: string; why: string }[];
-  building?: Building; issues?: string[];
-};
+type Floor = NonNullable<Reading['floors']>[number] & { level: number; pick?: boolean };
+type Status = Omit<Reading, 'floors'> & { id: string; name?: string; cap?: number; floors?: Floor[]; building?: Building };
 
 const KEY = 'drawing-job'; // the drawing this panel shows
 const UNREAD: Kept['state'][] = ['waiting', 'asks', 'reading'];
@@ -101,7 +98,7 @@ function KeptDrawings({ changed, shown, onOpen, onDeleted }: { changed: string; 
   </>);
 }
 
-export default function DrawingUpload({ onBuilding, onDeleted }: { onBuilding: (b: Building, id: string) => void; onDeleted: (id: string) => void }) {
+export default function DrawingUpload({ onBuilding, onDeleted, onStatus }: { onBuilding: (b: Building, id: string) => void; onDeleted: (id: string) => void; onStatus?: (r: Reading | null, id: string | null) => void }) {
   const [id, setId] = useState<string | null>(null);
   const [s, setS] = useState<Status | null>(null);
   const [pickedRaw, setPicked] = useState<number[] | null>(null);
@@ -143,6 +140,8 @@ export default function DrawingUpload({ onBuilding, onDeleted }: { onBuilding: (
   useEffect(() => { // a finished building goes into the viewer once
     if (id && s?.building && loaded.current !== id) { loaded.current = id; onBuilding(s.building, s.lines ? `lines-${id}` : id); }
   }, [id, s, onBuilding]);
+
+  useEffect(() => { onStatus?.(s, id); }, [s, id, onStatus]); // what the assistant can tell about it
 
   const open = (next: string) => {
     loaded.current = ''; setErr(''); setS(null); setPicked(null); setId(next); setRound((n) => n + 1);

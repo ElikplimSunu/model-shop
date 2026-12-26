@@ -11,7 +11,8 @@ vi.mock('../components/BuildingViewer', () => ({
 }));
 let read: (b: unknown, id: string) => void = () => {};
 let deleted: (id: string) => void = () => {};
-vi.mock('../components/DrawingUpload', () => ({ default: ({ onBuilding, onDeleted }: { onBuilding: typeof read; onDeleted: typeof deleted }) => { read = onBuilding; deleted = onDeleted; return null; } }));
+let status: (r: unknown, id: string | null) => void = () => {};
+vi.mock('../components/DrawingUpload', () => ({ default: ({ onBuilding, onDeleted, onStatus }: { onBuilding: typeof read; onDeleted: typeof deleted; onStatus: typeof status }) => { read = onBuilding; deleted = onDeleted; status = onStatus; return null; } }));
 
 type Page = Record<string, (...a: unknown[]) => Record<string, unknown>>;
 const page = () => (window as unknown as { ModelShop: { page: Page } }).ModelShop.page;
@@ -94,16 +95,52 @@ test('a drawing that must not leave this computer is not shown to the assistant'
   // every action the assistant really has (public/site-actions.js), with good and bad arguments: none tells anything
   const actions: Record<string, (a: object) => unknown> = {};
   registerActions({ register: (a: { name: string; execute: (a: object) => unknown }) => { actions[a.name] = a.execute; } });
-  expect(Object.keys(actions).sort()).toEqual(['get_building', 'set_building', 'set_view', 'show_sample', 'undo']);
+  expect(Object.keys(actions).sort()).toEqual(['get_building', 'get_reading', 'set_building', 'set_view', 'show_sample', 'undo']);
   const ask = (name: string, args: object = {}) => { let out: unknown; act(() => { out = actions[name](args); }); return JSON.stringify(out); };
   for (const seen of [ask('get_building'), ask('set_view', { roof: false }), ask('set_view', { floors: 99 }), ask('undo'), ask('set_building', { building: '{}' }), ask('show_sample', { name: 'x' })])
     expect(seen).not.toMatch(/Secret|Kitchen|height_m|area_m2|from 1 to/);
+  status({ lines: true, stage: 'read', log: ['12:00:00 Secret house, Kitchen'], floors: [{ name: 'Kitchen', state: 'walls', note: '' }], warning: 'Secret' }, 'abc123');
+  expect(ask('get_reading')).not.toMatch(/Secret|Kitchen|length_m|floors|from_a_drawing/);
+  status(null, 'abc124'); // just opened, and not known yet whether it is a private one
+  expect(ask('get_reading')).toMatch(/"state":"opening"/);
+  status(null, null);
   expect(ask('get_building')).toMatch(/"private":true/);
   ask('show_sample', { name: SAMPLES[0].name }); // away from it and back with undo: still closed
   expect(ask('undo')).toMatch(/"private":true/);
   expect(view()).toMatch(/^Secret house/);
   act(() => read({ ...SAMPLES[2], name: 'Open house' }, 'abc123')); // read by the cloud model already: nothing to hide
   expect(JSON.stringify(page().getState())).toMatch(/Open house.*"name":"Kitchen","number":null,"area_m2":/);
+});
+
+test('the assistant hears how far a reading is, its warnings and what to check first, and starts nothing', async () => {
+  const saved = JSON.parse(readFileSync('public/samples/clinic-drawing/building.json', 'utf8'));
+  const { unmount } = render(<Buildings />);
+  const fetched = vi.fn(async () => new Response('', { status: 404 })); vi.stubGlobal('fetch', fetched);
+  const get = () => page().getReading() as { on_screen: Record<string, unknown>; upload_panel: Record<string, unknown> };
+  expect(get()).toMatchObject({ on_screen: { from_a_drawing: false }, upload_panel: { state: 'empty' } });
+
+  // on its way: asked about the floors, then being read
+  const floors = [{ name: 'Ground floor', level: 0, state: 'waiting', note: '' }, { name: 'First floor', level: 3, state: 'waiting', note: '' }];
+  status({ lines: false, stage: 'confirm', estimate: 1, floors, warning: 'The scale could not be measured reliably', left_out: [{ name: 'Roof plan', why: 'no grid' }] }, 'm1');
+  expect(get().upload_panel).toMatchObject({ state: 'waiting for the visitor to choose floors', cost_to_read_all_usd: 1, next_step: expect.stringMatching(/Only the visitor/), warnings: ['The scale could not be measured reliably', 'Roof plan could not be measured: no grid'] });
+  status({ lines: false, stage: 'read', cost: 0.42, log: ['12:00:00 Step 3 and 4: reading 2 floors'], floors: [{ ...floors[0], state: 'done', doubts: ['door D3'] }, floors[1]] }, 'm1');
+  expect(get().upload_panel).toMatchObject({ state: 'reading', doing_now: 'Step 3 and 4: reading 2 floors', spent_usd: 0.42, is_the_building_on_screen: false, floors: [{ state: 'read', not_sure_of: ['door D3'] }, { state: 'waiting' }] });
+
+  // read: the parts with little to back them, the longest walls first, then doors, then windows
+  const b = { ...saved, levels: saved.levels.map((lv: { walls: unknown[]; openings: object[] }, i: number) => (i ? lv : { ...lv,
+    walls: lv.walls.map((w) => { const [p, q, t] = w as [number[], number[], number]; return [p, q, t, { from: 'lines', sure: false }]; }), openings: lv.openings.map((o) => ({ ...o, sure: false })) })) };
+  act(() => read(b, 'm1'));
+  status({ lines: false, done: true, cost: 0.9, floors: [] }, 'm1');
+  fetched.mockClear(); // the page itself may look for other readings to compare with
+  const seen = get(), first = seen.on_screen.check_first as { what: string; length_m: number; why: string }[];
+  expect(seen).toMatchObject({ on_screen: { from_a_drawing: true, floors: [{ page: 1, sheet: 'A-101' }, { page: 2, sheet: 'A-102', to_check: 0 }] }, upload_panel: { state: 'finished', is_the_building_on_screen: true } });
+  expect(first).toHaveLength(10);
+  expect(first[0].what).toBe('Inside wall');
+  const lengths = first.filter((p) => p.what === 'Inside wall').map((p) => p.length_m);
+  expect(lengths).toEqual([...lengths].sort((x, y) => y - x));
+  expect(seen.on_screen.to_check).toBe(b.levels[0].walls.length + b.levels[0].openings.length);
+  expect(fetched).not.toHaveBeenCalled();
+  vi.unstubAllGlobals(); unmount();
 });
 
 test('a deleted drawing leaves the screen, and undo cannot bring it back', () => {
