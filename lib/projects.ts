@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { standing } from './accept.ts';
 import { problems, type Building } from './building.ts';
 import { compare } from './compare.ts';
 import { at, JOBS, kept, statusOf, type Kept } from './drawings.ts';
@@ -60,16 +61,16 @@ export function versionText(id: string, n: number): string | null {
   try { return gunzipSync(readFileSync(at(id, `version-${n}.json.gz`))).toString('utf8'); } catch { return null; }
 }
 
-/** Keep a corrected building beside what was read, as its newest version. Returns why not, or null. */
-export function keepBuilding(id: string, text: string): string | null {
+/** Keep a corrected building beside what was read, as its newest version. Returns why not, or the new version; none when nothing changed. */
+export function keepBuilding(id: string, text: string): { wrong: string } | { version: number; accepted: boolean } | null {
   let wrong: string[];
   try { wrong = problems(JSON.parse(text) as Building); } catch { wrong = ['It is not a building.']; }
-  if (wrong.length) return wrong[0];
-  versionsOf(id); // what is there now has its version before it is replaced
+  if (wrong.length) return { wrong: wrong[0] };
+  const was = versionsOf(id).at(-1)?.n, before = JSON.parse(readFileSync(at(id, 'building.json'), 'utf8')) as Building; // what is there now has its version before it is replaced
   if (!existsSync(at(id, 'building-read.json'))) copyFileSync(at(id, 'building.json'), at(id, 'building-read.json'));
   whole(at(id, 'building.json'), text);
-  versionsOf(id);
-  return null;
+  const n = versionsOf(id).at(-1)!.n, next = JSON.parse(text) as Building;
+  return n === was ? null : { version: n, accepted: !!standing(next) && !standing(before) };
 }
 
 function rowOf(d: Kept): Drawing {

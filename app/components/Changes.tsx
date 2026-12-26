@@ -6,6 +6,7 @@ import { changeTable, LEAST, type Comparison } from '@/lib/compare';
 import type { Kept } from '@/lib/drawings';
 import { STATIC } from '@/lib/site';
 import { workbook } from '@/lib/xlsx';
+import { download, slug } from '@/lib/save';
 
 export type Other = { b: Building; name: string };
 
@@ -32,13 +33,7 @@ export default function Changes({ b, job, other, setOther, found, on, onPick }: 
     take(s?.building, d.name);
   };
   const fromFile = async (f?: File) => { if (f) { let r: Building | null = null; try { r = JSON.parse(await f.text()); } catch { /* said below */ } take(r, f.name); } };
-  const save = () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([workbook(changeTable(b, found!, other!.name))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    a.download = `${b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'building'}-changes.xlsx`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
+  const save = () => download([workbook(changeTable(b, found!, other!.name))], slug(b.name), 'changes.xlsx');
 
   if (!other || !found) {
     const others = kept.filter((k) => k.id !== job);

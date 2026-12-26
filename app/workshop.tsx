@@ -48,7 +48,7 @@ export default function Workshop({ children }: { children: React.ReactNode }) {
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<Problem>(null);
   const lastDone = useRef<Partial<Record<Engine, number>>>({}); // per engine: each model has its own GPU
-  const path = usePathname().replace(/(.)\/$/, '$1'); // the static copy's paths end in a slash (trailingSlash)
+  const path = usePathname().replace(/(.)\/$/, '$1').replace(/^\/projects\/.*/, '/projects'); // the static copy's paths end in a slash (trailingSlash)
 
   const addRun = (run: Omit<Run, 'id'>) => {
     const id = Date.now();

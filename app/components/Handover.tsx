@@ -7,6 +7,7 @@ import { PARTS, roomNames, startCodes, SYSTEMS, titleOf, type Codes, type PartKi
 import type { Extra } from '@/lib/ifc';
 import { BASE, STATIC } from '@/lib/site';
 import { workbook } from '@/lib/xlsx';
+import { download, slug } from '@/lib/save';
 
 type Need = { says: string; failed: number; first: { class: string; name: string; id: string | null; why: string }[] };
 type Checked = { title: string; version: string; specs: { name: string; about: string | null; result: 'met' | 'not met' | 'other version'; applies: number; note?: string; needs: Need[] }[] };
@@ -31,13 +32,7 @@ export default function Handover({ b, codes, setCodes, without }: { b: Building;
     } catch (e) { setErr(e instanceof Error ? e.message : 'The check did not run.'); }
     setBusy(false);
   };
-  const save = () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([workbook(cobie(b, codes, by, new Date()))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    a.download = `${b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'building'}-cobie.xlsx`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
+  const save = () => download([workbook(cobie(b, codes, by, new Date()))], slug(b.name), 'cobie.xlsx');
   const specs = checked?.r.specs ?? [], unmet = specs.filter((s) => s.result === 'not met').length, skipped = specs.filter((s) => s.result === 'other version').length;
 
   return (

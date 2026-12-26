@@ -18,6 +18,7 @@ import { EXTRAS, type Extra } from '@/lib/ifc';
 import { RULES } from '@/lib/outlines';
 import type { Rule } from '@/lib/rooms';
 import { BASE, OFFLINE, STATIC } from '@/lib/site';
+import { filesFrom } from '@/lib/save';
 import { stamp } from '@/lib/when';
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -70,6 +71,8 @@ export default function Buildings() {
     if (!problems(b).length) setGood(b);
   }, []);
   const edit = (t: string) => { setText(t); const r = read(t); if (r.b) { setGood(r.b); clearTimeout(typing.current); if (job) typing.current = window.setTimeout(keep, 800, r.b); } };
+
+  useEffect(() => { filesFrom(view.startsWith('drawing') && !view.startsWith('drawing-sample') ? view.replace(/^drawing-(lines-)?/, '') : ''); return () => filesFrom(''); }, [view]);
 
   // Corrections on the drawing. A reading's own folder keeps the corrected building beside what was read; the sample has no folder.
   const job = drawn && !sampled ? view.replace(/^drawing-(lines-)?/, '') : '', typing = useRef(0), queue = useRef(Promise.resolve());

@@ -5,6 +5,7 @@ import { accept, day, report, standing } from '@/lib/accept';
 import { wallsOf, type Building } from '@/lib/building';
 import { assumedOn, ends, markOf, nameOf, same, setStorey, toCheck, type Part } from '@/lib/edit';
 import Metres from './Metres';
+import { download, slug } from '@/lib/save';
 
 const long = (b: Building, p: Part) => { const { from, to } = ends(b.levels[p.level], p); return Math.hypot(to[0] - from[0], to[1] - from[1]).toFixed(2); };
 export const openCount = (b: Building) => b.levels.reduce((n, lv, i) => n + toCheck(lv, i).length, 0);
@@ -15,14 +16,8 @@ export default function CheckList({ b, part, onPick, saved, onStartAgain, onEdit
   const [who, setWho] = useState(''), ok = standing(b), was = b.accepted;
   const every = all(b), by = (f: (m: NonNullable<ReturnType<typeof markOf>>) => unknown) => every.filter((p) => { const m = markOf(b.levels[p.level], p); return m && f(m); }).length;
   const left = openCount(b), seen = by((m) => m.checked);
-  const save = () => { // the whole building again, so it opens here, is scored against a reading, and says what a person looked at
-    const text = JSON.stringify({ ...b, checked: { on: new Date().toISOString().slice(0, 10), parts: every.length, seen, open: left } }, null, 1);
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-    a.download = `${b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'building'}-checked.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
+  // the whole building again, so it opens here, is scored against a reading, and says what a person looked at
+  const save = () => download(JSON.stringify({ ...b, checked: { on: new Date().toISOString().slice(0, 10), parts: every.length, seen, open: left } }, null, 1), `${slug(b.name)}-checked`, 'json');
   const open = () => { // a page of its own, to print or save
     const url = URL.createObjectURL(new Blob([report(b)], { type: 'text/html' }));
     window.open(url, '_blank', 'noopener');

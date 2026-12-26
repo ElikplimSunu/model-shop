@@ -1,5 +1,7 @@
 // Every /api route goes through this. The app has no sign-in: it trusts whoever sits at this computer. But a web page open in
 // the same browser can send requests to 127.0.0.1 too, and could spend the keys or, by pointing its own name at 127.0.0.1, read the drawings.
+import type { Who } from './log.ts';
+
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/;
 const nameOf = (host: string) => host.replace(/:\d+$/, '').toLowerCase();
 /** Other names this app may be reached by, for example behind a sign-in proxy: MODEL_SHOP_HOSTS="models.example.com,…". */
@@ -18,10 +20,13 @@ export function refusal(request: Request): string | null {
   return site && site !== 'same-origin' && site !== 'none' ? 'Another web page sent this request, so it was refused.' : null;
 }
 
-/** A route that only this app's own pages, and this computer's own programs, can call. */
-export const own = <R extends Request>(route: (request: R) => Promise<Response>) => async (request: R): Promise<Response> => {
+/** Whoever sits at this computer. */
+export const HERE: Who = { id: 'this computer', name: 'This computer' };
+
+/** A route that only this app's own pages, and this computer's own programs, can call. It is told who asks. */
+export const own = <R extends Request>(route: (request: R, me: Who) => Promise<Response>) => async (request: R): Promise<Response> => {
   const why = refusal(request);
-  if (!why) return route(request);
+  if (!why) return route(request, HERE);
   const objects = new URL(request.url).pathname.startsWith('/api/generate-'); // the Objects routes give an error a code
   return Response.json({ success: false, error: objects ? { code: 'REFUSED', message: why } : why }, { status: 403 });
 };
