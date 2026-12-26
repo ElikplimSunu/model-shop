@@ -4,7 +4,7 @@ import { useId, useState } from 'react';
 import type { Building } from '@/lib/building';
 import { cobie } from '@/lib/cobie';
 import { PARTS, roomNames, startCodes, SYSTEMS, titleOf, type Codes, type PartKind, type System } from '@/lib/codes';
-import type { Extra } from '@/lib/ifc';
+import type { Extra, Kind } from '@/lib/ifc';
 import { BASE, STATIC } from '@/lib/site';
 import { workbook } from '@/lib/xlsx';
 import { download, slug } from '@/lib/save';
@@ -14,18 +14,18 @@ type Checked = { title: string; version: string; specs: { name: string; about: s
 const WORD = { met: 'met', 'not met': 'not met', 'other version': 'not checked' };
 
 /** What a large owner asks for with the model: a classification code on every part, COBie tables, and a check against their own IDS file. */
-export default function Handover({ b, codes, setCodes, without }: { b: Building; codes: Codes | null; setCodes: (c: Codes | null) => void; without: Extra[] }) {
+export default function Handover({ b, codes, setCodes, without, schema }: { b: Building; codes: Codes | null; setCodes: (c: Codes | null) => void; without: Extra[]; schema: Kind }) {
   const [by, setBy] = useState('');
   const [checked, setChecked] = useState<{ file: string; of: string; r: Checked } | null>(null), [busy, setBusy] = useState(false), [err, setErr] = useState('');
   const list = useId(), sys = codes && SYSTEMS[codes.system], names = codes ? roomNames(b) : [];
   const own = 'Not in our short list'; // it may well be right
-  const asked = JSON.stringify([b, codes, without]); // a check speaks for these numbers and codes only
+  const asked = JSON.stringify([b, codes, without, schema]); // a check speaks for these numbers and codes only
 
   const check = async (file: File) => {
     setBusy(true); setErr(''); setChecked(null);
     try {
       if (file.size > 2e6) throw new Error('This file is over 2 MB, far more than an IDS file needs.');
-      const res = await fetch(`/api/check-ids?without=${without.join()}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ building: b, codes, ids: await file.text() }) });
+      const res = await fetch(`/api/check-ids?without=${without.join()}&schema=${schema}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ building: b, codes, ids: await file.text() }) });
       const r = await res.json().catch(() => null) as Checked & { error?: string } | null;
       if (!res.ok || !r) throw new Error(r?.error ?? `The check answered ${res.status}.`);
       setChecked({ file: file.name, of: asked, r });

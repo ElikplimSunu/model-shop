@@ -112,6 +112,12 @@ describe('a pitched roof', () => {
   it('follows a round end, and is measured', () => {
     expect(problems(HOUSE)).toEqual([]);
     for (const s of roofOf(HOUSE)!.gables) { const { volume, open } = solid(s); expect(volume).toBeGreaterThan(0); near(open, 0, 1e-9); }
+    for (const { points, faces } of [...roofOf(HOUSE)!.gables, ...roofOf(HOUSE)!.slopes]) { // no corner twice, and every edge between exactly two faces: some building programs drop a face with nothing in it
+      expect(points.every((p, i) => points.every((q, j) => i === j || Math.hypot(...p.map((v, k) => v - q[k])) > 1e-6))).toBe(true);
+      const edges = faces.flatMap((f) => f.map((v, i) => `${v} ${f[(i + 1) % f.length]}`));
+      expect(new Set(edges).size).toBe(edges.length);
+      expect(edges.every((e) => edges.includes(e.split(' ').reverse().join(' ')))).toBe(true);
+    }
     const t = tablesOf(HOUSE).find((x) => x.name === 'Roof')!;
     expect(t.rows.length).toBe(2);
     expect(pieces(HOUSE).filter((p) => p.kind === 'solid' && p.of === 'slab').length).toBe(2);

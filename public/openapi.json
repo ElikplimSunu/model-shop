@@ -565,11 +565,24 @@
      "schema": {
       "type": "string"
      }
+    },
+    {
+     "name": "schema",
+     "in": "query",
+     "description": "The kind of file: IFC2X3 to open or link in Revit, or IFC4, its Reference View, for viewers and checking programs",
+     "schema": {
+      "type": "string",
+      "enum": [
+       "IFC2X3",
+       "IFC4"
+      ],
+      "default": "IFC2X3"
+     }
     }
    ],
    "get": {
     "operationId": "getIfc",
-    "summary": "The building as an IFC2X3 file",
+    "summary": "The building as an .ifc file",
     "responses": {
      "200": {
       "description": "The file",
@@ -582,7 +595,7 @@
       }
      },
      "400": {
-      "description": "without names something else",
+      "description": "without or schema names something else",
       "content": {
        "application/json": {
         "schema": {
