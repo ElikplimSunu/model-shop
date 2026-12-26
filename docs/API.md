@@ -32,7 +32,7 @@ curl -H "Authorization: Bearer $KEY" -X POST $API/drawings/$ID/read             
 curl -H "Authorization: Bearer $KEY" $API/drawings/$ID                            # ask again until state is read
 curl -H "Authorization: Bearer $KEY" $API/drawings/$ID/building                   # the numbers, in metres
 curl -H "Authorization: Bearer $KEY" $API/drawings/$ID/doubts                     # what to check
-curl -H "Authorization: Bearer $KEY" -o plans.ifc $API/drawings/$ID/ifc           # for Revit; ?without=furniture,site leaves parts out
+curl -H "Authorization: Bearer $KEY" -o plans.ifc $API/drawings/$ID/ifc           # for Revit; ?without=furniture,site leaves parts out, ?schema=IFC4 writes the Reference View
 curl -H "Authorization: Bearer $KEY" -X DELETE $API/drawings/$ID                  # the drawing and all that was made from it
 ```
 

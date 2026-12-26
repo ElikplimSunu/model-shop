@@ -149,6 +149,7 @@ try:
     assert call('GET', '/api/v1/drawings', key=key, Origin='https://elsewhere.example')[0] == 403
     assert [call(m, one + p, key=small)[0] for m, p in (('GET', ''), ('GET', '/building'), ('DELETE', ''))] == [404] * 3
     assert [d['id'] for d in call('GET', '/api/v1/drawings', key=key)[1]['drawings']] == ids[::-1]
+    assert "FILE_SCHEMA(('IFC4'))" in call('GET', one + '/ifc?schema=IFC4', key=key)[1] and call('GET', one + '/ifc?schema=IFC5', key=key)[0] == 400
     print('ok  no key, a wrong key, another web page and another key\'s drawing are all refused')
 
     pdf = {'file': ('a.pdf', SETS[0].read_bytes())}

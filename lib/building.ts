@@ -276,11 +276,12 @@ const ROOF = 0.2, CEILING = 0.05; // m: how thick a pitched roof is, straight do
 /** The height of the top floor's ceiling. */
 const ceilingOf = (b: Building) => b.levels.reduce((h, l) => h + l.height, b.base ?? 0) + (b.slab ?? 0.2) * (b.levels.length - 1);
 
-/** A flat shape on the plan made solid between two heights, each a flat or sloping plane over it. The shape runs anticlockwise. */
+/** A flat shape on the plan made solid between two heights, each a flat or sloping plane over it. The shape runs anticlockwise.
+ *  Where the two heights meet there is one corner, not two in one place, and no side: other programs refuse a face with nothing in it. */
 const between = (ring: Point[], low: (p: Point) => number, high: (p: Point) => number): { points: P3[]; faces: number[][] } => {
-  const n = ring.length;
-  return { points: [...ring.map((p): P3 => [...p, low(p)]), ...ring.map((p): P3 => [...p, high(p)])],
-    faces: [ring.map((_, i) => n - 1 - i), ring.map((_, i) => n + i), ...ring.map((_, i) => [i, (i + 1) % n, n + ((i + 1) % n), n + i])] };
+  const own = ring.filter((p, i) => { const q = ring[(i + 1) % ring.length]; return Math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-6; }), n = own.length;
+  const points = own.map((p): P3 => [...p, low(p)]), up = own.map((p, i) => (high(p) - low(p) < 1e-6 ? i : points.push([...p, high(p)]) - 1));
+  return { points, faces: [own.map((_, i) => n - 1 - i), up, ...own.map((_, i) => [i, (i + 1) % n, up[(i + 1) % n], up[i]])].map((f) => f.filter((v, i) => v !== f[(i + 1) % f.length])).filter((f) => f.length > 2) };
 };
 /** What of a shape lies on one side of a line across the plan: `far` keeps where k * v[axis] > k * at. */
 const cut = (ring: Point[], axis: 0 | 1, at: number, k: 1 | -1): Point[] => ring.flatMap((p, i) => {
