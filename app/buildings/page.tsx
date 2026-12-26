@@ -9,6 +9,7 @@ import CheckList, { openCount } from '../components/CheckList';
 import Handover from '../components/Handover';
 import { type Picked } from '../components/FloorPlan';
 import FloorRooms from '../components/FloorRooms';
+import ReadHere, { type Here } from '../components/ReadHere';
 import SampleDrawing from '../components/SampleDrawing';
 import { pretty, problems, SAMPLES, type Building } from '@/lib/building';
 import { readCodes, type Codes } from '@/lib/codes';
@@ -19,7 +20,7 @@ import { exists, type Part } from '@/lib/edit';
 import { EXTRAS, KINDS, type Extra, type Kind } from '@/lib/ifc';
 import { RULES } from '@/lib/outlines';
 import type { Rule } from '@/lib/rooms';
-import { BASE, OFFLINE, STATIC } from '@/lib/site';
+import { BASE, STATIC } from '@/lib/site';
 import { filesFrom } from '@/lib/save';
 import { stamp } from '@/lib/when';
 
@@ -65,6 +66,8 @@ export default function Buildings() {
   const { issues } = read(text);
   const drawn = view.startsWith('drawing');
   const sampled = view.startsWith('drawing-sample'), folder = `${BASE}/samples/clinic-drawing${view === 'drawing-sample-2' ? '-2' : ''}`;
+  const [here, setHere] = useState<Record<string, Here>>({}); // what this tab has read itself, in the public copy: it lasts as long as the page
+  const own = here[view.replace('drawing-lines-', '')];
   const kept = view.startsWith('drawing-lines-'); // read with no AI because it must not leave this computer
 
   const fresh = () => { setOld(null); setOther(null); setScan(null); setChange(null); setPart(null); setPast([]); setSaved(''); setOnSheet(false); setPicked(null); };
@@ -78,10 +81,10 @@ export default function Buildings() {
   }, []);
   const edit = (t: string) => { setText(t); const r = read(t); if (r.b) { setGood(r.b); clearTimeout(typing.current); if (job) typing.current = window.setTimeout(keep, 800, r.b); } };
 
-  useEffect(() => { filesFrom(view.startsWith('drawing') && !view.startsWith('drawing-sample') ? view.replace(/^drawing-(lines-)?/, '') : ''); return () => filesFrom(''); }, [view]);
+  useEffect(() => { filesFrom(!STATIC && view.startsWith('drawing') && !view.startsWith('drawing-sample') ? view.replace(/^drawing-(lines-)?/, '') : ''); return () => filesFrom(''); }, [view]);
 
-  // Corrections on the drawing. A reading's own folder keeps the corrected building beside what was read; the sample has no folder.
-  const job = drawn && !sampled ? view.replace(/^drawing-(lines-)?/, '') : '', typing = useRef(0), queue = useRef(Promise.resolve());
+  // Corrections on the drawing. A reading's own folder keeps the corrected building beside what was read; the sample has no folder, nor has what a tab read itself.
+  const job = drawn && !sampled && !STATIC ? view.replace(/^drawing-(lines-)?/, '') : '', typing = useRef(0), queue = useRef(Promise.resolve());
   const keep = (b: Building) => { // one after another, so an older one can never land on top of a newer one
     clearTimeout(typing.current); setOld(null);
     if (!job || !mayKeep) { setSaved('Your corrections last until you leave this page.'); return; }
@@ -93,7 +96,7 @@ export default function Buildings() {
   const fix = (b: Building) => { setPast((p) => [...p, { text, good }]); setText(pretty(b)); setGood(b); keep(b); };
   const undoFix = () => { const last = past.at(-1)!; setPast(past.slice(0, -1)); setText(last.text); setGood(last.good); keep(last.good); };
   const startAgain = async () => { // an ordinary correction, so Undo brings the corrected one back
-    const b = await fetch(sampled ? `${folder}/building.json` : `/api/read-drawing?id=${job}&file=read`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() as Promise<Building> : null)).catch(() => null);
+    const b = own ? own.building : await fetch(sampled ? `${folder}/building.json` : `/api/read-drawing?id=${job}&file=read`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() as Promise<Building> : null)).catch(() => null);
     if (b) { setPart(null); fix(b); } else setSaved('The first reading could not be opened.');
   };
   const pickPart = (p: Part) => {
@@ -148,7 +151,7 @@ export default function Buildings() {
           const c = now.current, p = panel.current;
           return {
             on_screen: c.view.startsWith('drawing-lines-') ? PRIVATE : toLookAt(c.good),
-            upload_panel: p ? { ...progress(p.r), is_the_building_on_screen: c.view === `drawing-${p.id}` || c.view === `drawing-lines-${p.id}` } : { state: 'empty', note: STATIC ? 'This public copy of the site cannot read drawings. It has two sample drawings to look at.' : 'No drawing is open there. The visitor can choose one under Open a drawing, where the page says what is sent and what it costs.' },
+            upload_panel: p ? { ...progress(p.r), is_the_building_on_screen: c.view === `drawing-${p.id}` || c.view === `drawing-lines-${p.id}` } : { state: 'empty', note: STATIC ? 'In this public copy a drawing is read inside the visitor\'s own browser, and nothing about it can be seen here. There are two sample drawings to look at.' : 'No drawing is open there. The visitor can choose one under Open a drawing, where the page says what is sent and what it costs.' },
           };
         },
         showSample: (name: string) => {
@@ -181,10 +184,9 @@ export default function Buildings() {
     <div className="shop">
       <main className="bench builds">
         <aside className="rail left" aria-label="Open a building">
-          {!STATIC && <DrawingUpload onBuilding={fromDrawing} onDeleted={dropDrawing} onStatus={onStatus} />}
+          {STATIC ? <ReadHere onBuilding={(b, id, sheets) => { setHere((h) => ({ ...h, [id]: { building: b, sheets } })); fromDrawing(b, `lines-${id}`); toView(); }} /> : <DrawingUpload onBuilding={fromDrawing} onDeleted={dropDrawing} onStatus={onStatus} />}
           <SampleDrawing shown={!sampled ? null : view === 'drawing-sample-2' ? 2 : 1} onBuilding={(b, id) => { fromDrawing(b, id); toView(); }}
             onSecond={(first, second) => { fromDrawing(second, 'sample-2'); compareWith({ b: first, name: 'the first issue' }, second); setSide('changes'); }} />
-          {STATIC && <div className="block"><h2>Your own drawing</h2><p className="hint">{OFFLINE}</p></div>}
           <div className="block">
             <h2>Examples</h2>
             <p className="hint">Built from measurements, so every wall, door and window sits exactly where the numbers put it.</p>
@@ -199,7 +201,7 @@ export default function Buildings() {
           rule={rule} plan={floor} setPlan={(n) => { setPlan(n); if (n !== picked?.level) setPicked(null); }} picked={picked} setPicked={(p) => { setPicked(p); if (p) setPart(null); }}
           onNorth={(north) => { const b = { ...good, north }; if (checks) fix(b); else edit(pretty(b)); }}
           reading={!checks ? null : {
-            src: (n) => (sampled ? `${folder}/sheet-${n}.jpg` : `/api/read-drawing?id=${job}&file=sheet-${n}.jpg`),
+            src: (n) => (own ? own.sheets[n] : sampled ? `${folder}/sheet-${n}.jpg` : `/api/read-drawing?id=${job}&file=sheet-${n}.jpg`),
             onSheet, setOnSheet, part: exists(good, part) ? part : null, setPart: (p) => { setPart(p); if (p) setPicked(null); }, onEdit: fix, undo: past.length ? undoFix : null,
           }} />
 

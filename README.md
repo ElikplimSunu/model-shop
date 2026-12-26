@@ -4,7 +4,7 @@ Turn a photo or a short description into a 3D model you can turn, inspect and do
 Turn a building's measurements, or its CAD drawings (drawings made in computer-aided design software), into an exact 3D building at true size.
 
 Model Shop is a web app that runs on your own computer and is reachable only from it.
-A smaller public copy, with the Buildings page and the assistant but no AI models or drawing reader, is at https://elikplimsunu.github.io/model-shop/.
+A smaller public copy, with the Buildings page and the assistant but no AI models, is at https://elikplimsunu.github.io/model-shop/.
 The heavy AI work runs on rented GPUs (graphics cards that do the maths for AI models) on [Modal](https://modal.com), plus two hosted services: NVIDIA's API for one picture model and the Claude API for reading drawings.
 
 **A photo becomes a 3D model**
@@ -479,7 +479,11 @@ The Buildings page, the How it works page and the assistant need no server, so t
 pnpm run build:static
 ```
 
-This writes the site to `out/`, for serving from the `/model-shop/` folder of a host. It leaves out the `/api` routes, so in this copy the Objects page opens `.glb` files and the sample mug only, and the Buildings page has no drawing reader and no `.ifc` download; each says so where its button would be. To try it on this computer, serve a folder that holds `out/` renamed to `model-shop/` (with the skill's `scripts/serve_site.mjs`, or any static server), and open `http://127.0.0.1:8080/model-shop/`.
+This writes the site to `out/`, for serving from the `/model-shop/` folder of a host. It leaves out the `/api` routes, so in this copy the Objects page opens `.glb` files and the sample mug only, and the Buildings page has no `.ifc` download. To try it on this computer, serve a folder that holds `out/` renamed to `model-shop/` (with the skill's `scripts/serve_site.mjs`, or any static server), and open `http://127.0.0.1:8080/model-shop/`.
+
+**Drawings are read inside the browser tab there.** The same reader (`tools/read_drawing.py --lines`, no AI) runs in [Pyodide](https://pyodide.org), which is Python built for browsers. The file is not uploaded: once the page says the reader is in the tab, it reads with the internet turned off. The reader is about 30 MB, fetched once for a browser and kept by it, and 5 MB more for a DXF. On this repository's benchmark drawings that have text, the sample sets and 84 fresh ones, 141 of 142 buildings came out the same as on the command line, and one wall of the other was 1 mm off. A PDF whose words are shapes, and a scan, still need the app on your own computer. What was read lasts until the page is closed. It has been tried in Chromium only.
+
+`pnpm run build:static` fetches Python and its packages from their makers, checks each against the SHA-256 in `tools/in_browser/files.json`, and puts them in `out/reader/`, so the site serves all of it itself. The versions are the ones Pyodide 314.0.8 comes with, and Pillow, Shapely and cryptography are a little older than the app's own. A trapped PDF would find itself in a browser tab, with no way to the network from the reader.
 
 The public copy changes only when someone runs the **publish site** workflow (`.github/workflows/pages.yml`, or `gh workflow run pages.yml`). Merging a pull request does not publish anything.
 
@@ -542,7 +546,7 @@ This runs every test file: the `lib` tests above, and `app/buildings/page.test.t
 pnpm run build && node tools/check_pages.mjs
 ```
 
-This uses every page in a real browser (Chromium, installed once with `pnpm exec playwright install chromium`), at desktop, laptop and phone width, light and dark. It opens the examples and the sample drawing, changes numbers, corrects and accepts a reading, takes every download, uploads the demo drawing set and corrects it, makes an object from a photo and from a description, and fails on any error in the page, text that is too small or faint, or a button that is too small or covered. Small servers on your own machine stand in for the AI model and the GPU, and your keys are not used, so it is free. `node tools/check_pages.mjs static` does the same on the copy for static hosting, after `pnpm run build:static`.
+This uses every page in a real browser (Chromium, installed once with `pnpm exec playwright install chromium`), at desktop, laptop and phone width, light and dark. It opens the examples and the sample drawing, changes numbers, corrects and accepts a reading, takes every download, uploads the demo drawing set and corrects it, makes an object from a photo and from a description, and fails on any error in the page, text that is too small or faint, or a button that is too small or covered. Small servers on your own machine stand in for the AI model and the GPU, and your keys are not used, so it is free. `node tools/check_pages.mjs static` does the same on the copy for static hosting, after `pnpm run build:static`. There it also reads four drawings in the tab with the network off, and compares each with the command line's reading.
 
 ```bash
 pnpm run build && uv run --quiet tools/test_api.py
@@ -595,6 +599,7 @@ app/
   components/SampleDrawing.tsx  The Sample drawing button: a saved reading of the demo clinic's drawings
   components/FloorPlan.tsx      One floor from above, to scale, with its rooms to pick
   components/DrawingUpload.tsx  The Open a drawing panel: upload, choose floors, progress, check pictures
+  components/ReadHere.tsx       The same panel in the public copy, where the tab itself reads the drawing
   icon.svg, apple-icon.png      Browser tab and home screen icons
   globals.css                   All styles
 lib/
@@ -611,6 +616,7 @@ lib/
   mcp.ts                        The same for agents, over the Model Context Protocol
   keys.ts                       Access keys, their limits and what each has used
   intake.ts                     Takes a drawing file in, for the page and the API
+  kind.ts                       What a drawing file is by how it starts: PDF, DXF, or why not
   ifc-file.ts                   Runs tools/to_ifc.py for the routes
   agent.ts                      What the assistant reads about a building; the Numbers box's check
   drawings.ts                   The drawings kept on disk: their state, stopping a reader, deleting, the time limit
@@ -619,6 +625,7 @@ lib/
 instrumentation.ts              Runs when the server starts: deletes drawings past the time limit, if one is set
 types/3d-model.ts               Request types, and the lists of 3D models and picture models
 tools/read_drawing.py           The drawing reader (Python, run with uv)
+tools/in_browser/               The drawing reader for the public copy: what it is built from, and the worker it runs in
 tools/read_lines.py             Reads a floor from the drawing's own lines, with no AI
 tools/shut_in.py                The walls round the process that opens a PDF: no key, no network, limits
 tools/test_hostile.py           Damaged, oversized and trapped PDFs, and a program that tries to get out

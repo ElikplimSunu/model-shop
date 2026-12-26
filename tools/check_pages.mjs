@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createSign, generateKeyPairSync } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -352,6 +352,55 @@ const checks = [
     await p.getByRole('region', { name: 'Ask Model Shop' }).waitFor({ state: 'hidden' });
   }, { size: 'phone' }),
 ];
+
+/** A drawing as the app on a computer reads it with no AI. */
+const readByApp = (from) => {
+  const d = mkdtempSync(path.join(tmp, 'app-'));
+  copyFileSync(from, path.join(d, `input${path.extname(from)}`));
+  execFileSync('uv', ['run', '--quiet', 'tools/read_drawing.py', d, '--lines', '--yes'], { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] });
+  const { source, ...b } = JSON.parse(readFileSync(path.join(d, 'building.json'), 'utf8'));
+  return { ...b, source: { ...source, read: '' } };
+};
+if (STATIC) checks.push(
+  () => check('a drawing is read inside the tab with the internet off, as the app on a computer reads it', async (p, { button, tidy }) => {
+    const dxf = path.join(tmp, 'clinic.dxf'), choose = p.locator('.left .drop input'), said = p.locator('.left .reader');
+    execFileSync('uv', ['run', '--quiet', 'tools/draw_building.py', 'public/samples/clinic.json', dxf], { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] });
+    await p.goto(`${at}/buildings/`);
+    await tidy('before a drawing is chosen');
+    await choose.setInputFiles({ name: 'plan.dwg', mimeType: 'application/octet-stream', buffer: Buffer.from('AC1032 and more') });
+    await said.getByText('That is a DWG').waitFor();
+    await choose.setInputFiles(dxf); // brings the reader, and what only a DXF needs
+    await said.getByText('In the viewer now').waitFor();
+    const sent = [];
+    p.on('request', (r) => { if (!/^(blob|data):/.test(r.url())) sent.push(r.url()); });
+    await p.context().setOffline(true);
+    const files = [dxf, ...['public/samples/clinic-drawing/input.pdf', 'benchmark/drawings/08-plain.pdf', 'benchmark/drawings/03-busy.pdf'].map((f) => path.join(ROOT, f))]; // 08: corners that the browser's older geometry library fails on
+    for (const f of files) {
+      await choose.setInputFiles(f);
+      await said.getByText('In the viewer now').waitFor({ state: 'hidden' });
+      await said.getByText('In the viewer now').waitFor();
+      await p.getByRole('tab', { name: 'Numbers' }).click();
+      const { source, ...b } = JSON.parse(await numbers(p).inputValue());
+      assert.deepEqual({ ...b, source: { ...source, read: '' } }, readByApp(f), path.basename(f));
+    }
+    await button('Drawing').click();
+    await p.waitForFunction(() => [...document.querySelectorAll('.view image, .view img')].some((i) => /^blob:/.test(i.getAttribute('href') ?? i.src))); // the plan itself, from memory
+    await tidy('a drawing read in the tab');
+    await choose.setInputFiles(path.join(ROOT, 'benchmark/drawings/01-outlined.pdf')); // its words are shapes
+    await said.getByText('holds its numbers as shapes').waitFor();
+    assert.deepEqual(sent, []);
+  }),
+  () => check('a reader that does not load says so, and where the drawing is', async (p, { button, tidy }) => {
+    await p.route('**/pyodide.asm.wasm', (r) => r.abort());
+    await p.goto(`${at}/buildings/`);
+    await button('Fetch it now').click();
+    await p.locator('.left .err').getByText('Your file has not left this computer').waitFor();
+    await tidy('the reader did not load');
+    await p.unroute('**/pyodide.asm.wasm');
+    await button('Fetch it now').click();
+    await p.getByText('The reader is in this tab now').waitFor();
+  }, { size: 'phone', refused: 'ERR_FAILED' }),
+);
 
 if (!STATIC) checks.push(
   () => check('a photo and a description become models', async (p, { button }) => {
