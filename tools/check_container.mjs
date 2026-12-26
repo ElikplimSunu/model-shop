@@ -3,6 +3,7 @@
 //   docker exec -i shop node --input-type=module < tools/check_container.mjs
 // The app answers, a drawing set is uploaded and read, the building comes back as an .ifc file, and nothing could have been fetched.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
 const APP = 'http://127.0.0.1:3000', wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -20,7 +21,14 @@ assert.equal(home.headers.get('location'), '/buildings');
 const page = await (await get('/buildings')).text();
 assert.ok(!page.includes('>Objects</a>') && page.includes('>How it works</a>'));
 assert.deepEqual(await (await get('/api/read-drawing')).json(), { readers: [] });
+for (const route of ['generate-image', 'generate-model']) assert.equal((await get(`/api/${route}`, { method: 'POST', body: '{}' })).status, 404, `${route} is still there`);
 console.log('ok  opens on Buildings, Objects is left out, and no AI is offered');
+
+// what is not free for paid use, or would bind whoever hands this on (LICENCES.md)
+const restricted = execFileSync('sh', ['-c', "find / -xdev \\( -iname '*nvdiffra*' -o -iname '*nvdiffre*' -o -iname '*cgal*' -o -iname '*hunyuan*' -o -iname '*gaussian*' -o -name '*_modal.py' \\) 2>/dev/null || true"], { encoding: 'utf8' }).trim();
+assert.equal(restricted, '', 'restricted parts are in the image');
+assert.ok(readFileSync('/app/LICENCES.md', 'utf8').includes('## Buildings'));
+console.log('ok  no restricted part is in it, and the licence list is');
 
 const form = new FormData();
 form.append('file', new File([readFileSync('/app/public/samples/clinic-drawing/input.pdf')], 'clinic.pdf', { type: 'application/pdf' }));

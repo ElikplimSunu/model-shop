@@ -145,19 +145,19 @@ All the GPU models run on NVIDIA L40S GPUs on Modal, one app per model, deployed
 
 | Model | By | What it does here | Where it runs | Licence |
 |---|---|---|---|---|
-| [TRELLIS.2](https://huggingface.co/microsoft/TRELLIS.2-4B) ([code](https://github.com/microsoft/TRELLIS.2)) | Microsoft | Photo to 3D, the default | Modal (`trellis_modal.py`) | See its licence |
-| [DINOv3](https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m) | Meta | Reads the photo for TRELLIS.2. Gated: you must request access | Inside the TRELLIS.2 app | See its licence |
-| [BiRefNet](https://huggingface.co/ZhengPeng7/BiRefNet) | ZhengPeng7 (Hugging Face) | Cuts the background away for TRELLIS.2 | Inside the TRELLIS.2 app | See its licence |
-| [TRELLIS v1](https://huggingface.co/microsoft/TRELLIS-image-large) ([code](https://github.com/microsoft/TRELLIS)) | Microsoft | Photo to 3D, for comparison | Modal (`trellis1_modal.py`) | See its licence |
-| [DINOv2](https://github.com/facebookresearch/dinov2) | Meta | Reads the photo for TRELLIS v1 | Inside the TRELLIS v1 app | See its licence |
-| [Hunyuan3D-2.1](https://huggingface.co/tencent/Hunyuan3D-2.1) ([code](https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1)) | Tencent | Photo to 3D with physically based textures (they describe how the surface reflects light, not only its colour), for comparison | Modal (`hunyuan3d_modal.py`) | See its licence |
+| [TRELLIS.2](https://huggingface.co/microsoft/TRELLIS.2-4B) ([code](https://github.com/microsoft/TRELLIS.2)) | Microsoft | Photo to 3D, the default | Modal (`trellis_modal.py`) | MIT, but the two NVIDIA libraries it runs on are for research only |
+| [DINOv3](https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m) | Meta | Reads the photo for TRELLIS.2. Gated: you must request access | Inside the TRELLIS.2 app | DINOv3 License |
+| [BiRefNet](https://huggingface.co/ZhengPeng7/BiRefNet) | ZhengPeng7 (Hugging Face) | Cuts the background away for TRELLIS.2 | Inside the TRELLIS.2 app | MIT |
+| [TRELLIS v1](https://huggingface.co/microsoft/TRELLIS-image-large) ([code](https://github.com/microsoft/TRELLIS)) | Microsoft | Photo to 3D, for comparison | Modal (`trellis1_modal.py`) | MIT, but two libraries it runs on are for research only |
+| [DINOv2](https://github.com/facebookresearch/dinov2) | Meta | Reads the photo for TRELLIS v1 | Inside the TRELLIS v1 app | Apache 2.0 |
+| [Hunyuan3D-2.1](https://huggingface.co/tencent/Hunyuan3D-2.1) ([code](https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1)) | Tencent | Photo to 3D with physically based textures (they describe how the surface reflects light, not only its colour), for comparison | Modal (`hunyuan3d_modal.py`) | Tencent's own; not for the EU, the UK or South Korea |
 | [Z-Image Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) | Alibaba (Tongyi) | Description to picture, the default | Modal (`zimage_modal.py`) | Apache 2.0 |
 | [FLUX.1 [dev]](https://huggingface.co/black-forest-labs/FLUX.1-dev) | Black Forest Labs | Description to picture, the second choice | NVIDIA's hosted API | Non-commercial |
 | [Claude Opus 5.5](https://platform.claude.com/docs/en/about-claude/models/overview) | Anthropic | Reads drawing sets into buildings | Claude API, called from `tools/read_drawing.py` | See its terms of use |
 
-Helpers also downloaded by the apps: [rembg](https://github.com/danielgatis/rembg) with its u2net model (background removal for TRELLIS v1 and Hunyuan3D-2.1), [DINOv2 giant](https://huggingface.co/facebook/dinov2-giant) and [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (for Hunyuan3D-2.1). See each one's licence.
+Helpers also downloaded by the apps: [rembg](https://github.com/danielgatis/rembg) with its u2net model (background removal for TRELLIS v1 and Hunyuan3D-2.1), [DINOv2 giant](https://huggingface.co/facebook/dinov2-giant) and [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (for Hunyuan3D-2.1).
 
-FLUX.1 [dev]'s weights (a model's learned numbers: the large files you download to run it) are for non-commercial use. Check NVIDIA's and Black Forest Labs' terms before any paid use.
+**Before any paid use, read [LICENCES.md](LICENCES.md).** It lists every model, library, font and picture with what its licence allows. In short: nothing was found on the buildings side that forbids it, and the objects side holds parts that do. No lawyer has checked it.
 
 Z-Image Turbo is the default picture model because, in a small test on 17 Nov 2026, it kept the materials named in the descriptions better than FLUX.1 [dev] did (FLUX turned a chair's steel legs into wood).
 
@@ -432,6 +432,7 @@ This checks the `.ifc` writer on the three samples, the demo clinic and three ha
 
 ```bash
 uv run --quiet tools/check_outlines.py
+uv run --quiet tools/check_licences.py
 ```
 
 This opens the `.dxf` and `.geojson` files of the samples and the demo clinic with programs that are not ours (ezdxf and Shapely) and checks that they need no repair and give back every room's name, number, outline and area, by both ways of measuring. Give it building files to check those instead.
@@ -538,6 +539,7 @@ tools/check_pages.mjs           Uses every page in a real browser, with stand-in
 tools/test_text_check.py        Checks the stop for PDFs whose numbers are not text
 tools/to_ifc.py                 A building to IFC2X3 for Revit (IfcOpenShell, run with uv); lib/ifc.ts gives it the stairs, furniture and colours
 tools/check_ifc.py              Checks to_ifc.py on seven buildings: validator rules, sizes, walls, holes, rooms, grids
+tools/check_licences.py         Fails on a licence that is not allowed, and on anything missing from LICENCES.md
 tools/check_outlines.py         Opens the room outline files with other programs and compares
 tools/test_agent.mjs            Runs the assistant's network with a scripted model
 trellis_modal.py                TRELLIS.2 on Modal, with Draft and High
@@ -682,4 +684,4 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 
 ## Licence
 
-Model Shop's own code is under the [MIT licence](LICENSE). The AI models it calls, the assistant runtime in `public/runtime/` (Apache 2.0) and the photos above keep their own licences (see [The models](#the-models) and [Credits](#credits)).
+Model Shop's own code is under the [MIT licence](LICENSE). The AI models it calls, the assistant runtime in `public/runtime/` (Apache 2.0) and the photos above keep their own licences: [LICENCES.md](LICENCES.md) lists them all, with what each allows.
