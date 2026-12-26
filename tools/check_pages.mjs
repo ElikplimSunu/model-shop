@@ -212,7 +212,7 @@ const checks = [
     await tidy('walking on a phone');
   }, { size: 'phone' }),
 
-  () => check('the four examples stand in the viewer, and changed numbers change the building', async (p, { button }) => {
+  () => check('the examples stand in the viewer, and changed numbers change the building', async (p, { button }) => {
     await p.goto(`${at}/buildings/`);
     const list = p.locator('aside.left [aria-pressed]').filter({ hasNotText: 'sample drawing' }), n = await list.count(), seen = new Set();
     for (let i = 0; i < n; i++) { await list.nth(i).click(); await drawn(p); seen.add(await p.locator('aside.right h1, aside.right h2').first().innerText()); }

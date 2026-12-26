@@ -1,5 +1,5 @@
 // A floor seen from above, as flat shapes in plan metres: what app/components/FloorPlan.tsx draws.
-import { leavesOf, wallsOf, type Building, type Level, type Point } from './building.ts';
+import { circleOf, leavesOf, pointOn, runOf, straights, wallsOf, type Building, type Level, type Point } from './building.ts';
 
 export type Strip = { corners: Point[]; wall: number; hung?: true }; // hung: a door known to swing
 export type Plan = { solid: Strip[]; doors: Strip[]; windows: Strip[]; leaves: ReturnType<typeof leavesOf> }; // leaves: only of doors known to swing
@@ -9,10 +9,12 @@ export function planOf(b: Building, lv: Level): Plan {
   const out: Plan = { solid: [], doors: [], windows: [], leaves: [] };
   wallsOf(lv).forEach((w, wall) => {
     if (!w.length) return;
-    const h = (w.thickness ?? b.wallThickness) / 2, u = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length];
-    const at = (s: number, d: number): Point => [w.from[0] + u[0] * s - u[1] * d, w.from[1] + u[1] * s + u[0] * d];
-    const strip = (s0: number, s1: number): Strip => ({ corners: [at(s0, -h), at(s1, -h), at(s1, h), at(s0, h)], wall });
-    const [r0, r1] = w.run ?? [h, h];
+    const h = (w.thickness ?? b.wallThickness) / 2, r = circleOf(w)?.r;
+    const strip = (s0: number, s1: number): Strip => {
+      const n = r ? straights(w, b.wallThickness, [s0, s1]).length : 1, side = (d: number) => Array.from({ length: n + 1 }, (_, i) => pointOn(w, s0 + ((s1 - s0) * i) / n, d));
+      return { corners: [...side(-h), ...side(h).reverse()], wall };
+    };
+    const [r0, r1] = runOf(w, b.wallThickness);
     let from = -r0;
     for (const o of (lv.openings ?? []).filter((p) => p.wall === wall).sort((a, z) => a.at - z.at)) {
       if (o.at > from + 1e-6) out.solid.push(strip(from, o.at));
