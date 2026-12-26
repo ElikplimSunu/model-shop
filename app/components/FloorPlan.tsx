@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { extents, wallsOf, type Building, type Point } from '@/lib/building';
+import type { Change } from '@/lib/compare';
 import { ends, same, type Part } from '@/lib/edit';
 import { doubtOf } from '@/lib/outlines';
 import { footprint, planOf } from '@/lib/plan';
@@ -20,7 +21,7 @@ const wide = (text: string, px: number) => text.length * px * 0.56; // near enou
  * One floor from above, to scale, drawn from the same numbers as the 3D view. A door is
  * drawn with its swing when the numbers say how it opens, and as a gap when they do not. One room at a time is in the tab order; the arrow keys go through them in the list's order.
  */
-export default function FloorPlan({ b, level, rule, picked, onPick, zoom, part, onPart }: { b: Building; level: number; rule: Rule; picked: Picked; onPick: (p: Picked) => void; zoom: number; part?: Part | null; onPart?: (p: Part) => void }) {
+export default function FloorPlan({ b, level, rule, picked, onPick, zoom, part, onPart, changes, change }: { b: Building; level: number; rule: Rule; picked: Picked; onPick: (p: Picked) => void; zoom: number; part?: Part | null; onPart?: (p: Part) => void; changes?: Change[]; change?: Change }) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 640, h: 480 });
   useLayoutEffect(() => {
@@ -58,7 +59,8 @@ export default function FloorPlan({ b, level, rule, picked, onPick, zoom, part, 
   };
 
   // A larger plan scrolls. Making it larger keeps the picked room, or else the middle, in the middle; picking a room out of sight brings it in.
-  const mid = on >= 0 ? clear([rooms[on].outline, rooms[on].holes]).at : null, seen = useRef({ k: 0, W, H });
+  const spot = change?.level === level ? change.now ?? change.was : undefined;
+  const mid: Point | null = spot ? [(spot.from[0] + spot.to[0]) / 2, (spot.from[1] + spot.to[1]) / 2] : on >= 0 ? clear([rooms[on].outline, rooms[on].holes]).at : null, seen = useRef({ k: 0, W, H });
   const [mx, my] = mid ? [X(mid[0]), Y(mid[1])] : [NaN, NaN];
   useLayoutEffect(() => {
     const el = box.current, was = seen.current;
@@ -99,6 +101,13 @@ export default function FloorPlan({ b, level, rule, picked, onPick, zoom, part, 
           const mid = (m: Point, n: Point): Point => [(m[0] + n[0]) / 2, (m[1] + n[1]) / 2], [g, j] = [mid(q[0], q[3]), mid(q[1], q[2])];
           return `${ring(q)}M${X(g[0])} ${Y(g[1])}L${X(j[0])} ${Y(j[1])}`;
         }).join('')} />
+        {changes?.filter((c) => c.level === level).map((c, i) => { // where it was, dashed, and where it is now
+          const strip = ({ from: [ax, ay], to: [zx, zy], t }: NonNullable<Change['now']>, by: number) => { // the part's own outline, `by` metres wider all round
+            const L = Math.hypot(zx - ax, zy - ay) || 1, [u, v] = [(zx - ax) / L, (zy - ay) / L], h = t / 2 + by;
+            return ring([[ax - u * by - v * h, ay - v * by + u * h], [zx + u * by - v * h, zy + v * by + u * h], [zx + u * by + v * h, zy + v * by - u * h], [ax - u * by + v * h, ay - v * by - u * h]]);
+          };
+          return <g key={i} className="change" data-on={c === change || undefined}>{c.was && <path className="was" d={strip(c.was, 2 / k)} />}{c.now && <path className="now" d={strip(c.now, 2 / k)} />}</g>;
+        })}
         <g className="labels" aria-hidden="true">
           {rooms.map((r) => { // over the walls, fittings and door swings, so that none of them runs through a word
             const free = clear([r.outline, r.holes]), space = free.width * k - 8, area = `${r.area.toFixed(1)} m²`;
