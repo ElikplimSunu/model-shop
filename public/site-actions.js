@@ -35,6 +35,13 @@ export function registerActions(actions) {
     execute: onPage((page) => page.getState()),
   });
   actions.register({
+    name: "get_reading",
+    description: "Read where the building on screen was read from and what to check in it (\"on_screen\": page and sheet of each floor, how many parts have little to back them, the first ones to check with their place, length and reason), and how far the drawing in the upload panel is (\"upload_panel\": its state, floors, warnings, money spent). It starts and stops nothing.",
+    effect: "read",
+    inputSchema: NO_ARGS,
+    execute: onPage((page) => page.getReading()),
+  });
+  actions.register({
     name: "show_sample",
     description: "Show one of the sample buildings, by its exact name from \"samples\" in website_get_building. It replaces the building on screen; website_undo brings it back.",
     effect: "write",

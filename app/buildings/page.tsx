@@ -10,7 +10,7 @@ import FloorRooms from '../components/FloorRooms';
 import SampleDrawing from '../components/SampleDrawing';
 import { pretty, problems, SAMPLES, type Building } from '@/lib/building';
 import { compare, type Comparison } from '@/lib/compare';
-import { describe, levelFacts, read } from '@/lib/agent';
+import { checks as toLookAt, describe, levelFacts, PRIVATE, progress, read, type Reading } from '@/lib/agent';
 import { exists, type Part } from '@/lib/edit';
 import { EXTRAS, type Extra } from '@/lib/ifc';
 import { RULES } from '@/lib/outlines';
@@ -96,6 +96,8 @@ export default function Buildings() {
   const now = useRef<Shown>({ pick: 0, view: '0', text: pretty(SAMPLES[0]), good: SAMPLES[0], roof: true, hidden: 0 });
   useEffect(() => { now.current = { pick, view, text, good, roof, hidden }; });
   const undo = useRef<Shown[]>([]); // what the assistant replaced, newest last
+  const panel = useRef<{ r: Reading; id: string } | null>(null); // the drawing in the upload panel, and how far it is
+  const onStatus = useCallback((r: Reading | null, id: string | null) => { panel.current = id ? { r: r ?? {}, id } : null; }, []);
   const dropDrawing = (id: string) => { // a deleted drawing leaves the screen too, and undo cannot bring it back
     undo.current = undo.current.filter((u) => !u.view.endsWith(id));
     if (view.endsWith(id)) choose(0);
@@ -117,6 +119,13 @@ export default function Buildings() {
     w.ModelShop = {
       page: {
         getState: () => state(),
+        getReading: () => { // tells and never starts anything: a reading by a cloud model costs money
+          const c = now.current, p = panel.current;
+          return {
+            on_screen: c.view.startsWith('drawing-lines-') ? PRIVATE : toLookAt(c.good),
+            upload_panel: p ? { ...progress(p.r), is_the_building_on_screen: c.view === `drawing-${p.id}` || c.view === `drawing-lines-${p.id}` } : { state: 'empty', note: STATIC ? 'This public copy of the site cannot read drawings. It has two sample drawings to look at.' : 'No drawing is open there. The visitor can choose one under Open a drawing, where the page says what is sent and what it costs.' },
+          };
+        },
         showSample: (name: string) => {
           const i = SAMPLES.findIndex((s) => s.name === name);
           if (i < 0) return { ok: false, reason: `There is no sample called "${name}". The samples are: ${SAMPLES.map((s) => s.name).join('; ')}.` };
@@ -147,7 +156,7 @@ export default function Buildings() {
     <div className="shop">
       <main className="bench builds">
         <aside className="rail left" aria-label="Open a building">
-          {!STATIC && <DrawingUpload onBuilding={fromDrawing} onDeleted={dropDrawing} />}
+          {!STATIC && <DrawingUpload onBuilding={fromDrawing} onDeleted={dropDrawing} onStatus={onStatus} />}
           <SampleDrawing shown={!sampled ? null : view === 'drawing-sample-2' ? 2 : 1} onBuilding={(b, id) => { fromDrawing(b, id); toView(); }}
             onSecond={(first, second) => { fromDrawing(second, 'sample-2'); compareWith({ b: first, name: 'the first issue' }, second); setSide('changes'); }} />
           {STATIC && <div className="block"><h2>Your own drawing</h2><p className="hint">{OFFLINE}</p></div>}

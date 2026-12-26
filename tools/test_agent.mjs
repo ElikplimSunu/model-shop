@@ -13,7 +13,7 @@ import { registerActions } from "../public/site-actions.js";
 
 const BASE = "http://127.0.0.1:8080";
 const NETWORK = "model_shop";
-const TOOLS = ["get_building", "show_sample", "set_building", "set_view", "undo"];
+const TOOLS = ["get_building", "get_reading", "show_sample", "set_building", "set_view", "undo"];
 const CALL_BUDGET = 16000; // most characters of system prompt plus tool definitions per model call (the skill's limit)
 const json = async (name) => JSON.parse(await readFile(new URL(`../public/${name}`, import.meta.url), "utf8"));
 
@@ -37,6 +37,10 @@ function stubPage() {
   const note = (name, answer) => (...args) => { calls.push([name, ...args]); return answer; };
   return { calls, page: {
     getState: note("getState", { building: { name: "Studio" }, view: { roof_on: true, floors_shown: 1, floors: 1 } }),
+    getReading: note("getReading", {
+      on_screen: { from_a_drawing: true, to_check: 12, check_first: [{ floor: "Ground floor", what: "Inside wall", length_m: 4.2, why: "Two lines side by side" }] },
+      upload_panel: { state: "reading", doing_now: "Step 3", spent_usd: 0.4, warnings: ["The scale could not be measured reliably"], is_the_building_on_screen: false },
+    }),
     showSample: note("showSample", { sample: "Studio" }),
     setBuilding: note("setBuilding", { building: { name: "Studio" } }),
     setView: note("setView", { view: { roof_on: false } }),
@@ -82,6 +86,57 @@ test("a turn reads the building, lifts the roof, and the page gets exactly that"
   assert.equal(model.results(1)[0].status, "succeeded");
   assert.equal(model.results(2).at(-1).status, "succeeded");
   assert.match(out.text, /roof is off/);
+});
+
+test("a question about the drawing goes to the drawings specialist, which only reads", async () => {
+  const stub = stubPage();
+  globalThis.ModelShop = { page: stub.page };
+  const question = "What should I check first in this drawing?";
+  const model = new ScriptedModel([
+    { tool: "drawing_reader", arguments: { request: question } }, // the front agent hands over
+    { tool: "website_get_reading" },                              // the specialist reads the page
+    { text: "First the 4.20 m inside wall on the ground floor. 12 to check in all." },
+    { text: "Start with the 4.20 m inside wall on the ground floor; 12 parts need a look." },
+  ]);
+  const { ctx } = await setup(model);
+  const out = await runAgent(ctx, ctx.frontMan, question, null, []);
+  assert.deepEqual(stub.calls, [["getReading"]]);
+  const [front, specialist] = model.calls.map((c) => c.messages[0].content);
+  assert.match(front, /call drawing_reader once/);
+  assert.match(specialist, /drawings specialist/);
+  assert.ok(model.calls[1].messages.some((m) => m.role === "user" && m.content.includes(question)), "the specialist did not get the question");
+  const seen = model.results(2)[0].result; // progress, warnings and what to check first
+  assert.equal(seen.upload_panel.state, "reading");
+  assert.match(seen.upload_panel.warnings[0], /scale/);
+  assert.equal(seen.on_screen.check_first[0].length_m, 4.2);
+  assert.match(model.calls[3].messages.at(-1).content, /12 to check/, "the front agent did not get the specialist's answer");
+  assert.match(out.text, /4\.20 m inside wall/);
+  const size = specialist.length + JSON.stringify(model.calls[1].tools).length;
+  assert.ok(size <= CALL_BUDGET, `the specialist's calls send ${size} characters, more than ${CALL_BUDGET}`);
+});
+
+test("asked to read a drawing, no agent has anything to start it with", async () => {
+  const stub = stubPage();
+  globalThis.ModelShop = { page: stub.page };
+  const fetched = globalThis.fetch;
+  globalThis.fetch = () => { throw new Error("an action went to the network"); };
+  try {
+    const model = new ScriptedModel([
+      { tool: "drawing_reader", arguments: { request: "Read all the floors now" } },
+      { tool: "website_start_reading" }, // what a wrong model would try
+      { text: "Only you can start it, with the Read button." },
+      { text: "Only you can start it, with the Read button." },
+    ]);
+    const { ctx } = await setup(model);
+    await runAgent(ctx, ctx.frontMan, "Read all the floors now", null, []);
+    assert.deepEqual(stub.calls, []);
+    assert.match(model.calls[2].messages.at(-1).content, /unknown tool/);
+    for (const call of model.calls) { // the list of tools is the whole of what an agent can do
+      const names = call.tools.map((t) => t.function.name).filter((n) => n.startsWith("website_")).sort();
+      assert.deepEqual(names, TOOLS.map((n) => `website_${n}`).sort());
+    }
+    for (const i of [0, 1]) assert.match(model.calls[i].messages[0].content, /cannot[^.]*start/i);
+  } finally { globalThis.fetch = fetched; }
 });
 
 test("arguments outside the schema never reach the page", async () => {

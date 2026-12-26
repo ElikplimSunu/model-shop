@@ -409,9 +409,9 @@ The building's own numbers are then the exact answers for the drawing, so a read
 
 ## The assistant
 
-The **Ask Model Shop** button at the right end of the header on every page opens a chat assistant in a sheet on the right; on screens 1600 px and wider the page narrows beside it. On the Buildings page it reads the building on screen and answers questions about its sizes, switches samples, changes the numbers, lifts the roof and shows single floors. It can undo its own changes. It cannot make models from photos or read drawings: those stay with the page's own buttons.
+The **Ask Model Shop** button at the right end of the header on every page opens a chat assistant in a sheet on the right; on screens 1600 px and wider the page narrows beside it. On the Buildings page it reads the building on screen and answers questions about its sizes, switches samples, changes the numbers, lifts the roof and shows single floors. It can undo its own changes. Ask it about a drawing and it says how far the reading is, what the reader warned of, which page each floor came from, and what to check first and why. It cannot make models from photos, and it cannot start, carry on or stop the reading of a drawing, which can cost money: those stay with the page's own buttons.
 
-It is an open agentic website in the sense of the [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic-web) spec: an agent network described in a file (`public/model_shop.hocon`, built into `public/model_shop.network.json`), a browser runtime that runs it (`public/runtime/`, copied unchanged from that repository's agentify-website skill), and five actions the network can take on the page (`public/site-actions.js`). Each action calls the same code the page's own controls use (`window.ModelShop.page`, set in `app/buildings/page.tsx`), so the assistant follows the page's rules: a building it sends is checked like one typed into the Numbers box, and a refusal changes nothing.
+It is an open agentic website in the sense of the [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic-web) spec: an agent network described in a file (`public/model_shop.hocon`, built into `public/model_shop.network.json`), a browser runtime that runs it (`public/runtime/`, copied unchanged from that repository's agentify-website skill), and six actions the network can take on the page (`public/site-actions.js`). The network has two agents: a guide that talks with the visitor, and a drawings specialist (`drawing_reader`) that the guide calls for anything about a drawing. Each action calls the same code the page's own controls use (`window.ModelShop.page`, set in `app/buildings/page.tsx`), so the assistant follows the page's rules: a building it sends is checked like one typed into the Numbers box, and a refusal changes nothing.
 
 The chat runs in the visitor's browser with the visitor's own AI provider. In **⚙ AI model settings**, select **Connect with Otari** (or another provider and its key). Nothing goes through a Model Shop server, and Model Shop pays for nothing.
 
@@ -483,7 +483,7 @@ This uses every page in a real browser (Chromium, installed once with `pnpm exec
 node --test tools/test_agent.mjs
 ```
 
-This runs the assistant's network with the real browser runtime and a scripted model in place of an AI provider, so it sends nothing anywhere: the front agent gets all five page actions within the skill's size limit per call, a scripted turn reaches the page exactly as asked, arguments outside an action's rules never reach the page, and every action refuses with a reason away from the Buildings page.
+This runs the assistant's network with the real browser runtime and a scripted model in place of an AI provider, so it sends nothing anywhere: the front agent gets all six page actions within the skill's size limit per call, a scripted turn reaches the page exactly as asked, a question about a drawing goes to the drawings specialist and changes nothing, neither agent has anything to start a paid reading with, arguments outside an action's rules never reach the page, and every action refuses with a reason away from the Buildings page.
 
 ```bash
 pnpm run lint
@@ -574,7 +574,7 @@ public/samples/clinic-drawing/  The demo clinic's drawing set, its reading and c
 public/samples/clinic-drawing-2/  A second issue of it: two walls moved, a door gone
 public/model_shop.hocon         The assistant's agent network (source); model_shop.network.json is built from it
 public/agent-manifest.json      The assistant's manifest: network, default AI router, actions
-public/site-actions.js          The five actions the assistant can take on the Buildings page
+public/site-actions.js          The six actions the assistant can take on the Buildings page
 public/site.js                  Boots the browser runtime in the Ask Model Shop panel
 public/runtime/                 The browser runtime, copied unchanged from the agentify-website skill (Apache 2.0)
 docs/                           Images for this README

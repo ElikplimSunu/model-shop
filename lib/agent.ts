@@ -1,4 +1,5 @@
 import { area, extents, problems, SAMPLES, wallsOf, type Building } from './building';
+import { ends, markOf, nameOf, toCheck, why } from './edit';
 import { roomDoubts, RULES } from './outlines';
 import { roomsOf } from './rooms';
 
@@ -35,5 +36,55 @@ export function describe(b: Building, view: { roof: boolean; floors: number }, p
     read_from_a_drawing: page.fromDrawing,
     numbers_box_problems: page.issues, // what is wrong with the visitor's own typing; the 3D view keeps the last version that worked
     samples: SAMPLES.map((s) => s.name),
+  };
+}
+
+/** What the page knows of the drawing in its upload panel, as the reader reports it (tools/read_drawing.py). */
+export type Reading = {
+  stage?: string; place?: number; lines?: boolean; log?: string[]; cost?: number; estimate?: number; done?: boolean; error?: string | null; warning?: string;
+  floors?: { name: string; state: string; note: string; doubts?: string[] }[]; left_out?: { name: string; why: string }[]; issues?: string[];
+};
+
+export const PRIVATE = { private: true, note: 'This drawing is read on its owner\'s computer alone and is marked as not leaving it, so nothing about it can be read here. Say so.' };
+const FIRST = 10; // how many parts to check are named; the rest are counted
+const at = ([x, y]: [number, number]) => [+x.toFixed(2), +y.toFixed(2)];
+
+/** How far the reading in the upload panel is, and what it warns of. Only the visitor can start, go on with or stop one: a cloud model's reading costs money. */
+export function progress(r: Reading) {
+  if (r.lines === undefined) return { state: 'opening', note: 'The drawing is still being opened, so nothing is known about it yet. Ask again in a moment.' }; // it may be a private one
+  if (r.lines) return PRIVATE;
+  const floors = r.floors ?? [], failed = floors.filter((f) => f.state === 'failed').length;
+  const state = r.done ? (r.error ? 'stopped' : 'finished') : r.stage === 'queued' ? 'waiting in line' : r.stage === 'confirm' ? 'waiting for the visitor to choose floors' : 'reading';
+  return {
+    state,
+    ...(state === 'waiting in line' && { place_in_line: r.place ?? 1 }),
+    ...(state === 'reading' && { doing_now: r.log?.at(-1)?.replace(/^\d\d:\d\d:\d\d /, '') ?? 'starting' }),
+    floors: floors.map((f) => ({ name: f.name, state: f.state === 'done' ? 'read' : f.state, ...(f.note && { note: f.note }), ...(f.doubts?.length && { not_sure_of: f.doubts }) })),
+    spent_usd: r.cost ?? 0,
+    ...(r.stage === 'confirm' && !r.done && { cost_to_read_all_usd: r.estimate ?? 0, next_step: 'Only the visitor can start the reading: tick the floors under Open a drawing, then press Read.' }),
+    ...(r.done && (r.error || failed) && { next_step: 'Only the visitor can read the rest, with the button under the floors in Open a drawing. What was read is kept.' }),
+    warnings: [...(r.warning ? [r.warning] : []), ...(r.error ? [r.error] : []), ...(r.issues ?? []), ...(r.left_out ?? []).map((p) => `${p.name} could not be measured: ${p.why}`)],
+  };
+}
+
+/** Where a building on screen was read from, and what to look at first: the longest walls, then doors, then windows, floor by floor as the Check list has them. */
+export function checks(b: Building) {
+  if (!b.levels.some((lv) => lv.sheet)) return { from_a_drawing: false, note: 'This building was not read from a drawing: its numbers were typed in, so there is no reading to check.' };
+  const todo = b.levels.flatMap((lv, level) => toCheck(lv, level).map((p) => {
+    const { from, to } = ends(lv, p), m = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    return { rank: p.kind === 'wall' ? 0 : lv.openings![p.i].kind === 'window' ? 2 : 1, m, part: { floor: lv.name, what: nameOf(lv, p), length_m: +m.toFixed(2), from: at(from), to: at(to), why: why(lv, p) } };
+  })).sort((a, z) => a.rank - z.rank || z.m - a.m);
+  return {
+    from_a_drawing: true,
+    ...(b.source && { read_on: b.source.read, by_ai: b.source.ai }),
+    floors: b.levels.map((lv, level) => ({
+      name: lv.name, ...(lv.sheet && { page: lv.sheet.page, sheet: lv.sheet.name ?? null }),
+      parts: [...Array(wallsOf(lv).length).keys()].filter((i) => markOf(lv, { level, kind: 'wall', i })?.from).length + (lv.openings ?? []).filter((o) => o.from).length,
+      to_check: toCheck(lv, level).length, lines_left_out: lv.maybe?.length ?? 0,
+    })),
+    to_check: todo.length,
+    check_first: todo.slice(0, FIRST).map((t) => t.part),
+    how_to_check: 'Check, in the panel on the right, lists them all. Picking one shows it on the drawing, where it can be kept, moved or deleted.',
+    nothing_to_check_means: 'each part has a second sign in the drawing that it is there, which is no proof',
   };
 }
