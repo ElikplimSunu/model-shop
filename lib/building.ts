@@ -44,7 +44,13 @@ export type Level = {
 };
 
 /** Where a level was read: the page of the drawing set, and where the plan's zero point is on its picture (pixels) and on the paper (mm). */
-export type Sheet = { picture: number; size: Point; at: Point; scale: number; page: number; name?: string; paper: { at: Point; scale: number }; outline: Mark };
+export type Sheet = { picture: number; size: Point; at: Point; scale: number; page: number; name?: string; paper: { at: Point; scale: number; turn?: number }; outline: Mark };
+
+/** Where a point of a floor is on the paper, in millimetres from its left and top edge. A plan drawn at an angle has a `turn`, in degrees, counter-clockwise. */
+export function onPaper({ paper: { at, scale, turn = 0 } }: Sheet, [x, y]: Point): Point {
+  const a = (turn * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  return [Math.round(at[0] + (x * c - y * s) * scale), Math.round(at[1] - (x * s + y * c) * scale)];
+}
 
 export type Building = {
   name: string; wallThickness: number; slab?: number; levels: Level[];
