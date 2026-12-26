@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { problems, type Building } from '@/lib/building';
-import { at, enqueue, ID, JOBS, keepDays, kept, nameOf, remove, statusOf, stop, type Status } from '@/lib/drawings';
+import { again, at, enqueue, ID, JOBS, keepDays, kept, nameOf, remove, statusOf, stop, type Status } from '@/lib/drawings';
 import { own } from '@/lib/guard';
 
 // Reads an uploaded drawing set into a building with tools/read_drawing.py (Claude API, or no AI at all). Drawings wait their turn: lib/drawings.ts.
@@ -15,6 +15,7 @@ import { own } from '@/lib/guard';
 // POST ?id=&action=save          body: the corrected building, kept beside what was read
 // POST ?id=&action=go            body { floors: number[] }: read those floors, when it is its turn
 // POST ?id=&action=cancel        stop it, or take it out of the queue
+// POST ?id=&action=again         read what failed or was cancelled; what was read is kept, and nothing is paid for twice
 // DELETE ?id=                    stop it, and delete the drawing with everything made from it
 export const dynamic = 'force-dynamic';
 
@@ -92,6 +93,12 @@ export const POST = own(async (request: Request) => {
       if (!existsSync(at(id, 'building-read.json'))) copyFileSync(at(id, 'building.json'), at(id, 'building-read.json'));
       writeFileSync(at(id, 'building.tmp'), text); // then swapped in whole, so a cut can never leave half a building
       renameSync(at(id, 'building.tmp'), at(id, 'building.json'));
+      return Response.json({ ok: true });
+    }
+    if (action === 'again') {
+      const s = statusOf(id)! as Status & { floors?: { state?: string }[] };
+      if (!s.done || (!s.error && !s.floors?.some((f) => f.state === 'failed'))) return Response.json({ error: 'There is nothing left to read again here.' }, { status: 409 });
+      again(id);
       return Response.json({ ok: true });
     }
     if (action === 'cancel') {

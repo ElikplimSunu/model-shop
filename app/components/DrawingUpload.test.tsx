@@ -78,3 +78,29 @@ test('a kept drawing says what was sent, and is deleted only after a second pres
   await waitFor(() => expect(deleted).toEqual(['mabc1234-00000001']));
   await screen.findByText('Kept on this computer: 1 drawing, 100 KB');
 });
+
+test('a reading that failed or lost a floor can be carried on with, and one that is whole cannot', async () => {
+  const asked: string[] = [];
+  let s: object = { id: 'a', done: true, error: 'Cancelled.', floors: [], cost: 0.4, stage: 'read' };
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') { asked.push(url); s = { ...s, done: false, error: null, stage: 'queued', place: 1 }; return Response.json({ ok: true }); }
+    return Response.json(url.includes('kept') ? { where: '/x', days: null, drawings: [] } : url.includes('id=') ? s : { readers: ['Claude'] });
+  }));
+  localStorage.setItem('drawing-job', 'a');
+  const { unmount } = render(<DrawingUpload onBuilding={() => {}} onDeleted={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Carry on reading' }));
+  await screen.findByText(/^Waiting: next in line/);
+  expect(asked).toEqual(['/api/read-drawing?id=a&action=again']);
+  unmount();
+
+  const floor = (state: string) => ({ name: state, level: 0, state, note: '' });
+  s = { id: 'a', done: true, error: null, floors: [floor('done'), floor('failed')], stage: 'done' };
+  const second = render(<DrawingUpload onBuilding={() => {}} onDeleted={() => {}} />);
+  await screen.findByRole('button', { name: 'Read the failed floor again' });
+  second.unmount();
+  s = { id: 'a', done: true, error: null, floors: [floor('done'), floor('skipped')], stage: 'done' };
+  render(<DrawingUpload onBuilding={() => {}} onDeleted={() => {}} />);
+  await screen.findByText('not read');
+  expect(screen.queryByRole('button', { name: /again|Carry on/ })).toBeNull();
+  localStorage.clear();
+});
