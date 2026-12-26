@@ -144,12 +144,12 @@ export async function remove(id: string) {
 export const keepDays = () => { const n = Number(process.env.DRAWINGS_KEEP_DAYS); return n > 0 ? n : null; };
 
 /** Delete the drawings uploaded longer ago than the limit. One still being read is left for the next time. */
-export async function sweep() {
+export async function sweep(gone: (id: string) => void = () => {}) {
   const days = keepDays();
   if (!days) return;
   for (const id of ids()) {
     if (Date.now() - uploaded(id) <= days * 86_400_000 || working(id) || waitsFor(id)) continue;
-    try { await remove(id); } catch (e) { console.error(`Could not delete .drawings/${id}:`, e); }
+    try { gone(id); await remove(id); } catch (e) { console.error(`Could not delete .drawings/${id}:`, e); }
   }
 }
 

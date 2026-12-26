@@ -94,7 +94,7 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
   p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   p.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
   const button = (n) => p.getByRole('button', { name: n, exact: typeof n === 'string' });
-  const tidy = async (what, inside = 'body') => { await p.waitForTimeout(300); assert.deepEqual(await p.evaluate(layout, inside), [], `the layout, ${what}`); }; // colours take a moment to change
+  const tidy = async (what, inside = 'body') => { await p.waitForTimeout(300); await p.waitForFunction(() => !document.getAnimations().some((a) => a instanceof CSSTransition && a.playState === 'running')); assert.deepEqual(await p.evaluate(layout, inside), [], `the layout, ${what}`); }; // colours take a moment to change
   const download = async (n) => { const [d] = await Promise.all([p.waitForEvent('download'), button(n).click()]); return { name: d.suggestedFilename(), data: readFileSync(await d.path()) }; };
   try {
     await work(p, { button, tidy, download });
@@ -114,7 +114,7 @@ const numbers = (p) => p.getByRole('textbox', { name: 'The building as numbers' 
 const drawn = (p) => p.waitForFunction(() => { const c = document.querySelector('.view canvas'); return c && c.width > 300; });
 
 const looks = Object.keys(SIZES).flatMap((size) => ['light', 'dark'].map((colorScheme) => () => check(`each page fits, ${size}, ${colorScheme}`, async (p, { button, tidy }) => {
-  for (const [page, title] of [['/', 'Objects'], ['/buildings/', 'Buildings'], ...(STATIC ? [] : [['/projects/', 'Projects']]), ['/how-it-works/', 'How it works']]) {
+  for (const [page, title] of [['/', 'Objects'], ['/buildings/', 'Buildings'], ...(STATIC ? [] : [['/projects/', 'Projects'], ['/projects/history/', 'Projects']]), ['/how-it-works/', 'How it works']]) {
     await p.goto(at + page);
     await p.locator(`nav [aria-current="page"]`, { hasText: title }).waitFor();
     assert.equal(await p.locator('h1').count(), 1);
@@ -406,6 +406,11 @@ if (!STATIC) checks.push(
     await p.waitForTimeout(800);
     await p.getByRole('link', { name: 'Projects' }).click();
     await mine.getByRole('button', { name: '3 versions' }).waitFor();
+    await mine.getByRole('button', { name: 'Download' }).first().click();
+    await Promise.all([p.waitForEvent('download'), button(/^Download .* as \.xlsx$/).click()]);
+    await button('History').or(p.getByRole('link', { name: 'History' })).click();
+    await p.locator('.history li').first().getByText(/downloaded .* as \.xlsx/).waitFor();
+    await tidy('the history');
     const { projects } = await (await p.request.get(`${at}/api/projects`)).json();
     for (const d of projects.find((x) => x.name === `Two wings ${process.pid}`).drawings) await p.request.delete(`${at}/api/read-drawing?id=${d.id}`, { headers: { Origin: at } });
   }, { refused: 400 }),

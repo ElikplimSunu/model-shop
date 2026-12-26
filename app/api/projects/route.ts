@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { at, ID, keepDays } from '@/lib/drawings';
 import { own } from '@/lib/guard';
-import { move, projects, rename, versionsOf, versionText } from '@/lib/projects';
+import { note } from '@/lib/log';
+import { move, projectOf, projects, rename, versionsOf, versionText } from '@/lib/projects';
 
 // The buildings on this computer, for app/projects: lib/projects.ts.
 // GET                            { projects: [{ id, name, drawings }], days }
@@ -22,14 +23,17 @@ export const GET = own(async (request: Request) => {
   return text ? new Response(text, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }) : json({ error: 'There is no such version.' }, 404);
 });
 
-export const POST = own(async (request: Request) => {
+export const POST = own(async (request: Request, me) => {
   const body = await request.json().catch(() => null) as { project?: unknown; name?: unknown; drawing?: unknown } | null, p = body?.project;
   if (typeof body?.drawing === 'string') {
     if (!ID.test(body.drawing) || !existsSync(at(body.drawing))) return json({ error: 'Unknown drawing.' }, 404);
-    return (p === null || typeof p === 'string') && move(body.drawing, p) ? json({ ok: true }) : json({ error: 'Unknown project.' }, 404);
+    if (!(p === null || typeof p === 'string') || !move(body.drawing, p)) return json({ error: 'Unknown project.' }, 404);
+    note(me, 'moved', { drawing: body.drawing, project: projectOf(body.drawing) });
+    return json({ ok: true });
   }
   if (typeof p !== 'string' || !projects().some((x) => x.id === p)) return json({ error: 'Unknown project.' }, 404);
   if (typeof body?.name !== 'string' || !body.name.trim()) return json({ error: 'A project needs a name.' }, 400);
   rename(p, body.name);
+  note(me, 'renamed', { project: p });
   return json({ ok: true });
 });

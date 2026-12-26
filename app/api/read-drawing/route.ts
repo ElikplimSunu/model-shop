@@ -3,7 +3,8 @@ import { Readable } from 'node:stream';
 import { problems, type Building } from '@/lib/building';
 import { again, at, enqueue, ID, JOBS, keepDays, kept, nameOf, remove, statusOf, stop, type Status } from '@/lib/drawings';
 import { own } from '@/lib/guard';
-import { keepBuilding } from '@/lib/projects';
+import { note } from '@/lib/log';
+import { keepBuilding, projectOf } from '@/lib/projects';
 import { MAX_BYTES, readers, take, TOO_BIG } from '@/lib/intake';
 
 // Reads an uploaded drawing set into a building with tools/read_drawing.py (Claude API, or no AI at all). Drawings wait their turn: lib/drawings.ts.
@@ -24,7 +25,7 @@ export const dynamic = 'force-dynamic';
 
 const MAX_SAVE = 20 * 1024 * 1024;
 
-export const GET = own(async (request: Request) => {
+export const GET = own(async (request: Request, me) => {
   const url = new URL(request.url);
   if (!url.search) return Response.json({ readers: readers() }, { headers: { 'Cache-Control': 'no-store' } });
   if (url.searchParams.has('kept')) return Response.json({ where: JOBS, days: keepDays(), drawings: kept() }, { headers: { 'Cache-Control': 'no-store' } });
@@ -38,6 +39,7 @@ export const GET = own(async (request: Request) => {
   if (file === 'drawing') {
     const kind = (['pdf', 'dxf'] as const).find((k) => existsSync(at(id, `input.${k}`)));
     if (!kind) return new Response('Not found', { status: 404 });
+    note(me, 'downloaded', { drawing: id, project: projectOf(id), file: 'drawing' });
     return new Response(Readable.toWeb(createReadStream(at(id, `input.${kind}`))) as ReadableStream, { headers: {
       'Content-Type': kind === 'pdf' ? 'application/pdf' : 'application/dxf', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(nameOf(id))}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
   }
@@ -57,7 +59,7 @@ export const GET = own(async (request: Request) => {
   return Response.json(out, { headers: { 'Cache-Control': 'no-store' } });
 });
 
-export const POST = own(async (request: Request) => {
+export const POST = own(async (request: Request, me) => {
   const url = new URL(request.url);
   const id = url.searchParams.get('id');
   const action = url.searchParams.get('action');
@@ -77,14 +79,16 @@ export const POST = own(async (request: Request) => {
       if (!statusOf(id)?.done || !existsSync(at(id, 'building.json'))) return Response.json({ error: 'Not saved: this drawing has not been read yet.' }, { status: 409 });
       const text = await request.text();
       if (text.length > MAX_SAVE) return Response.json({ error: 'Not saved: that building is too large.' }, { status: 413 });
-      const wrong = keepBuilding(id, text);
-      if (wrong) return Response.json({ error: `Not saved. ${wrong}` }, { status: 400 });
+      const done = keepBuilding(id, text);
+      if (done && 'wrong' in done) return Response.json({ error: `Not saved. ${done.wrong}` }, { status: 400 });
+      if (done) note(me, done.accepted ? 'accepted' : 'changed', { drawing: id, project: projectOf(id), version: done.version });
       return Response.json({ ok: true });
     }
     if (action === 'again') {
       const s = statusOf(id)! as Status & { floors?: { state?: string }[] };
       if (!s.done || (!s.error && !s.floors?.some((f) => f.state === 'failed'))) return Response.json({ error: 'There is nothing left to read again here.' }, { status: 409 });
       again(id);
+      note(me, 'read', { drawing: id, project: projectOf(id) });
       return Response.json({ ok: true });
     }
     if (action === 'cancel') {
@@ -100,12 +104,15 @@ export const POST = own(async (request: Request) => {
   if (!(file instanceof File)) return Response.json({ error: 'Choose a drawing set, a PDF or a DXF.' }, { status: 400 });
   if (file.size > MAX_BYTES) return Response.json({ error: TOO_BIG }, { status: 413 });
   const got = take(Buffer.from(await file.arrayBuffer()), file.name, form?.get('here') === '1', undefined, form?.get('all') === '1');
+  if ('id' in got) note(me, 'sent in', { drawing: got.id, project: got.id });
   return 'error' in got ? Response.json({ error: got.error }, { status: got.status }) : Response.json(got);
 });
 
-export const DELETE = own(async (request: Request) => {
+export const DELETE = own(async (request: Request, me) => {
   const id = new URL(request.url).searchParams.get('id') ?? '';
   if (!ID.test(id) || !existsSync(at(id))) return Response.json({ error: 'Unknown reading.' }, { status: 404 });
+  const project = projectOf(id);
   try { await remove(id); } catch (e) { return Response.json({ error: `Not everything could be deleted: ${(e as Error).message}` }, { status: 500 }); }
+  note(me, 'deleted', { drawing: id, project });
   return Response.json({ ok: true });
 });

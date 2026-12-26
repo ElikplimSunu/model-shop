@@ -422,6 +422,15 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .kept > header p { color: var(--ink-3); font-size: 14px; }
 .kept input[type="search"], .naming input { min-height: 36px; padding: 0 10px; border: 1px solid var(--edge); border-radius: var(--r); background: var(--sheet); }
 .kept input[type="search"] { margin-left: auto; width: 220px; }
+.kept.alone { flex: 1; }
+.back { margin-bottom: 6px; font-size: 14px; }
+.back a, .act { text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 3px; font-size: 14px; font-weight: 500; }
+.act { display: inline-flex; align-items: center; min-height: 34px; margin-left: auto; }
+.act + input[type="search"] { margin-left: 0 !important; }
+.history { margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.history li { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 2px 16px; padding: 9px 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
+.history time { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+@media (max-width: 519px) { .history li { grid-template-columns: minmax(0, 1fr); } }
 .project { padding: 18px 0 6px; border-top: 1px solid var(--rule); }
 .project h2, .failed h2, .none h2 { font-size: 17px; font-weight: 650; line-height: 1.3; }
 .project h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; overflow-wrap: anywhere; }
@@ -462,7 +471,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .older { margin-top: 8px !important; color: var(--ink-2) !important; }
 .older mark { padding: 1px 6px; border-radius: 3px; background: var(--mark); color: var(--on-mark); font-weight: 600; }
 @media (pointer: coarse), (max-width: 899px) {
-  .naming button, .naming input, .acts :is(button, a), .more .bad, .failed .linkish, .versions a, .files a, .kept input[type="search"], .project h2 .linkish { min-height: 44px; }
+  .naming button, .naming input, .acts :is(button, a), .more .bad, .failed .linkish, .versions a, .files a, .act, .kept input[type="search"], .project h2 .linkish { min-height: 44px; }
   .versions a, .project h2 .linkish { display: inline-flex; align-items: center; }
   .naming input, .kept input[type="search"] { font-size: 16px; }
   .kept input[type="search"] { width: 100%; margin: 8px 0 0; }

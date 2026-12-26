@@ -22,6 +22,7 @@ import { STATIC } from '@/lib/site';
 import { openPieces, placeOf, roomAt, stands, type Spot } from '@/lib/walk';
 import type { Codes } from '@/lib/codes';
 import { workbook } from '@/lib/xlsx';
+import { download, slug } from '@/lib/save';
 
 type Controls = ComponentRef<typeof OrbitControls>;
 
@@ -254,18 +255,11 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
     return { pos: [mx, (b.base ?? 0) + 0.02, -my] as [number, number, number], text: `${w.length.toFixed(2)} m` };
   });
 
-  const fileBase = b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'building';
-  const save = (blob: Blob, ext: string) => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${fileBase}.${ext}`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
-  const download = () => {
+  const save = (what: Parameters<typeof download>[0], ext: string) => download(what, slug(b.name), ext);
+  const saveScene = () => {
     const building = scene.current?.getObjectByName(b.name);
     if (!building) return;
-    new GLTFExporter().parse(building, (out) => save(new Blob([out as ArrayBuffer], { type: 'model/gltf-binary' }), 'glb'), () => {}, { binary: true, onlyVisible: false }); // pieces the crew has not put up yet belong in the file too
+    new GLTFExporter().parse(building, (out) => save([out as ArrayBuffer], 'glb'), () => {}, { binary: true, onlyVisible: false }); // pieces the crew has not put up yet belong in the file too
   };
   // the IFC is written on the server from the numbers (tools/to_ifc.py), not from the 3D scene
   const downloadIfc = async () => {
@@ -388,10 +382,10 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
         </>}
         <span className="get">
           <span aria-hidden="true">Download</span>
-          <button type="button" aria-label="Download .glb" onClick={download}>.glb</button>
-          <button type="button" aria-label="Download .gbxml" onClick={() => { save(new Blob([toGbXml(b)], { type: 'application/xml' }), 'gbxml'); const { doubts } = energyOf(b); setIfc(doubts.length ? `Check in the .gbxml file. ${doubts.join('. ')}.` : null); }}
+          <button type="button" aria-label="Download .glb" onClick={saveScene}>.glb</button>
+          <button type="button" aria-label="Download .gbxml" onClick={() => { save(toGbXml(b), 'gbxml'); const { doubts } = energyOf(b); setIfc(doubts.length ? `Check in the .gbxml file. ${doubts.join('. ')}.` : null); }}
             title="For energy programs: closed rooms, their walls, floors and roofs, doors and windows. No materials: a drawing does not give them.">.gbxml</button>
-          <button type="button" aria-label="Download the quantities as .xlsx" onClick={() => save(new Blob([workbook(tablesOf(b))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'xlsx')}
+          <button type="button" aria-label="Download the quantities as .xlsx" onClick={() => save([workbook(tablesOf(b))], 'xlsx')}
             title="Quantities for a spreadsheet: floors, rooms, walls by type, doors and windows, each with its measuring rule and where it was drawn.">.xlsx</button>
           {!STATIC && ( /* the IFC is written by the server; the static copy has none */
             <button type="button" aria-label="Download .ifc" onClick={downloadIfc} disabled={ifc === 'busy'}

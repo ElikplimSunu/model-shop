@@ -8,7 +8,8 @@ import type { Building } from '@/lib/building';
 import type { Drawing, Project, Version } from '@/lib/projects';
 import { tablesOf } from '@/lib/quantities';
 import { OFFLINE, STATIC } from '@/lib/site';
-import { download, stamp } from '@/lib/when';
+import { download } from '@/lib/save';
+import { stamp } from '@/lib/when';
 import { workbook } from '@/lib/xlsx';
 
 const API = '/api/projects', DRAWINGS = '/api/read-drawing';
@@ -50,12 +51,12 @@ function Row({ d, others, onChange, onError }: { d: Drawing; others: Project[]; 
     try {
       const got = await fetch(`${DRAWINGS}?id=${d.id}`, { cache: 'no-store' }).then((r) => r.json()) as { building?: Building };
       if (!got.building) throw new Error('Its building could not be opened.');
-      if (kind === 'json') download(new Blob([JSON.stringify(got.building, null, 1)], { type: 'application/json' }), `${name}.json`);
-      else if (kind === 'xlsx') download(new Blob([workbook(tablesOf(got.building))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${name}.xlsx`);
+      if (kind === 'json') download(JSON.stringify(got.building, null, 1), name, 'json', d.id);
+      else if (kind === 'xlsx') download([workbook(tablesOf(got.building))], name, 'xlsx', d.id);
       else {
         const r = await fetch('/api/building-ifc?without=site', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(got.building) });
         if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? 'The .ifc could not be made.');
-        download(await r.blob(), `${name}.ifc`);
+        download(await r.blob(), name, 'ifc', d.id);
       }
     } catch (e) { onError(`${d.name}: ${(e as Error).message}`); }
     setBusy('');
@@ -146,6 +147,7 @@ export default function Projects() {
           <header>
             <h1>Projects</h1>
             {all.length > 0 && <p role="status">{count(list!.length, 'building')} from {count(all.length, 'drawing')}{going > 0 && `, ${going} still to be read`}</p>}
+            {all.length > 0 && <Link className="act" href="/projects/history">History</Link>}
             {(list?.length ?? 0) > 5 && <input type="search" aria-label="Find a project" placeholder="Find a project" value={find} onChange={(e) => setFind(e.target.value)} />}
           </header>
           {err && <div className="err" role="alert"><p>{err}</p></div>}

@@ -8,12 +8,16 @@ import { again, at, byOf, enqueue, ID, kept, nameOf, remove, statusOf, stop } fr
 import { withIfc } from './ifc-file';
 import { EXTRAS, type Extra } from './ifc';
 import { readers, take } from './intake';
+import { note, type Who } from './log';
+import { projectOf, versionsOf } from './projects';
 import { left, settle, used, type Key } from './keys';
 import { roomDoubts } from './outlines';
 
 /** A refusal in plain words, with the HTTP status that says the same. */
 export class No extends Error { constructor(readonly status: number, message: string) { super(message); } }
 
+const who = (key: Key): Who => ({ id: `key ${key.name}`, name: `${key.name} (access key)` });
+const newest = (id: string) => versionsOf(id).at(-1)?.n;
 const MOST = 15; // dollars for one drawing, as on the page
 type Read = Reading & { place?: number };
 
@@ -55,6 +59,7 @@ export function send(key: Key, bytes: Buffer, name: string, ai = 0) {
   const got = take(bytes, name || 'drawing', !dollars, { key: key.hash, name: key.name, dollars });
   if ('error' in got) throw new No(got.status, got.error);
   used(key, got.id, dollars);
+  note(who(key), 'sent in', { drawing: got.id, project: got.id });
   return progress(key, got.id);
 }
 
@@ -69,32 +74,39 @@ export function read(key: Key, id: string, floors?: unknown) {
     const most = byOf(id)!.dollars;
     if (most && most - (s.cost ?? 0) > left(key).dollars) throw new No(403, 'This key has too little left for AI readings to finish this one.');
     again(id);
+    note(who(key), 'read', { drawing: id, project: projectOf(id) });
   } else throw new No(409, s.done ? 'This drawing has been read.' : `This drawing is not waiting for a choice of floors: it is ${stateOf(s, id)}.`);
   return progress(key, id);
 }
 
-/** The building as it stands: as read, or as corrected on the page since. */
-export function building(key: Key, id: string): Building {
+function theirs(key: Key, id: string): Building {
   const s = mine(key, id);
   if (!s.done) throw new No(409, `This drawing has not been read yet: it is ${stateOf(s, id)}.`);
   if (s.error || !existsSync(at(id, 'building.json'))) throw new No(409, `This drawing could not be read. ${s.error ?? ''}`.trim());
   return JSON.parse(readFileSync(at(id, 'building.json'), 'utf8')) as Building;
 }
 
+/** The building as it stands: as read, or as corrected on the page since. */
+export function building(key: Key, id: string): Building {
+  const b = theirs(key, id);
+  note(who(key), 'downloaded', { drawing: id, project: projectOf(id), version: newest(id), file: 'json' });
+  return b;
+}
+
 /** The building as an IFC2X3 file, without the parts named (lib/ifc.ts). */
 export function ifc(key: Key, id: string, without: string[] = []): Promise<{ text: string; name: string }> {
-  const b = building(key, id), odd = without.find((w) => !Object.hasOwn(EXTRAS, w)), wrong = problems(b);
+  const b = theirs(key, id), odd = without.find((w) => !Object.hasOwn(EXTRAS, w)), wrong = problems(b);
   if (odd !== undefined) throw new No(400, `without can name ${Object.keys(EXTRAS).join(', ')}, not ${odd.slice(0, 40)}.`);
   if (wrong.length) throw new No(409, `This reading has problems to fix on the page first. ${wrong[0]}`);
   return new Promise((ok, fail) => {
-    withIfc({ b, without: without as Extra[], codes: null }, async (file, name) => { ok({ text: readFileSync(file, 'utf8'), name: `${name}.ifc` }); return new Response(); })
+    withIfc({ b, without: without as Extra[], codes: null }, async (file, name) => { note(who(key), 'downloaded', { drawing: id, project: projectOf(id), version: newest(id), file: 'ifc' }); ok({ text: readFileSync(file, 'utf8'), name: `${name}.ifc` }); return new Response(); })
       .then(async (r) => { if (!r.ok) fail(new No(r.status, (await r.json()).error)); }, fail);
   });
 }
 
 /** Everything in the reading that a person should look at, all of it. */
 export function doubts(key: Key, id: string) {
-  const b = building(key, id), s = mine(key, id), c = checks(b, Infinity);
+  const b = theirs(key, id), s = mine(key, id), c = checks(b, Infinity);
   return {
     warnings: [...(s.warning ? [s.warning] : []), ...problems(b)],
     left_out: (s.left_out ?? []).map((p) => ({ name: p.name, why: p.why })),
@@ -116,6 +128,8 @@ export async function drop(key: Key, id: string) {
   const s = mine(key, id), idle = s.done || stateOf(s, id) === 'choose_floors' || s.stage === 'queued', most = byOf(id)!.dollars;
   await stop(id);
   if (most) settle(id, idle ? s.cost ?? 0 : most); // stopped half way: what was under way is not known, so all of it counts
+  const project = projectOf(id);
   await remove(id);
+  note(who(key), 'deleted', { drawing: id, project });
   return { deleted: id };
 }
