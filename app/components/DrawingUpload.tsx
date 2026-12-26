@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Building } from '@/lib/building';
 import type { Kept } from '@/lib/drawings';
 
-// Upload a CAD drawing set (PDF); Claude reads it into a building, or the drawing's own lines do and nothing is sent anywhere
+// Upload a CAD drawing set (PDF or DXF); Claude reads it into a building, or the drawing's own lines do and nothing is sent anywhere
 // (app/api/read-drawing, tools/read_drawing.py). What is sent, and to whom, is said before a file is chosen.
 type Floor = { name: string; level: number; state: string; note: string; pick?: boolean; doubts?: string[] };
 type Status = {
@@ -76,7 +76,7 @@ function KeptDrawings({ changed, shown, onOpen, onDeleted }: { changed: string; 
     )}
     <details className="hint" style={{ marginTop: 14 }}>
       <summary>Kept on this computer: {kept.drawings.length} {kept.drawings.length === 1 ? 'drawing' : 'drawings'}, {size(kept.drawings.reduce((n, d) => n + d.bytes, 0))}</summary>
-      <p>Each one is its PDF, its check pictures and its building, in <span className="mono" style={{ overflowWrap: 'anywhere' }}>{kept.where}</span>. {kept.days ? `They are deleted ${kept.days} ${kept.days === 1 ? 'day' : 'days'} after the upload.` : 'They stay until you delete them.'}</p>
+      <p>Each one is its drawing file, its check pictures and its building, in <span className="mono" style={{ overflowWrap: 'anywhere' }}>{kept.where}</span>. {kept.days ? `They are deleted ${kept.days} ${kept.days === 1 ? 'day' : 'days'} after the upload.` : 'They stay until you delete them.'}</p>
       <ul className="floors">
         {kept.drawings.map((d) => (
           <li key={d.id}>
@@ -85,7 +85,7 @@ function KeptDrawings({ changed, shown, onOpen, onDeleted }: { changed: string; 
             <small>{UNREAD.includes(d.state) ? `Not read yet: ${d.state === 'waiting' ? turn(d.place) : DOING[d.state]}.` : `${d.state === 'failed' ? 'It could not be read. ' : ''}${wasSent(d)}`}</small>
             {asking === d.id ? (
               <small role="alert" style={{ color: 'var(--ink)' }}>
-                This deletes the PDF, its check pictures and its building from this computer. It cannot be undone.{!d.lines && (!d.sent || Object.keys(d.sent).length > 0) && ' It does not reach what was already sent: Anthropic keeps that for up to 30 days, and another model server by its own rules.'}{' '}
+                This deletes the drawing file, its check pictures and its building from this computer. It cannot be undone.{!d.lines && (!d.sent || Object.keys(d.sent).length > 0) && ' It does not reach what was already sent: Anthropic keeps that for up to 30 days, and another model server by its own rules.'}{' '}
                 <button type="button" className="linkish" disabled={busy} onClick={() => del(d.id)}>{busy ? 'Deleting…' : 'Delete for good'}</button>{' · '}
                 <button type="button" className="linkish" disabled={busy} onClick={() => setAsking('')}>Keep it</button>
               </small>
@@ -192,16 +192,16 @@ export default function DrawingUpload({ onBuilding, onDeleted }: { onBuilding: (
           <label className="drop" data-over={over}
             onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
             onDrop={(e) => { e.preventDefault(); setOver(false); if (!sending) upload([...e.dataTransfer.files]); }}>
-            <input type="file" multiple accept="application/pdf,.pdf" className="sr-only" disabled={!!sending}
+            <input type="file" multiple accept="application/pdf,.pdf,.dxf,.dwg" className="sr-only" disabled={!!sending}
               onChange={(e) => { upload([...e.target.files ?? []]); e.target.value = ''; }} />
-            <strong>{sending || 'Choose a drawing set (PDF)'}</strong>
+            <strong>{sending || 'Choose a drawing set (PDF or DXF)'}</strong>
             <small>CAD drawings with their text, not scans. Several can wait in line.</small>
           </label>
           {here ? (
             <p className="hint">{noAi && 'No AI is set up in this copy of the app. '}Nothing is sent anywhere, and it is free. Walls, doors and windows are measured from the drawing&apos;s own lines, with no AI. It works only on drawings whose grid bubbles (A, B, C and 1, 2, 3) and floor plan titles are stored as text; most of the sets we tried are not, and it then stops and says so. Expect more to correct: on real plans it misses about half the doors, takes some desks and stairs for walls, and reads no furniture.</p>
           ) : (
             <>
-              <p className="hint"><b>What is sent:</b> a picture of every page, then a larger one of each floor you choose, with words from the drawing. <b>To:</b> {readers?.join(', and ') ?? 'the AI model this app is set up with'}.{(!readers || readers.some((r) => r.includes('Anthropic'))) && ' Anthropic keeps what it is sent for up to 30 days.'} <b>What stays here:</b> the PDF itself and the finished building.</p>
+              <p className="hint"><b>What is sent:</b> a picture of every page, then a larger one of each floor you choose, with words from the drawing. <b>To:</b> {readers?.join(', and ') ?? 'the AI model this app is set up with'}.{(!readers || readers.some((r) => r.includes('Anthropic'))) && ' Anthropic keeps what it is sent for up to 30 days.'} <b>What stays here:</b> the drawing file itself and the finished building.</p>
               <p className="hint">The pages are sorted first (a few cents with Claude). You then choose which floors to read, at about {money(0.5)} each.</p>
             </>
           )}

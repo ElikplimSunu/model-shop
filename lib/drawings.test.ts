@@ -127,6 +127,24 @@ test('a correction is saved beside what was read, and what was read can always b
   expect(existsSync(file(''))).toBe(false);
 });
 
+test('a file is taken by how it starts, not by its name, and a DWG is told how to become a DXF', async () => {
+  const reader = path.join(root, 'quick.sh');
+  writeFileSync(reader, '#!/bin/sh\nexit 0\n'); chmodSync(reader, 0o755);
+  vi.stubEnv('UV_BIN', reader);
+  const send = async (text: string, name: string) => {
+    const form = new FormData();
+    form.append('file', new File([text], name)); form.append('here', '1');
+    return (await api.POST(new Request('http://127.0.0.1/api/read-drawing', { method: 'POST', body: form }))).json() as Promise<{ id?: string; error?: string }>;
+  };
+  for (const text of ['  0\r\nSECTION\r\n  2\r\nHEADER\r\n', '0\nSECTION\n', '999\nwritten by a program\n999\nand again\n  0\nSECTION\n', 'AutoCAD Binary DXF\r\n\x1a\0']) {
+    const { id } = await send(text, 'plan.pdf');
+    expect(readdirSync(path.join(jobs, id!))).toContain('input.dxf');
+    await lib.remove(id!);
+  }
+  expect((await send('AC1032\0\0\0', 'plan.dxf')).error).toMatch(/DWG.*DXFOUT/);
+  for (const text of ['', 'hello', '0\nEOF\n', 'PK\x03\x04']) expect((await send(text, 'plan.dxf')).error).toMatch(/not a PDF or a DXF/);
+});
+
 test('drawings wait in line, the first come first, as many at once as the setting says, and one that fails holds nobody up', async () => {
   rmSync(jobs, { recursive: true, force: true });
   // a reader that reads until it is told how to end: a file "end" in its folder with the status to leave. "asks" makes it ask for floors first

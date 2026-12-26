@@ -48,7 +48,7 @@ export type Sheet = { picture: number; size: Point; at: Point; scale: number; pa
 
 export type Building = {
   name: string; wallThickness: number; slab?: number; levels: Level[];
-  source?: { file: string; app: string; read: string; ai: boolean }; // a drawing's fingerprint (SHA-256), the app's version, the day it was read, and whether AI took part
+  source?: { file: string; app: string; read: string; ai: boolean; type?: 'DXF' }; // a drawing's fingerprint (SHA-256), the app's version, the day it was read, whether AI took part, and what file it was if not a PDF
   accepted?: { by: string; on: string; app: string; version: string }; // who accepted which version of these numbers (lib/accept.ts): any change makes it another version
   north?: number; // which way north is: degrees clockwise from straight up the plan (90 = north is to the right). Missing: up the plan
   base?: number; // floor level of the first level, metres from the ground: -8.4 puts three 2.8 m basements underground
