@@ -1,0 +1,106 @@
+// Buildings as people keep them: a project is one building with its drawings, issue after issue, and each reading with every version it has had.
+// app/api/projects serves this to app/projects. It is all in .drawings/, beside the drawings, so a restart loses nothing.
+// A drawing starts a project of its own, under the drawing's id. Moved to another, it holds that project's id in project.txt.
+import { createHash } from 'node:crypto';
+import { appendFileSync, copyFileSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import { problems, type Building } from './building.ts';
+import { compare } from './compare.ts';
+import { at, JOBS, kept, statusOf, type Kept } from './drawings.ts';
+import { toCheck } from './edit.ts';
+
+export type Version = { n: number; at: number; what: string };
+export type Drawing = Kept & { why?: string; floors?: number; open?: number; picture?: number; source?: number; accepted?: string; versions: number; last?: Version };
+export type Project = { id: string; name: string; drawings: Drawing[] };
+type Entry = Version & { hash: string };
+
+const NAMES = path.join(/*turbopackIgnore: true*/ JOBS, 'projects.json');
+const names = (): Record<string, { name?: string }> => { try { return JSON.parse(readFileSync(NAMES, 'utf8')); } catch { return {}; } };
+const plain = (file: string) => file.replace(/\.(pdf|dxf)$/i, '').replace(/[_\s]+/g, ' ').trim() || 'Drawing';
+const whole = (file: string, text: string) => { writeFileSync(`${file}.new`, text); renameSync(`${file}.new`, file); }; // swapped in whole, so a cut can never leave half of it
+const hash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
+
+export const projectOf = (id: string) => { try { return readFileSync(at(id, 'project.txt'), 'utf8').trim() || id; } catch { return id; } };
+
+/** What changed from one version to the next, in a line. */
+function told(before: Building, after: Building): string {
+  const { changes } = compare(before, after), checked = (b: Building) => b.levels.reduce((n, lv) => n + [...(lv.walls ?? []).map((w) => w[3]), ...(lv.openings ?? []), lv.sheet?.outline].filter((m) => m?.checked).length, 0);
+  const more = checked(after) - checked(before);
+  if (changes.length) return `${changes[0].text}${changes.length > 1 ? `, and ${changes.length - 1} more` : ''}`;
+  if (after.accepted && after.accepted.version !== before.accepted?.version) return `Accepted by ${after.accepted.by}`;
+  return more > 0 ? `${more} ${more === 1 ? 'part' : 'parts'} checked` : 'Changed by less than 5 cm, or in what is not measured';
+}
+
+function entries(id: string): Entry[] {
+  try { return readFileSync(at(id, 'versions.jsonl'), 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l) as Entry]; } catch { return []; } }); } catch { return []; } // a line cut short is passed over
+}
+
+function add(id: string, list: Entry[], text: string, what: string, when: number) {
+  const n = (list.at(-1)?.n ?? 0) + 1, entry = { n, at: when, what, hash: hash(text) };
+  writeFileSync(at(id, `version-${n}.json.gz`), gzipSync(text)); // first the version, then the line that names it
+  appendFileSync(at(id, 'versions.jsonl'), `${JSON.stringify(entry)}\n`);
+  list.push(entry);
+}
+
+/** Every version of a reading, oldest first. What was read, or changed, before versions were kept is taken in now. */
+export function versionsOf(id: string): Version[] {
+  const list = entries(id), now = at(id, 'building.json'), first = at(id, 'building-read.json');
+  if (!existsSync(now)) return [];
+  const take = (file: string, what: (text: string) => string) => {
+    const text = readFileSync(file, 'utf8');
+    if (hash(text) !== list.at(-1)?.hash) add(id, list, text, what(text), Math.round(statSync(file).mtimeMs));
+  };
+  if (!list.length && existsSync(first)) take(first, () => 'As it was read');
+  take(now, (text) => (list.length ? told(JSON.parse(versionText(id, list.at(-1)!.n)!), JSON.parse(text)) : 'As it was read'));
+  return list.map(({ n, at: when, what }) => ({ n, at: when, what }));
+}
+
+export function versionText(id: string, n: number): string | null {
+  try { return gunzipSync(readFileSync(at(id, `version-${n}.json.gz`))).toString('utf8'); } catch { return null; }
+}
+
+/** Keep a corrected building beside what was read, as its newest version. Returns why not, or null. */
+export function keepBuilding(id: string, text: string): string | null {
+  let wrong: string[];
+  try { wrong = problems(JSON.parse(text) as Building); } catch { wrong = ['It is not a building.']; }
+  if (wrong.length) return wrong[0];
+  versionsOf(id); // what is there now has its version before it is replaced
+  if (!existsSync(at(id, 'building-read.json'))) copyFileSync(at(id, 'building.json'), at(id, 'building-read.json'));
+  whole(at(id, 'building.json'), text);
+  versionsOf(id);
+  return null;
+}
+
+function rowOf(d: Kept): Drawing {
+  const row: Drawing = { ...d, versions: 0, source: ['pdf', 'dxf'].map((k) => statSync(at(d.id, `input.${k}`), { throwIfNoEntry: false })?.size).find(Boolean) }, s = statusOf(d.id) as { error?: string | null } | null;
+  if (d.state === 'failed') row.why = s?.error || 'The upload was cut short.';
+  if (d.state !== 'read') return row;
+  try { // ponytail: every reading is opened for each look at the list, some 50 KB each; keep these counts in a file when a list has hundreds
+    const b = JSON.parse(readFileSync(at(d.id, 'building.json'), 'utf8')) as Building, all = versionsOf(d.id);
+    return { ...row, floors: b.levels.length, picture: b.levels.find((lv) => lv.sheet)?.sheet!.picture, open: b.levels.reduce((n, lv, i) => n + toCheck(lv, i).length, 0), accepted: b.accepted?.by, versions: all.length, last: all.at(-1) };
+  } catch { return { ...row, state: 'failed', why: 'Its building is damaged and could not be opened.' }; }
+}
+
+/** Every project with its drawings, the one changed last first. */
+export function projects(): Project[] {
+  const said = names(), by = new Map<string, Drawing[]>();
+  for (const d of kept().map(rowOf)) { const p = projectOf(d.id); by.set(p, [...(by.get(p) ?? []), d]); }
+  const latest = (p: Project) => Math.max(...p.drawings.map((d) => d.last?.at ?? d.at));
+  return [...by].map(([id, drawings]) => ({ id, name: said[id]?.name ?? plain(drawings.at(-1)!.name), drawings })).sort((a, b) => latest(b) - latest(a));
+}
+
+export function rename(project: string, name: string) {
+  const said = names();
+  said[project] = { ...said[project], name: name.trim().slice(0, 120) };
+  whole(NAMES, JSON.stringify(said, null, 1));
+}
+
+/** Put a drawing with another building's, or, with null, in a project of its own. */
+export function move(id: string, to: string | null) {
+  if (to && !projects().some((p) => p.id === to)) return false;
+  if (!to && !projects().some((p) => p.id === projectOf(id) && p.drawings.length > 1)) return true; // it is alone already
+  // the drawing that began a project cannot start it a second time while others are in it: it gets another id
+  whole(at(id, 'project.txt'), to ?? (projects().some((p) => p.id === id && p.drawings.some((d) => d.id !== id)) ? `${id}-own` : id));
+  return true;
+}
