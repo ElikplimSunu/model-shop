@@ -10,7 +10,7 @@ const TIMES = [
 ];
 
 /**
- * Sheet A-02. Static on purpose: the cursor crew (lib/cursor-swarm.js) splits this text into spans
+ * Static on purpose: the cursor crew (lib/cursor-swarm.js) splits this text into spans
  * while it builds, so nothing in here may ever re-render. memo() with no props keeps React away from it.
  */
 function Notes() {
@@ -27,7 +27,7 @@ function Notes() {
         // Four cursors share the sheet, a little faster than reading pace. adaptiveSpeed stays off: it sped up
         // to 4x whenever a whole row entered the screen at once, which made the steps unreadable.
         cursors: 4,
-        colors: [css.getPropertyValue('--red').trim(), '#3b82c4', '#3a9a6a', '#d08a1e'], // the same crew colours as the Buildings page
+        colors: [css.getPropertyValue('--accent').trim(), '#3b82c4', '#3a9a6a', '#d08a1e'], // the same crew colours as the Buildings page
         startPosition: 'outside',
         labels: false, hud: false, sparks: false, // keep the drafting tools (guides, measuring box), drop the agent name tags and status pill
         deconstruct: false,
@@ -42,9 +42,8 @@ function Notes() {
   return (
     <section className="notes" id="notes" ref={root} data-cs="none">
       <div className="notes-inner" data-cs="none">
-        <p className="label" data-cs="none"><b>A-02</b>General notes</p>
         {/* On its own page the sheet is all you see, so the heading and intro show at once; the cursor draws the rest */}
-        <h2 data-cs-ignore>How a photo becomes a model</h2>
+        <h1 data-cs-ignore>How a photo becomes a model</h1>
         <p className="lede" data-cs-ignore>
           Each request goes to an AI model running on a rented GPU. It reads the photo or description and
           draws a full 3D object, the way a model maker builds a massing model and then adds the detail.
@@ -69,7 +68,7 @@ function Notes() {
               <tbody>
                 {TIMES.map((m) => (
                   <tr key={m.name} className={m.note ? 'pick' : ''}>
-                    <td>{m.name}{m.note && <span className="mono" style={{ color: 'var(--ink-3)', fontSize: 11 }}> · {m.note}</span>}</td>
+                    <td>{m.name}{m.note && <span style={{ color: 'var(--ink-3)' }}>, {m.note}</span>}</td>
                     {m.s.map((s, i) => <td key={i} className="num">{s} s</td>)}
                   </tr>
                 ))}
