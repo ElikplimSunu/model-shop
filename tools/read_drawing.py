@@ -19,7 +19,7 @@ The API key comes from ANTHROPIC_API_KEY (the app passes it on from .env.local).
 Another model can do any of the three jobs (sort, walls, furniture): DRAWING_MODELS names a server that speaks the OpenAI
 chat format, as llama-server, vLLM and Ollama do, for example  DRAWING_MODELS="walls=http://127.0.0.1:8080/v1#its-name".
 """
-import argparse, base64, faulthandler, io, json, math, os, re, signal, statistics, sys, threading, time, urllib.request
+import argparse, base64, faulthandler, hashlib, io, json, math, os, re, signal, statistics, sys, threading, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -568,8 +568,12 @@ def clean_walls(d, note):
     if len(outline) < 3:
         raise ValueError('the outline needs at least 3 corners')
     # an inside wall's third number is its thickness; one outside 5 cm to 60 cm is dropped and the wall keeps the building's
-    wall = lambda w: w[:2] + [round(w[2], 3)] if len(w) == 3 and num(w[2]) and 0.05 <= w[2] <= 0.6 else w[:2]
-    lv = {'outline': outline, 'walls': [wall(w) for w in d.get('walls') or [] if isinstance(w, list) and len(w) in (2, 3) and pt(w[0]) and pt(w[1])], 'openings': []}
+    own = lambda w: [round(w[2], 3)] if len(w) == 3 and num(w[2]) and 0.05 <= w[2] <= 0.6 else []
+    wall = lambda w: w[:2] + ((own(w[:3]) or [round(t, 3) if num(t) else 0.2]) + [w[3]] if len(w) == 4 else own(w))  # a fourth says where it comes from
+    t = d.get('wallThickness')
+    lv = {'outline': outline, 'walls': [wall(w) for w in d.get('walls') or [] if isinstance(w, list) and len(w) in (2, 3, 4) and pt(w[0]) and pt(w[1])], 'openings': []}
+    if d.get('maybe'):
+        lv['maybe'] = d['maybe']
     segs = walls_of(lv)
     dropped = 0
     for op in d.get('openings') or []:
@@ -585,12 +589,12 @@ def clean_walls(d, note):
             else:
                 o['kind'] = 'door'
                 o.update({k: op[k] for k, ok in HOW.items() if op.get(k) in ok})
+            o.update({k: op[k] for k in ('from', 'sure') if k in op})
             lv['openings'].append(o)
         except (ValueError, TypeError, IndexError, KeyError):
             dropped += 1
     if dropped:
         note(f'{dropped} opening(s) did not fit their wall and were left out')
-    t = d.get('wallThickness')
     return lv, t if num(t) and 0.08 <= t <= 0.6 else None
 
 
@@ -629,6 +633,7 @@ def lines_floor(job, pdf, i, f, rows):
     with PDFIUM:  # one floor at a time: pdfplumber reads the shared file too
         lv, thick, doubts = read_lines.read(pdf.pages[f['page'] - 1], f['box'], f['X0'], f['Y0'], f['ppm'], (min(X), min(Y), max(X), max(Y)))
     lv = {**clean_walls({**lv, 'wallThickness': thick}, lambda m: job.log(f"{f['name']}: {m}"))[0], 'fixtures': []}
+    lv['sheet'] = sheet(job, pdf, i, f, im, {'from': 'lines', 'sure': not any(d.startswith('the outline') for d in doubts)})
     doubts += from_text(f, lv, rows)
     check(f, im, lv, job.dir / f"check-{i}.jpg")
     for d in doubts:
@@ -663,12 +668,16 @@ def read_floor(job, client, pdf, i, f, legend, rows):
             sw = read_lines.swings(*page)
             segs = [s for s in pdf_walls.strokes(*page) if not read_lines.is_leaf(s[0], s[1], sw)]  # an open door's leaf is no wall face
         merged, n = pdf_walls.merge_into(lv, read_lines.once(pdf_walls.pair_walls(segs)), segs)
-        lv = {**clean_walls({**merged, 'wallThickness': thick}, note)[0], 'fixtures': lv['fixtures']}
+        marked = [[*w[:2], w[2] if len(w) > 2 else thick or 0.2, m] for w, m in zip(merged['walls'], merged['marks'])]
+        lv = {**clean_walls({**merged, 'walls': marked, 'wallThickness': thick}, note)[0], 'fixtures': lv['fixtures']}
         note(f"{n['pdf_walls']} walls measured from the drawing's lines, {n['claude_walls_kept']} of Claude's kept as read")
         lines = walls_of(lv)
         read_lines.hang(lv['openings'], lines, read_lines.find_doors(sw, [(*w, thick or 0.2) for w in lines], segs)[0])
+        for o in lv['openings']:  # a door is sure when its swing is drawn there too; from_text adds what has a tag
+            o.update({'from': 'ai', 'sure': 'door' in o})
     except Exception as e:  # never lose a paid reading to this step
         note(f"walls not measured from the drawing's lines ({type(e).__name__}: {e})")
+    lv['sheet'] = sheet(job, pdf, i, f, im, {'from': 'ai', 'sure': True})  # within 1 cm on both hand-checked floors
     doubts = from_text(f, lv, rows)
     for d in doubts:
         job.log(f"{f['name']}: doubtful, {d}")
@@ -679,6 +688,31 @@ def read_floor(job, client, pdf, i, f, legend, rows):
 
 
 # ---------- step 6: draw the reading over the plan ----------
+
+SHEET_NO = re.compile(r'[A-Z]{1,3}[-.]?\d{1,4}(?:[-.]\d{1,3})?[A-Z]?')
+
+
+def sheet_name(page):
+    """The sheet's own number (A-101) from its title block: the biggest such word along the right or bottom edge. None if two are as big.
+    Paper sizes and the tags of doors, windows and partitions look the same, and are not it."""
+    words = [w for w in page.extract_words(extra_attrs=['size']) if SHEET_NO.fullmatch(w['text']) and not re.fullmatch(r'A[0-4]|(?:[EFI]?[DW]|DR|W[DN]|P)[-.]?\d{1,3}[A-Z]?', w['text']) and (w['x0'] > 0.8 * page.width or w['top'] > 0.85 * page.height)]
+    big = max((w['size'] for w in words), default=0)
+    names = {w['text'] for w in words if w['size'] > big - 0.1}
+    return names.pop() if len(names) == 1 else None
+
+
+def sheet(job, pdf, i, f, im, mark):
+    """Keep the plan as a pale picture for the page to draw the reading on, and say where on it, and on the paper, a point in metres is."""
+    from PIL import Image
+    pale = Image.blend(im, Image.new('RGB', im.size, 'white'), 0.3)
+    pale.thumbnail((2400, 2400))
+    pale.save(job.dir / f'sheet-{i}.jpg', quality=80)
+    s = pale.width / im.width
+    with PDFIUM:
+        name = sheet_name(pdf.pages[f['page'] - 1])
+    return {'picture': i, 'size': list(pale.size), 'at': [round(v * s, 2) for v in f['px'](0, 0)], 'scale': round(f['ppm'] * f['k'] * s, 4), 'page': f['page'], **({'name': name} if name else {}),
+            'paper': {'at': [round(f['X0'] * 25.4 / 72, 2), round(f['Y0'] * 25.4 / 72, 2)], 'scale': round(f['ppm'] * 25.4 / 72, 4)}, 'outline': mark}
+
 
 def check(f, im, lv, path):
     from PIL import Image, ImageDraw
@@ -871,7 +905,7 @@ def run(job, a):
     for n in legends[:3]:
         legend += (pdf.pages[n - 1].extract_text() or '')[:3000] + '\n'
     import schedules  # tools/schedules.py
-    rows = schedules.schedules(pdf)
+    rows = schedules.schedules(pdf, job.dir / 'input.pdf')
     if rows:
         job.log(f"Door and window schedule: {len(rows)} tag(s) with their sizes (no AI)")
     job.log(f"Step 3 and 4: reading {len(chosen)} floor(s)", stage='read')
@@ -905,7 +939,8 @@ def run(job, a):
         h = round(max(2.0, f['storey'] - slab), 2)
         lv['openings'] = [{**o, 'height': round(min(o['height'], h - o.get('sill', 0)), 3)} for o in lv['openings'] if h - o.get('sill', 0) > 0.3]
         levels.append({'name': f['name'], 'height': h, **lv})
-    building = {'name': project or 'Building from a drawing', 'wallThickness': round(thick, 2), 'slab': slab, 'levels': levels,
+    app = json.loads((Path(__file__).resolve().parent.parent / 'package.json').read_text())['version']
+    building = {'name': project or 'Building from a drawing', 'source': {'file': hashlib.sha256((job.dir / 'input.pdf').read_bytes()).hexdigest(), 'app': app, 'read': time.strftime('%Y-%m-%d'), 'ai': not a.lines}, 'wallThickness': round(thick, 2), 'slab': slab, 'levels': levels,
                 'grids': grid_lines([floors[j] for j in chosen], lx is not None and ly is not None and not job.s.get('warning'))}
     if floors[chosen[0]]['level'] < 0:
         building['base'] = floors[chosen[0]]['level']
