@@ -18,12 +18,15 @@ COPY --from=build /usr/lib/*-linux-gnu/libatomic.so.1 /usr/lib/
 RUN pip install --no-cache-dir uv==0.11.32 && useradd --create-home --uid 1000 shop
 WORKDIR /app
 COPY --from=build --chown=shop /app/.next/standalone ./
+COPY --chown=shop LICENSE LICENCES.md ./
 COPY --chown=shop tools ./tools
 RUN mkdir -p .drawings && chown shop /app .drawings
 USER shop
 ENV UV_PYTHON_DOWNLOADS=never
 # the reader's and the writer's packages, once, so that no run ever has to fetch anything
-RUN uv sync --quiet --script tools/read_drawing.py && uv sync --quiet --script tools/to_ifc.py
+# and without IfcOpenShell's three CGAL add-ons: they are GPL, and nothing here loads them (LICENCES.md)
+RUN uv sync --quiet --script tools/read_drawing.py && uv sync --quiet --script tools/to_ifc.py \
+ && find /home/shop \( -name 'ifcopenshell_geometry_kernel_cgal*' -o -name 'ifcopenshell_geometry_svgfill*' \) -delete
 ENV UV_OFFLINE=1 NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 VOLUME /app/.drawings
 EXPOSE 3000

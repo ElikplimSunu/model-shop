@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { ENGINES, type GenerateModelRequest, type GenerateModelResponse } from '@/types/3d-model';
 import { Client } from "@gradio/client";
 import { own } from '@/lib/guard';
+import { OBJECTS } from '@/lib/site';
 
 // Disable caching for this dynamic route
 export const dynamic = 'force-dynamic';
@@ -14,6 +15,7 @@ export const dynamic = 'force-dynamic';
  * photos: the pages make the picture first (app/api/generate-image), so a 'text' request is refused.
  */
 export const POST = own(async (request: NextRequest) => {
+  if (!OBJECTS) return new NextResponse('Not found', { status: 404 }); // a copy without the restricted parts: LICENCES.md
   try {
     // Parse and validate request body
     let body: GenerateModelRequest;
