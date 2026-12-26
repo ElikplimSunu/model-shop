@@ -4,8 +4,9 @@ import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSy
 import path from 'node:path';
 import { problems, type Building } from '@/lib/building';
 
-// Reads an uploaded drawing set into a building with tools/read_drawing.py (Claude API), one drawing at a time.
-// POST (form field "file")       start a reading; returns { id }
+// Reads an uploaded drawing set into a building with tools/read_drawing.py (Claude API, or no AI at all), one drawing at a time.
+// POST (form field "file")       start a reading; returns { id }. With field "here" = 1 no AI is used and nothing is sent anywhere
+// GET                            who does the AI reading: { readers: ["Claude (claude-opus-5-5) at Anthropic"] }
 // GET  ?id=                      its status, and the building when done
 // GET  ?id=&file=check-3.jpg     a check picture
 // POST ?id=&action=go            body { floors: number[] }: read those floors
@@ -41,8 +42,16 @@ function busy(): string | null {
   return null;
 }
 
+/** Who gets the drawing's pictures, for the page to say before an upload: Claude, unless DRAWING_MODELS gives a job to another server. */
+function readers(): string[] {
+  const model = /^MODEL\b.*?= '([^']+)'/m.exec(readFileSync(path.join(ROOT, 'tools', 'read_drawing.py'), 'utf8'))?.[1] ?? 'Claude';
+  const others = Object.fromEntries((process.env.DRAWING_MODELS ?? '').split(',').filter((p) => p.includes('=')).map((p) => [p.slice(0, p.indexOf('=')).trim(), p.slice(p.indexOf('=') + 1).trim()]));
+  return [...new Set(['sort', 'walls', 'furniture'].map((job) => (others[job] ? `the model server at ${others[job].split('#')[0]}` : `Claude (${model}) at Anthropic`)))];
+}
+
 export async function GET(request: Request) {
   const url = new URL(request.url);
+  if (!url.search) return Response.json({ readers: readers() }, { headers: { 'Cache-Control': 'no-store' } });
   const id = url.searchParams.get('id') ?? '';
   if (!ID.test(id)) return Response.json({ error: 'Unknown reading.' }, { status: 404 });
   const file = url.searchParams.get('file');
@@ -101,7 +110,7 @@ export async function POST(request: Request) {
   writeFileSync(path.join(dir, 'name.txt'), file.name.slice(0, 200));
   const log = openSync(path.join(dir, 'log.txt'), 'a');
   // the job folder is passed as an argument; the script runs from the project, never from inside the upload's folder
-  const child = spawn(process.env.UV_BIN ?? 'uv', ['run', '--quiet', path.join(ROOT, 'tools', 'read_drawing.py'), dir], {
+  const child = spawn(process.env.UV_BIN ?? 'uv', ['run', '--quiet', path.join(ROOT, 'tools', 'read_drawing.py'), dir, ...(form?.get('here') === '1' ? ['--lines'] : [])], {
     cwd: ROOT, detached: true, stdio: ['ignore', log, log], env: process.env,
   });
   child.on('error', () => { /* a missing uv: without this listener the error would take the server down; reported below */ });

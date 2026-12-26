@@ -1,0 +1,34 @@
+# What Model Shop sends, and where
+
+Written for the person who has to approve this app for a company's drawings. It describes the code in this repository on 26 December 2026. Model Shop has no server of its own: you run it, with your own accounts, and it sends nothing to its authors.
+
+## Drawings
+
+| | Read by AI (the default) | "This drawing must not leave this computer" |
+|---|---|---|
+| Sent | A picture of every page, 1,200 pixels on its longest side. Then, for each floor you choose, a larger picture, its grid positions, the short tags on the plan and the text of up to three legend or schedule pages | Nothing |
+| To | Claude (`claude-opus-5-5`), through Anthropic's API, with your key. `DRAWING_MODELS` can give some or all of it to a model server of your own instead | Nobody |
+| Not sent | The PDF file and its name | Everything stays |
+| Cost | A few cents to sort the pages, about $0.50 a floor | Free |
+| Result | Walls, doors, windows, furniture | Walls, doors and windows, with more to correct ([scores](README.md#reading-a-floor-with-no-ai)) |
+
+**How long Anthropic keeps it.** Up to 30 days for an ordinary API account, and up to 2 years for content flagged as breaking its usage policy ([its retention policy](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data)). It says it does not train models on it without your express permission, and that keeping nothing at all is a separate arrangement to ask for ([its API page](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention)). Its own API offers processing in the US or worldwide, not in the EU or the UK only ([data residency](https://platform.claude.com/docs/en/manage-claude/data-residency)). Those are Anthropic's terms, read in December 2026: check them, and your contract, before you rely on them.
+
+**What stays on the computer that runs the app.** The PDF, the check pictures and the building, in `.drawings/`, until you delete that folder. There is no delete button and no time limit yet ([#68](https://github.com/ElikplimSunu/model-shop/issues/68)). The files are not encrypted by the app.
+
+**How the no-AI way is kept honest.** The reader is started without a model and without a key. A test on every pull request reads a two-storey set with the network shut and fails if anything tries to connect. The first run on a new computer does download the Python packages the reader is made of; nothing about a drawing is in those requests.
+
+## Everything else
+
+| Feature | Sent | To |
+|---|---|---|
+| Photo to 3D object | The photo | Your own Modal account. Without `MODAL_TRELLIS_URL`, a public Hugging Face Space |
+| Words to 3D object | Your words, then the picture you approve | Your own Modal account, or NVIDIA if you choose FLUX.1 |
+| Ask Model Shop (the assistant) | Your messages, and the building on the page: its name, sizes, and counts. Not when the drawing is marked as not leaving | Otari and the chat model it uses, with your own key |
+| A building typed as numbers, the 3D view, the `.glb` and `.ifc` files | Nothing | Nobody |
+
+How long Modal, NVIDIA, Hugging Face and Otari keep what they receive has not been checked for this page.
+
+## Not there yet
+
+No sign-in, no record of who did what, and no protection against a PDF made to attack the reader. The app listens only to the computer it runs on for that reason. See the [open issues](https://github.com/ElikplimSunu/model-shop/milestones) under Ready for an organization.

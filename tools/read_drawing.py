@@ -199,6 +199,85 @@ def sort_pages(job, client, pdf):
     return project, plans, legends
 
 
+STOREY = re.compile(r'(?=.*\bplans?\b)(?=.*\b(floor|level|storey|story|basement|ground|mezzanine|attic|penthouse)\b)(?!.*\b(roof|ceiling|site|key|finish|finishes|foundation|framing|part|enlarged|detail|details)\b)', re.I)
+
+
+def runs(words, along, across):
+    """Rows (along=0) or columns (along=1) of grid bubbles: text of one size on one line. A label seen twice starts another plan's row."""
+    rows = []
+    for w in sorted(words, key=lambda w: centre(w)[across]):
+        for r in rows:
+            if abs(centre(r[-1])[across] - centre(w)[across]) < 0.25 * w['size']:
+                r.append(w); break
+        else:
+            rows.append([w])
+    out = []
+    for r in rows:
+        r.sort(key=lambda w: centre(w)[along])
+        cut = [[]]
+        for w in r:
+            if w['text'] in [v['text'] for v in cut[-1]]:
+                cut.append([])
+            cut[-1].append(w)
+        for c in cut:  # A, B, C or 4, 3, 2: in order, or it is a line of ordinary words
+            names = [int(w['text']) if w['text'].isdigit() else (len(w['text']), w['text']) for w in c]
+            if len(c) > 1 and len({type(k) for k in names}) == 1 and names in (sorted(names), sorted(names, reverse=True)):
+                out.append(c)
+    return out
+
+
+def find_plans(pdf, path):
+    """The floor plans of a set with no model: a plan has grid bubbles of one size along two sides, letters one way and numbers
+    the other; a section or an elevation has them along one. Its name is the nearest title, which has to name a storey."""
+    import pypdfium2 as pdfium
+    with PDFIUM:  # the quick text reader first: most pages of a set say nothing of a plan
+        doc = pdfium.PdfDocument(path)
+        say = [i for i in range(len(doc)) if re.search('plan', re.sub(r'\s', '', doc[i].get_textpage().get_text_range()), re.I)]
+        doc.close()
+    plans = []
+    for page in (pdf.pages[i] for i in say):
+        words = [w for w in page.extract_words(extra_attrs=['size', 'upright']) if w['upright'] and LABEL.fullmatch(w['text'])]
+        titles = [w for w in page.extract_words(extra_attrs=['size'], keep_blank_chars=True, x_tolerance_ratio=0.6) if STOREY.search(w['text'])]
+        if not titles:
+            continue
+        here = []
+        for size in sorted({round(w['size']) for w in words}, reverse=True):
+            same = [w for w in words if abs(w['size'] - size) <= 0.5]
+            for row in runs(same, 0, 1):
+                xs, y = [centre(w)[0] for w in row], centre(row[0])[1]
+                span = xs[-1] - xs[0]
+                if span < 0.08 * page.width:
+                    continue  # a little table of letters
+                best = None
+                for col in runs(same, 1, 0):
+                    ys, x = [centre(w)[1] for w in col], centre(col[0])[0]
+                    off = max(xs[0] - x, x - xs[-1])  # how far beside the row's ends, and the row above or below the column's
+                    if row[0]['text'].isdigit() == col[0]['text'].isdigit() or ys[-1] - ys[0] < 0.08 * page.height or not 0 <= off < 0.6 * span or not -0.6 < (ys[0] - y) / (ys[-1] - ys[0]) < 1.6:
+                        continue
+                    if best is None or off < best[0]:
+                        best = off, [min(xs[0], x), min(ys[0], y), max(xs[-1], x), max(ys[-1], y)]
+                if best and not any(min(best[1][2], h[2]) > max(best[1][0], h[0]) and min(best[1][3], h[3]) > max(best[1][1], h[1]) for h in here):
+                    here.append(best[1])  # bubbles on all four sides give the same plan again: once is enough
+        for h in sorted(here, key=lambda h: (int(h[1] / page.height * 2.5), h[0])):
+            box, pad = [0, 0, page.width, page.height], 0.15 * max(h[2] - h[0], h[3] - h[1])
+            for k in range(4):  # a margin for what is drawn past the bubbles, but not into the plan beside it
+                far = h[k] - pad if k < 2 else h[k] + pad
+                for o in here:
+                    beside = min(h[3], o[3]) > max(h[1], o[1]) if k % 2 == 0 else min(h[2], o[2]) > max(h[0], o[0])
+                    if o is not h and beside and (o[(k + 2) % 4] <= h[k] if k < 2 else o[(k + 2) % 4] >= h[k]):
+                        mid = (h[k] + o[(k + 2) % 4]) / 2
+                        far = max(far, mid) if k < 2 else min(far, mid)
+                box[k] = max(box[k], far) if k < 2 else min(box[k], far)
+            gap = lambda t: max(h[0] - t['x1'], t['x0'] - h[2], 0) + max(h[1] - t['bottom'], t['top'] - h[3], 0)
+            near = min((t for t in titles if gap(t) < 0.4 * (h[3] - h[1])), key=lambda t: (gap(t) > pad * 2, -round(t['size']), gap(t)), default=None)
+            if near:
+                plans.append({'page': page.page_number, 'name': re.sub(r'\s+', ' ', near['text']).strip()[:80], 'level': None, 'box': box, 'furniture': False})
+    for i, p in enumerate(plans):  # two plans with one name would be read, listed and picked as one
+        if p['name'] in [q['name'] for q in plans[:i]]:
+            p['name'] += f" (page {p['page']})"
+    return plans
+
+
 # ---------- step 2: find each floor ----------
 
 def centre(w):
@@ -553,7 +632,7 @@ def main():
     ap.add_argument('--stop-after', choices=['sort', 'find'])
     ap.add_argument('--yes', action='store_true', help='read every floor found without waiting for go.json')
     ap.add_argument('--cap', type=float, default=15.0)
-    ap.add_argument('--lines', action='store_true', help="read from the drawing's own lines, with no model (needs --boxes)")
+    ap.add_argument('--lines', action='store_true', help="no AI and nothing sent anywhere: find the plans from their text and read them from the drawing's own lines")
     a = ap.parse_args()
     job = Job(a.job.resolve(), a.cap)
 
@@ -580,8 +659,7 @@ def run(job, a):
     job.log('Checking that the numbers are text (free)', stage='check')
     text_check(job.dir / 'input.pdf')
     client = None
-    if a.lines and not a.boxes:
-        raise Stop('--lines needs --boxes: sorting the pages still takes Claude')
+    job.s['lines'] = a.lines  # no AI: the page says so, and nothing below makes a client or picks a model
     job.models = {} if a.lines else models()
     for what, url in job.models.items():
         job.log(f"The {what} job goes to the model at {url.partition('#')[0]}, not to Claude")
@@ -595,6 +673,12 @@ def run(job, a):
     # 1. sort the pages
     if a.boxes:
         project, plans, legends = None, json.loads(a.boxes.read_text()), []
+    elif a.lines:
+        job.log(f'Step 1: finding the floor plans among {len(pdf.pages)} pages from their text (no AI)', stage='sort')
+        project, plans, legends = None, find_plans(pdf, job.dir / 'input.pdf'), []
+        if not plans:
+            raise Stop('no floor plan found without AI. This way needs grid bubbles (A, B, C and 1, 2, 3) as text along two sides of '
+                       'each plan, and a title such as First floor plan')
     else:
         job.log(f'Step 1: sorting {len(pdf.pages)} pages', stage='sort')
         project, plans, legends = sort_pages(job, client, pdf)

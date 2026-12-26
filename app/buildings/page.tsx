@@ -21,6 +21,7 @@ export default function Buildings() {
   const { issues } = read(text);
   const drawn = view.startsWith('drawing');
   const sampled = view === 'drawing-sample';
+  const kept = view.startsWith('drawing-lines-'); // read with no AI because it must not leave this computer
 
   const choose = (i: number) => { setPick(i); setView(String(i)); setText(pretty(SAMPLES[i])); setGood(SAMPLES[i]); setRoof(true); setHidden(0); };
   const fromDrawing = useCallback((b: Building, id: string) => {
@@ -44,7 +45,8 @@ export default function Buildings() {
       setPick(c.pick); setView(c.view); setText(c.text); setGood(c.good); setRoof(c.roof); setHidden(c.hidden);
       return c;
     };
-    const state = (c = now.current) => describe(c.good, { roof: c.roof, floors: Math.max(1, c.good.levels.length - c.hidden) },
+    // a drawing that must not leave this computer is not shown to the assistant either: its model runs in a cloud
+    const state = (c = now.current): Record<string, unknown> => c.view.startsWith('drawing-lines-') ? { private: true, note: 'The building on screen comes from a drawing its owner marked as not leaving this computer, so nothing about it can be read here. Say so.' } : describe(c.good, { roof: c.roof, floors: Math.max(1, c.good.levels.length - c.hidden) },
       { sample: c.pick >= 0 ? SAMPLES[c.pick].name : null, fromDrawing: c.view.startsWith('drawing'), issues: read(c.text).issues });
     const replace = (next: Partial<Shown>) => { undo.current.push(now.current); return state(set(next)); };
     const w = window as unknown as { ModelShop?: object };
@@ -139,7 +141,7 @@ export default function Buildings() {
 
       <dl className="titleblock">
         <div><dt>Project</dt><dd>{drawn ? good.name : 'Model Shop'}</dd></div>
-        <div><dt>Method</dt><dd>{sampled ? 'Read from a drawing\'s lines · no AI · check it' : drawn ? 'Read from a drawing by AI · check it' : 'Built from measurements · no AI'}</dd></div>
+        <div><dt>Method</dt><dd>{sampled || kept ? 'Read from a drawing\'s lines · no AI · check it' : drawn ? 'Read from a drawing by AI · check it' : 'Built from measurements · no AI'}</dd></div>
         <div><dt>Units</dt><dd>Metres</dd></div>
         <div><dt>Scale</dt><dd>True size</dd></div>
         <div><dt>Drawn</dt><dd suppressHydrationWarning>{new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</dd></div>

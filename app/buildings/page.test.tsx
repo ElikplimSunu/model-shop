@@ -8,7 +8,8 @@ import Buildings from './page';
 vi.mock('../components/BuildingViewer', () => ({
   default: ({ b, roof, hidden }: { b: { name: string }; roof: boolean; hidden: number }) => <p data-testid="view">{`${b.name}|roof ${roof}|hidden ${hidden}`}</p>,
 }));
-vi.mock('../components/DrawingUpload', () => ({ default: () => null }));
+let read: (b: unknown, id: string) => void = () => {};
+vi.mock('../components/DrawingUpload', () => ({ default: ({ onBuilding }: { onBuilding: typeof read }) => { read = onBuilding; return null; } }));
 
 type Page = Record<string, (...a: unknown[]) => Record<string, unknown>>;
 const page = () => (window as unknown as { ModelShop: { page: Page } }).ModelShop.page;
@@ -78,4 +79,17 @@ test('the sample drawing opens its saved reading, and the page says how it was r
   run('showSample', SAMPLES[0].name);
   expect(screen.queryByText(/No AI took part/)).toBeNull();
   vi.unstubAllGlobals();
+});
+
+test('a drawing that must not leave this computer is not shown to the assistant', () => {
+  render(<Buildings />);
+  act(() => read({ ...SAMPLES[2], name: 'Secret house' }, 'lines-abc123'));
+  expect(view()).toMatch(/^Secret house/);
+  expect(screen.getByText(/no AI · check it/)).toBeTruthy();
+  for (const seen of [page().getState(), run('setView', { roof: false })]) {
+    expect(seen).toMatchObject({ private: true });
+    expect(JSON.stringify(seen)).not.toMatch(/Secret|height_m/);
+  }
+  act(() => read({ ...SAMPLES[2], name: 'Open house' }, 'abc123')); // read by the cloud model already: nothing to hide
+  expect(JSON.stringify(page().getState())).toMatch(/Open house/);
 });
