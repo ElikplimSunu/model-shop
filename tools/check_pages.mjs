@@ -114,7 +114,7 @@ const numbers = (p) => p.getByRole('textbox', { name: 'The building as numbers' 
 const drawn = (p) => p.waitForFunction(() => { const c = document.querySelector('.view canvas'); return c && c.width > 300; });
 
 const looks = Object.keys(SIZES).flatMap((size) => ['light', 'dark'].map((colorScheme) => () => check(`each page fits, ${size}, ${colorScheme}`, async (p, { button, tidy }) => {
-  for (const [page, title] of [['/', 'Objects'], ['/buildings/', 'Buildings'], ['/how-it-works/', 'How it works']]) {
+  for (const [page, title] of [['/', 'Objects'], ['/buildings/', 'Buildings'], ...(STATIC ? [] : [['/projects/', 'Projects']]), ['/how-it-works/', 'How it works']]) {
     await p.goto(at + page);
     await p.locator(`nav [aria-current="page"]`, { hasText: title }).waitFor();
     assert.equal(await p.locator('h1').count(), 1);
@@ -364,6 +364,50 @@ if (!STATIC) checks.push(
     assert.deepEqual(count(building), count(clinic));
     assert.deepEqual([sent, building.source.type], [{}, 'DXF']);
     await p.request.delete(`${at}/api/read-drawing?id=${d.id}`, { headers: { Origin: at } });
+  }, { refused: 400 }),
+  () => check('two buildings and a broken file sent to Projects at once are read, corrected, put together and opened again', async (p, { button, tidy }) => {
+    const [a, b, bad] = ['north', 'south', 'broken'].map((n) => path.join(tmp, `${n} ${process.pid}.pdf`)), base = (f) => path.basename(f), stem = (f) => path.basename(f, '.pdf');
+    for (const f of [a, b]) writeFileSync(f, readFileSync(PDF));
+    writeFileSync(bad, 'not a drawing');
+    await p.goto(`${at}/projects/`);
+    await p.getByLabel('This drawing must not leave this computer').check();
+    await p.locator('.drop input[type=file]').setInputFiles([a, bad, b]);
+    const project = (n) => p.getByRole('region', { name: n, exact: true }), link = (f) => p.getByRole('link', { name: base(f), exact: true });
+    for (const f of [a, b]) await link(f).waitFor({ timeout: 120_000 }); // no question about floors: reading here is free
+    await p.locator('.failed').getByText(base(bad)).waitFor();
+    await tidy('two buildings and one that failed');
+    for (const f of [a, b]) {
+      await link(f).click();
+      await p.getByRole('tab', { name: 'Numbers' }).click();
+      await p.waitForFunction(() => /"sheet"/.test(document.querySelector('.spec')?.value));
+      const now = await numbers(p).inputValue(), next = JSON.parse(now);
+      next.levels[0].height = f === a ? 2.95 : 2.85;
+      await numbers(p).fill(JSON.stringify(next));
+      await p.waitForTimeout(1500); // kept a moment after the last key
+      await p.getByRole('link', { name: 'Projects' }).click();
+      await project(stem(f)).getByRole('button', { name: '2 versions' }).waitFor();
+    }
+    await button(`More for ${base(b)}: move or delete`).click();
+    await p.getByLabel('Belongs to').selectOption({ label: stem(a) });
+    await project(stem(a)).getByRole('link', { name: base(b), exact: true }).waitFor();
+    await p.reload(); // nothing of this is in the page's own memory
+    await button(`Rename ${stem(a)}`).click();
+    await p.getByLabel(`A name for ${stem(a)}`).fill(`Two wings ${process.pid}`);
+    await button('Save').click();
+    const mine = project(`Two wings ${process.pid}`);
+    await mine.getByRole('button', { name: '2 versions' }).first().click();
+    await p.getByRole('link', { name: /^Open version 1 of/ }).waitFor();
+    await tidy('the versions');
+    await p.getByRole('link', { name: `Open version 1 of ${base(b)}` }).or(p.getByRole('link', { name: `Open version 1 of ${base(a)}` })).click();
+    await p.getByText('Version 1 of 2').waitFor();
+    await p.getByRole('tab', { name: 'Numbers' }).click();
+    assert.equal(JSON.parse(await numbers(p).inputValue()).levels[0].height, 3, 'the first version as it was read');
+    await button('Make it the newest again').click();
+    await p.waitForTimeout(800);
+    await p.getByRole('link', { name: 'Projects' }).click();
+    await mine.getByRole('button', { name: '3 versions' }).waitFor();
+    const { projects } = await (await p.request.get(`${at}/api/projects`)).json();
+    for (const d of projects.find((x) => x.name === `Two wings ${process.pid}`).drawings) await p.request.delete(`${at}/api/read-drawing?id=${d.id}`, { headers: { Origin: at } });
   }, { refused: 400 }),
   () => check('five drawings and a broken one are sent at once, wait in line, and each comes out right', async (p, { button, tidy }) => {
     const names = [1, 2, 3, 4, 5].map((n) => path.join(tmp, `in line ${process.pid} ${n}.pdf`)), bad = path.join(tmp, `in line ${process.pid} broken.pdf`);

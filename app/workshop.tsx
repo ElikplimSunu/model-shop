@@ -36,7 +36,7 @@ export function useShop() {
   return shop;
 }
 
-const PAGES = ([['/', 'Objects'], ['/buildings', 'Buildings'], ['/how-it-works', 'How it works']] as const).filter(([href]) => OBJECTS || href !== '/');
+const PAGES = ([['/', 'Objects'], ['/buildings', 'Buildings'], ['/projects', 'Projects'], ['/how-it-works', 'How it works']] as const).filter(([href]) => (OBJECTS || href !== '/') && !(STATIC && href === '/projects'));
 
 /**
  * Sits in the root layout, which Next keeps mounted across page changes. So the run log and a job on
