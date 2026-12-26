@@ -446,11 +446,13 @@ def draw_pictures(c, tables, how):
 
 
 def draw_views(c, b, how):
-    """Elevations of the four sides, two over two, and a section through the middle, each with its level lines marked at both ends."""
+    """Elevations of the four sides, two over two, unless `cut`, and a section through the middle, each with its level lines marked at both ends."""
     slab, floors, z = b.get('slab', 0.2), [], b.get('base', 0)
     for lv in b['levels']:
         floors.append((lv['name'], z, lv)); z += lv['height'] + slab
-    storeys = [(n, v) for n, v, _ in floors] + [('Roof', z)]
+    r = b.get('roof')  # pitched: as lib/building.ts has it, and `parts`, the rectangles it stands on, each with the way its ridge runs
+    storeys = [(n, v) for n, v, _ in floors] + ([('Eaves', r['eaves']), ('Ridge', r['ridge'])] if r else [('Roof', z)])
+    z = r['ridge'] if r else z
     pts = [p for _, _, lv in floors for p in lv['outline']]
     lo, hi = [min(p[k] for p in pts) for k in (0, 1)], [max(p[k] for p in pts) for k in (0, 1)]
     wide, high = max(hi[0] - lo[0], hi[1] - lo[1]), z - floors[0][1]
@@ -466,7 +468,7 @@ def draw_views(c, b, how):
     def said(name, v):
         if how['views'] == 'short':
             t = f'{abs(v):.3f}'
-            return ('\u00b1' if not v else '-' if v < 0 else '') + t + f" ({'RF' if name == 'Roof' else 'GF' if name.startswith('Ground') else str(1 + ['First', 'Second', 'Third', 'Fourth'].index(name.split()[0])) + 'F'})"
+            return ('\u00b1' if not v else '-' if v < 0 else '') + t + f" ({name.upper() if name in ('Eaves', 'Ridge') else 'RF' if name == 'Roof' else 'GF' if name.startswith('Ground') else str(1 + ['First', 'Second', 'Third', 'Fourth'].index(name.split()[0])) + 'F'})"
         sign = '\u00b1' if not v else '+' if v > 0 else '-'
         return f"{name.upper()}  {sign}{written(abs(v), how) if str(how.get('units')).startswith('ft') else f'{abs(v):.2f}'}"
 
@@ -483,8 +485,34 @@ def draw_views(c, b, how):
         for q in ((x, y, x + w, y), (x, y + h, x + w, y + h), (x, y, x, y + h), (x + w, y, x + w, y + h)):
             c.line(*q)
 
+    def slopes(X, run, way):  # the roof as a side shows it, what stands in front hiding what is behind
+        o, t = r.get('overhang', 0.4) + b['wallThickness'] / 2, 0.2  # t: how thick it is, straight down
+        parts = r.get('parts') or [[[*lo, *hi], r.get('along', 'x' if hi[0] - lo[0] >= hi[1] - lo[1] else 'y')]]
+        halves = [(q[3] - q[1] if along == 'x' else q[2] - q[0]) / 2 for q, along in parts]
+        fall, near = (r['ridge'] - t - r['eaves']) / max(halves), Polygon()
+        face = lambda q: -max(way[0] * q[0], way[0] * q[2], way[1] * q[1], way[1] * q[3]) if way[0] + way[1] > 0 else min(q[0], q[2]) if way[0] else min(q[1], q[3])
+        for (q, along), half in sorted(zip(parts, halves), key=lambda p: (round(face(p[0][0]), 3), -p[1])):
+            a, z_ = q[run], q[run + 2]
+            foot, top = r['eaves'] + t - fall * o, r['eaves'] + t + fall * half
+            if how.get('plain'):  # its outline without its slopes, as some sheets have it
+                continue
+            if (along == 'x') == (run == 1):  # end on
+                up = [(a - o, foot), ((a + z_) / 2, top), (z_ + o, foot)]
+                lines = [up, [(x, y - t) for x, y in up]]
+            else:
+                up = [(a - o, foot), (a + half, top), (z_ - half, top), (z_ + o, foot)] if r.get('hip') else [(a - o, foot), (a - o, top), (z_ + o, top), (z_ + o, foot)]
+                lines = [up]
+            shape = Polygon([*up, *((x, y - t) for x, y in ((up[-1], up[0]) if len(up) == 4 else reversed(up)))])
+            for line in (*lines, [up[0], (up[0][0], foot - t)], [up[-1], (up[-1][0], foot - t)], *([[(up[0][0], foot - t), (up[-1][0], foot - t)]] if len(up) == 4 else [])):
+                left = LineString(line).difference(near)
+                for piece in getattr(left, 'geoms', [left]):
+                    q_ = list(piece.coords)
+                    for (x0, y0), (x1, y1) in zip(q_, q_[1:]):
+                        c.line(X(x0), oy + (y0 - floors[0][1]) * k, X(x1), oy + (y1 - floors[0][1]) * k)
+            near = near.union(shape).union(Polygon(up)).union(Polygon([up[0], up[-1], (up[-1][0], 0), (up[0][0], 0)]))
+
     c.layer = 'A-ELEV'
-    for i, (title, way) in enumerate((('SOUTH ELEVATION', (0, -1)), ('NORTH ELEVATION', (0, 1)), ('WEST ELEVATION', (-1, 0)), ('EAST ELEVATION', (1, 0)))):
+    for i, (title, way) in enumerate(() if how.get('cut') else (('SOUTH ELEVATION', (0, -1)), ('NORTH ELEVATION', (0, 1)), ('WEST ELEVATION', (-1, 0)), ('EAST ELEVATION', (1, 0)))):
         run = 0 if way[0] == 0 else 1  # which plan coordinate runs along this side
         flip = way in ((0, 1), (-1, 0))  # seen from outside, plan's left may be on the right
         ox, oy = W / 2 * (i % 2) + 45 * mm, H - (high * k + 25 * mm) - (H / 2) * (i // 2)
@@ -510,6 +538,9 @@ def draw_views(c, b, how):
                 box(e[0], y, e[1] - e[0], q['height'] * k)
                 if 'sill' in q:  # the sash inside its frame
                     box(e[0] + 0.05 * k, y + 0.05 * k, e[1] - e[0] - 0.1 * k, (q['height'] - 0.1) * k)
+        if r:
+            c.setLineWidth(THIN); c.setDash([])
+            slopes(lambda q: ox + ((hi[run] - q) if flip else (q - lo[run])) * k, run, way)
     c.showPage()
     c.layer, ox, oy = 'A-SECT', 60 * mm, H / 3
     frame(ox, oy, hi[0] - lo[0], 'SECTION 1-1')
@@ -518,6 +549,9 @@ def draw_views(c, b, how):
         box(ox, y - slab * k, (hi[0] - lo[0]) * k, slab * k, WALL)
         for x in (lo[0], hi[0]):
             box(ox + (x - lo[0]) * k - b['wallThickness'] / 2 * k, y, b['wallThickness'] * k, lv['height'] * k, WALL)
+    if r:
+        c.setLineWidth(THIN)
+        slopes(lambda q: ox + (q - lo[0]) * k, 0, (0, -1))
     c.showPage()
 
 
