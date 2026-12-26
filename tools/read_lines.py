@@ -17,6 +17,7 @@ from pdf_walls import seg_dist
 
 CLOSE = 0.5  # gaps in the wall bodies up to twice this are closed to find the outline
 OPEN = 4.0  # the widest window or door that joins two pieces of one wall
+REACH = 1.5  # an outline further than this from the outermost grid lines is doubtful
 LONG = 2.0  # an inside wall this long may end in the open; a shorter one must meet something at both ends
 
 
@@ -72,8 +73,9 @@ def turn(a, b, c, d):
 
 
 def find_doors(sw, walls, segs):
-    """[(jamb, jamb)]: each swing shut against the wall it stands in; two swings that meet are one double door."""
-    doors, used = [], set()
+    """[(jamb, jamb)]: each swing shut against the wall it stands in; two swings that meet are one double door. And the
+    hinges of the swings that stand in no wall."""
+    doors, used, lost = [], set(), []
     for i, (C, e1, e2, r) in enumerate(sw):
         for j in range(i + 1, len(sw)):
             D, f1, f2, q = sw[j]
@@ -92,7 +94,9 @@ def find_doors(sw, walls, segs):
                     best = ((not leaf, off), shut)
         if best:
             doors.append((C, best[1]))
-    return doors
+        else:
+            lost.append(C)
+    return doors, lost
 
 
 def bridges(walls, doors, segs):
@@ -119,7 +123,10 @@ def bridges(walls, doors, segs):
 
 def find_outline(walls):
     """The outside faces of the building, as a polygon with square-ish corners, or None."""
-    body = unary_union([LineString(w[:2]).buffer(w[2] / 2, cap_style='square') for w in walls])
+    def solid(a, b, t):  # a wall is drawn up to the inner face of the one it meets: running on by its thickness fills the corner
+        e = t / math.dist(a, b)
+        return LineString([(a[0] - (b[0] - a[0]) * e, a[1] - (b[1] - a[1]) * e), (b[0] + (b[0] - a[0]) * e, b[1] + (b[1] - a[1]) * e)]).buffer(t / 2, cap_style='flat')
+    body = unary_union([solid(*w) for w in walls])
     biggest = lambda g: max(getattr(g, 'geoms', [g]), key=lambda p: Polygon(p.exterior).area)
     if body.is_empty:
         return None
@@ -185,13 +192,15 @@ def glazing(a, b, t, segs, step=0.05):
     return [tuple(snap(s) if abs(snap(s) - s) < 0.12 else s for s in w) for w in out]
 
 
-def read(page, box, X0, Y0, ppm):
-    """The floor as the reader's level (outline, walls, openings) and the outside wall's thickness."""
+def read(page, box, X0, Y0, ppm, span=None):
+    """The floor as the reader's level (outline, walls, openings), the outside wall's thickness, and what is doubtful.
+    span: the outermost grid lines (left, bottom, right, top), read from the drawing's text, to check the outline against."""
     sw = swings(page, box, X0, Y0, ppm)
     segs = [s for s in pdf_walls.strokes(page, box, X0, Y0, ppm) if not is_leaf(s[0], s[1], sw)]
     glass = pdf_walls.strokes(page, box, X0, Y0, ppm, colours=lambda c: True)  # glass is often drawn in a colour; walls are not
     pairs = [w[:3] for w in pdf_walls.pair_walls(segs)]
-    face = find_outline(pairs + bridges(pairs, find_doors(sw, pairs, segs), glass))
+    joined = pairs + bridges(pairs, find_doors(sw, pairs, segs)[0], glass)
+    face = find_outline(joined)
     if face is None:
         raise ValueError('no walls found in the lines')
     ring = [tuple(p) for p in face.exterior.coords]
@@ -204,14 +213,19 @@ def read(page, box, X0, Y0, ppm):
     outline = [[round(float(v), 3) for v in p] for p in Polygon(inner.exterior).simplify(0.02).exterior.coords][:-1]
     sides = [(outline[i], outline[(i + 1) % len(outline)], t) for i in range(len(outline))]
     inside = [w for w in pairs if pdf_walls._cover(w[0], w[1], [s[:2] for s in sides], 0.25) < 0.6 and inner.buffer(0.3).contains(LineString(w[:2]))]
-    doors = find_doors(sw, inside + sides, segs)
+    doors, lost = find_doors(sw, inside + sides, segs)
     walls = connected(once(inside), sides, doors)
-    lines, openings = sides + walls, []
+    lines, openings, doubts = sides + walls, [], []
+    short = [side for side, off in zip(('left', 'bottom', 'right', 'top'), (abs(g - o) for g, o in zip(span or face.bounds, face.bounds))) if off > REACH]
+    if short:
+        doubts.append(f"the outline: it does not match the outer grid lines ({', '.join(short)})")
+    doubts += [f'a door at {x:.1f}, {y:.1f}: its swing stands in no wall' for x, y in lost if face.buffer(0.5).contains(Point(x, y))]
 
     def opening(a, b, kind, **size):
         mid, wide = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), math.dist(a, b)
         at = [(seg_dist(mid, *w[:2]), i) for i, w in enumerate(lines) if turn(a, b, *w[:2]) < 0.17]
         if not at or min(at)[0] > 0.6:
+            doubts.append(f'a {kind} at {mid[0]:.1f}, {mid[1]:.1f}: its wall was not found')
             return
         w = lines[min(at)[1]]
         L = math.dist(*w[:2])
@@ -225,4 +239,4 @@ def read(page, box, X0, Y0, ppm):
         for s0, s1 in glazing(a, b, t, glass):
             if not any(o['wall'] == i and o['at'] < s1 - 0.1 and o['at'] + o['width'] > s0 + 0.1 for o in openings):
                 openings.append({'wall': i, 'at': round(max(0, s0), 3), 'width': round(min(math.dist(a, b), s1) - max(0, s0), 3), 'height': 1.5, 'sill': 0.9, 'kind': 'window'})
-    return {'outline': outline, 'walls': [[list(w[0]), list(w[1]), w[2]] for w in walls], 'openings': openings}, round(t, 3)
+    return {'outline': outline, 'walls': [[list(w[0]), list(w[1]), w[2]] for w in walls], 'openings': openings}, round(t, 3), doubts

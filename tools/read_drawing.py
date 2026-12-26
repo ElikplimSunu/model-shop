@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["anthropic==2.4.0", "pdfplumber==0.11.10", "pillow==12.3.0"]
+# dependencies = ["anthropic==2.4.0", "pdfplumber==0.11.10", "pillow==12.3.0", "shapely==2.2.0"]
 # ///
 """Reads an architectural drawing set (a CAD PDF with a text layer) into a Model Shop building, with Claude.
 
@@ -12,6 +12,8 @@ measured from the PDF's own text, never the written scale), 3 walls, doors and w
 reading each per floor, then the walls measured from the drawing's own lines, free), 5 stack the floors by their
 level marks, 6 draw every reading over its plan for checking.
 After step 2 it waits for the go (go.json in the job dir: which floors to read), so nothing costly starts unseen.
+--lines reads walls, doors and windows from the drawing's own lines instead (tools/read_lines.py): no model, no key, no
+cost, no furniture. It needs --boxes, since sorting the pages still takes Claude.
 Dev flags: --boxes <json> skips step 1 with known plan boxes; --only <names>; --stop-after sort|find; --yes; --cap <dollars>.
 The API key comes from ANTHROPIC_API_KEY (the app passes it on from .env.local).
 """
@@ -432,6 +434,24 @@ def clean_fittings(items, note):
     return out
 
 
+def lines_floor(job, pdf, i, f):
+    """A floor from the drawing's own lines alone; what it could not place is listed, never guessed."""
+    import read_lines  # tools/read_lines.py; here because only this way of reading needs shapely
+    im = render(pdf, f)
+    frame_text(f, im)
+    job.floor(i, state='walls')
+    X, Y = [(x - f['X0']) / f['ppm'] for x in f['gx'].values()], [(f['Y0'] - y) / f['ppm'] for y in f['gy'].values()]
+    with PDFIUM:  # one floor at a time: pdfplumber reads the shared file too
+        lv, thick, doubts = read_lines.read(pdf.pages[f['page'] - 1], f['box'], f['X0'], f['Y0'], f['ppm'], (min(X), min(Y), max(X), max(Y)))
+    lv = {**clean_walls({**lv, 'wallThickness': thick}, lambda m: job.log(f"{f['name']}: {m}"))[0], 'fixtures': []}
+    check(f, im, lv, job.dir / f"check-{i}.jpg")
+    for d in doubts:
+        job.log(f"{f['name']}: doubtful, {d}")
+    job.floor(i, state='done', doubts=doubts, note=f"{len(lv['walls'])} inside walls, {sum(o['kind'] == 'door' for o in lv['openings'])} doors, "
+              f"{sum(o['kind'] == 'window' for o in lv['openings'])} windows, {len(doubts)} doubtful")
+    return lv, thick
+
+
 def read_floor(job, client, pdf, i, f, legend):
     note = lambda m: job.log(f"{f['name']}: {m}")
     im = render(pdf, f)
@@ -498,6 +518,7 @@ def main():
     ap.add_argument('--stop-after', choices=['sort', 'find'])
     ap.add_argument('--yes', action='store_true', help='read every floor found without waiting for go.json')
     ap.add_argument('--cap', type=float, default=15.0)
+    ap.add_argument('--lines', action='store_true', help="read from the drawing's own lines, with no model (needs --boxes)")
     a = ap.parse_args()
     job = Job(a.job.resolve(), a.cap)
 
@@ -524,7 +545,9 @@ def run(job, a):
     job.log('Checking that the numbers are text (free)', stage='check')
     text_check(job.dir / 'input.pdf')
     client = None
-    if not a.boxes or not a.stop_after:
+    if a.lines and not a.boxes:
+        raise Stop('--lines needs --boxes: sorting the pages still takes Claude')
+    if not a.lines and (not a.boxes or not a.stop_after):
         import anthropic
         if not os.environ.get('ANTHROPIC_API_KEY'):
             raise Stop('no ANTHROPIC_API_KEY: add it to .env.local and restart the app')
@@ -612,7 +635,7 @@ def run(job, a):
             f.setdefault('notes', []).append('scale taken from the other floors')
     job.s['floors'] = [{'name': f['name'], 'level': f['level'], 'page': f['page'], 'state': 'waiting', 'note': ', '.join(f.get('notes', [])),
                         'pick': not any(n == 'scale uncertain' or n.startswith('same level') for n in f.get('notes', []))} for f in floors]
-    job.s['estimate'] = round(len(floors) * PER_FLOOR, 2)
+    job.s['estimate'] = 0 if a.lines else round(len(floors) * PER_FLOOR, 2)
     job.s['project'] = project
     job.save()
     if a.stop_after == 'find':
@@ -649,7 +672,7 @@ def run(job, a):
 
     def one(j):
         try:
-            results[j] = read_floor(job, client, pdf, j, floors[j], legend.strip())
+            results[j] = lines_floor(job, pdf, j, floors[j]) if a.lines else read_floor(job, client, pdf, j, floors[j], legend.strip())
         except Exception as e:  # a failed floor keeps its place in the stack; the others carry on
             msg = str(e) if isinstance(e, Stop) else f'{type(e).__name__}: {e}'
             job.floor(j, state='failed', note=msg)
