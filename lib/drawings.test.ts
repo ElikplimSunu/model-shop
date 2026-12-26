@@ -46,7 +46,7 @@ test('deleting a drawing that is being read stops the reader and leaves no file 
   await vi.waitFor(() => expect(existsSync(path.join(jobs, id, 'child.txt'))).toBe(true), 5000);
   const pid = Number(readFileSync(path.join(jobs, id, 'pid'), 'utf8'));
   expect(group(pid).length).toBeGreaterThan(1);
-  expect(holding(MARK).filter((f) => f !== reader).length).toBeGreaterThan(3);
+  await vi.waitFor(() => expect(holding(MARK).filter((f) => f !== reader).length).toBeGreaterThan(3), 5000); // each of its files is empty for a moment, every time it is written
 
   expect((await api.DELETE(url(`id=${id}`))).status).toBe(200);
   await new Promise((r) => setTimeout(r, 200)); // time for a survivor to write again
