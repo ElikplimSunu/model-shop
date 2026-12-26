@@ -2,10 +2,10 @@
 # requires-python = ">=3.12,<3.13"
 # dependencies = ["ifcopenshell==0.9.0.post1", "numpy==2.5.5", "pytest==9.2.0"]
 # ///
-"""Checks tools/to_ifc.py on the app's three samples, the demo clinic and three harder buildings (mixed wall thickness, grids,
+"""Checks tools/to_ifc.py on the app's three samples, the demo clinic, the clinic as read back from its drawing, and three harder buildings (mixed wall thickness, grids,
 a basement below ground, a room inside a room). Free, no network once uv has the packages. From the project folder:
 
-    uv run --quiet tools/check_ifc.py [building.json ...]   # no files: the built-in seven
+    uv run --quiet tools/check_ifc.py [building.json ...]   # no files: the built-in eight
 
 Each file must pass IfcOpenShell's validator with the IFC2X3 rules (pytest runs them), and read back as 3D:
 the outside size and height match the numbers, each storey's walls stand on its floor, each wall has its own
@@ -139,6 +139,19 @@ def check(b):
                     hinge = (m @ [0 if op.endswith('LEFT') else o['width'], 0, 0, 1])[:2]
                     assert abs((hinge - a) @ u - (o['at'] + (0 if o['hinge'] == 'start' else o['width']))) < 1e-6, (o, op, hinge)
 
+    # every part of a reading says where it was read: how, how surely, and the place on the sheet
+    if 'source' in b:
+        for el in f.by_type('IfcWallStandardCase') + f.by_type('IfcDoor') + f.by_type('IfcWindow'):
+            p = ue.get_psets(el)['ModelShop_Source']
+            lv = next(lv for lv in b['levels'] if lv['name'] == ue.get_container(el).Name)
+            assert p['ReadFrom'].startswith('The drawing') and p['Confidence'] in ('Sure', 'To check') and p['Sheet'] == lv['sheet']['name'] and p['DrawingSHA256'] == b['source']['file'], p
+            if not el.is_a('IfcWallStandardCase'):
+                (x0, y0, _), (x1, y1, _) = box(el)
+                mm = [lv['sheet']['paper']['at'][0] + (x0 + x1) / 2 * lv['sheet']['paper']['scale'], lv['sheet']['paper']['at'][1] - (y0 + y1) / 2 * lv['sheet']['paper']['scale']]
+                assert all(abs(float(v) - m) < 4 for v, m in zip([w for w in p['PlaceOnPaper'].split() if w.isdigit()], mm)), (p, mm)
+    else:
+        assert not any('ModelShop_Source' in ue.get_psets(el) for el in f.by_type('IfcWallStandardCase'))
+
     # every floor and roof outline closed: it ends where it starts, or Revit warns about each one
     for el in f.by_type('IfcSlab'):
         for item in el.Representation.Representations[0].Items:
@@ -168,5 +181,5 @@ def check(b):
           f"{(hi - lo)[0]:.2f} x {(hi - lo)[1]:.2f} m, {lo[2]:+.2f} to {hi[2]:+.2f} m")
 
 
-for b in [json.load(open(p)) for p in sys.argv[1:]] or samples + [mixed, basement, ring, json.loads((ROOT / 'public/samples/clinic.json').read_text())]:  # or the buildings named on the command line
+for b in [json.load(open(p)) for p in sys.argv[1:]] or samples + [mixed, basement, ring, json.loads((ROOT / 'public/samples/clinic.json').read_text()), json.loads((ROOT / 'public/samples/clinic-drawing/building.json').read_text())]:  # or the buildings named on the command line
     check(b)

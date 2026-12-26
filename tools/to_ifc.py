@@ -83,6 +83,22 @@ def build(b):
     def pset(el, name, props):
         api.pset.edit_pset(f, pset=api.pset.add_pset(f, product=el, name=name), properties=props)
 
+    src = b.get('source') or {}
+    READ = {'lines': 'The drawing\'s lines, no AI', 'ai': 'An AI model', 'tag': 'Its tag alone, no AI', 'you': 'Put in by a person'}
+
+    def trace(el, lv, mark, a, z):
+        """Where a wall, door or window was read: how, how surely, the page and the place on the paper, the file and the app."""
+        if not mark or not mark.get('from'):
+            return
+        s, props = lv.get('sheet'), {'ReadFrom': READ.get(mark['from'], mark['from']), 'Confidence': 'Sure' if mark.get('sure') else 'To check'}
+        if s:
+            x, y = ((a[i] + z[i]) / 2 for i in (0, 1))
+            props |= {'Page': s['page'], **({'Sheet': s['name']} if s.get('name') else {}),
+                      'PlaceOnPaper': f"{s['paper']['at'][0] + x * s['paper']['scale']:.0f} mm from the left, {s['paper']['at'][1] - y * s['paper']['scale']:.0f} mm from the top"}
+        if src:
+            props |= {'DrawingSHA256': src['file'], 'ReadBy': f"Model Shop {src['app']}", 'ReadOn': src['read']}
+        pset(el, 'ModelShop_Source', props)
+
     floor = b.get('base', 0)
     for li, lv in enumerate(b['levels']):
         storey = api.root.create_entity(f, 'IfcBuildingStorey', name=lv['name'])
@@ -103,10 +119,10 @@ def build(b):
         add('IfcSlab', f'{lv["name"]} floor', api.geometry.add_slab_representation(f, context=body, depth=slab, polyline=ring), place(0, 0, floor - slab), 'FLOOR')
 
         n = len(outline)
-        walls = [(outline[i], outline[(i + 1) % n], True, t0) for i in range(n)]
-        walls += [(tuple(w[0]), tuple(w[1]), False, w[2] if len(w) > 2 else t0) for w in lv.get('walls') or []]
+        walls = [(outline[i], outline[(i + 1) % n], True, t0, (lv.get('sheet') or {}).get('outline')) for i in range(n)]
+        walls += [(tuple(w[0]), tuple(w[1]), False, w[2] if len(w) > 2 else t0, w[3] if len(w) > 3 else None) for w in lv.get('walls') or []]
         made = []
-        for wi, (a, z, ext, t) in enumerate(walls):
+        for wi, (a, z, ext, t, mark) in enumerate(walls):
             L, th = math.dist(a, z), math.atan2(z[1] - a[1], z[0] - a[0])
             w = api.root.create_entity(f, 'IfcWallStandardCase', name=f'{"Exterior" if ext else "Interior"} wall {wi + 1}')
             api.spatial.assign_container(f, products=[w], relating_structure=storey)
@@ -117,6 +133,7 @@ def build(b):
             api.geometry.assign_representation(f, product=w, representation=api.geometry.add_axis_representation(f, context=axis, axis=((0.0, 0.0), (L, 0.0))))
             api.geometry.assign_representation(f, product=w, representation=api.geometry.add_wall_representation(f, context=body, length=L, height=H, offset=-t / 2, thickness=t))
             pset(w, 'Pset_WallCommon', {'IsExternal': ext})
+            trace(w, lv, mark, a, z)
             made.append((w, th, a, ext, t))
 
         for oi, o in enumerate(lv.get('openings') or []):
@@ -151,6 +168,8 @@ def build(b):
                 el.Tag = o['tag']
             el.OverallWidth, el.OverallHeight = o['width'], o['height']
             api.feature.add_filling(f, opening=hole, element=el).OwnerHistory = project.OwnerHistory  # the API leaves this link without one; IFC2X3 needs it
+            P = lambda s: (a[0] + math.cos(th) * s, a[1] + math.sin(th) * s)
+            trace(el, lv, o, P(o['at']), P(o['at'] + o['width']))
             pset(el, 'Pset_DoorCommon' if door else 'Pset_WindowCommon', {'IsExternal': ext})
 
         # rooms: a space is part of its storey, not something standing in it. IFC2X3 puts the room number in Name and the name in LongName

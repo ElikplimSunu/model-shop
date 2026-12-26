@@ -129,7 +129,7 @@ with tempfile.TemporaryDirectory() as d:
     saved = ROOT / 'public/samples/clinic-drawing'
     if '--save' in sys.argv:
         saved.mkdir(exist_ok=True)
-        for f in ('input.pdf', 'building.json', 'check-0.jpg', 'check-1.jpg'):
+        for f in ('input.pdf', 'building.json', 'check-0.jpg', 'check-1.jpg', 'sheet-0.jpg', 'sheet-1.jpg'):
             shutil.copy(job.dir / f, saved / f)
     old = json.loads((saved / 'building.json').read_text())
     assert [labels(lv) for lv in old['levels']] == [labels(lv) for lv in got['levels']], 'the saved sample is out of date: run this with --save'
@@ -137,6 +137,30 @@ with tempfile.TemporaryDirectory() as d:
         (l0, o0), (l1, o1) = parts(lv), parts(back)
         assert alike(l0, l1, 0.005) and all(alike(o0[k], o1[k], 0.005) for k in o0), 'the saved sample is out of date: run this with --save'
     print("ok  the page's saved sample is the same reading")
+
+    # ten walls picked at random, each followed back to the sheet it came from: on the paper the place it gives
+    # lies between the wall's two drawn faces, and on the page's picture of the sheet those faces are the dark pixels beside it
+    import random
+    from PIL import Image
+    rnd = random.Random(60)
+    for _ in range(10):
+        n = rnd.randrange(len(alone['levels']))
+        lv = alone['levels'][n]; s = lv['sheet']; o = lv['outline']
+        lines = [(o[i], o[(i + 1) % len(o)], alone['wallThickness']) for i in range(len(o))] + [w[:3] for w in lv['walls']]
+        solid = [(w, at) for w in lines for at in (0.02, 0.98)]  # the ends: no door or window there
+        (a, z, t), at = rnd.choice(solid)
+        x, y = (a[k] + (z[k] - a[k]) * at for k in (0, 1))
+        L = math.dist(a, z); nx, ny = -(z[1] - a[1]) / L, (z[0] - a[0]) / L
+        px, py = ((s['paper']['at'][0] + x * s['paper']['scale']) * 72 / 25.4, (s['paper']['at'][1] - y * s['paper']['scale']) * 72 / 25.4)
+        near = min(math.dist((px, py), (min(max(px, l['x0']), l['x1']), min(max(py, l['top']), l['bottom']))) for l in pdf.pages[s['page'] - 1].lines if l['linewidth'] > 0.5)
+        assert near < t / 2 * 56.7 + 1, (lv['name'], a, z, near)
+        im = Image.open(job.dir / f"sheet-{s['picture']}.jpg").convert('L')
+        dark = [min(im.getpixel((round(s['at'][0] + (x + nx * d) * s['scale'] + i), round(s['at'][1] - (y + ny * d) * s['scale'] + j))) for i in (-2, -1, 0, 1, 2) for j in (-2, -1, 0, 1, 2)) for d in (-t / 2, t / 2)]
+        assert min(dark) < 150 and s['name'] == f"A-{101 + n}", (lv['name'], a, z, dark, s)
+    assert alone['source']['file'] == __import__('hashlib').sha256((job.dir / 'input.pdf').read_bytes()).hexdigest()
+    marks = [w[3] for lv in alone['levels'] for w in lv['walls']] + [{k: o[k] for k in ('from', 'sure')} for lv in alone['levels'] for o in lv['openings']]
+    assert all(m == {'from': 'lines', 'sure': True} for m in marks), marks  # a clean drawing: everything has a second sign
+    print('ok  ten walls at random, each traced back to its lines on the paper and on the picture; every part says how it was found')
 
     # a harder set of doors: one slides, one folds, one has a tag the schedule does not list, and the schedule makes D3 wider than drawn
     odd = json.loads(json.dumps(b)); odd['levels'] = odd['levels'][:1]
