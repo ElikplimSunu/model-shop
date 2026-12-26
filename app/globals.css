@@ -383,6 +383,8 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .about { margin-top: 20px; padding-top: 8px; border-top: 1px solid var(--rule); font-size: 13px; color: var(--ink-2); }
 .about summary { font-size: 14px; font-weight: 500; color: var(--ink); }
 .about p { margin: 4px 0 8px; line-height: 1.55; }
+.about fieldset { margin: 8px 0; padding: 0; border: 0; }
+.about legend { padding: 0; }
 /* a code for each kind of part: its name, the code, and what the code stands for */
 .handover h3 { margin: 18px 0 0; font-size: 14px; font-weight: 600; color: var(--ink); }
 .handover .second { margin-top: 4px; }

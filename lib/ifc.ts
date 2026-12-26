@@ -7,6 +7,10 @@ import { withRooms } from './rooms.ts';
 export const EXTRAS = { stairs: 'Stairs and landings', furniture: 'Furniture and fittings', parapet: 'Parapet and its glass', site: 'The ground round the building', colours: 'Colours' } as const;
 export type Extra = keyof typeof EXTRAS;
 
+/** The kinds of .ifc file, as the page names them. */
+export const KINDS = { IFC2X3: 'IFC2X3, to open or link in Revit', IFC4: 'IFC4 Reference View, to look at, measure and check in other programs' } as const;
+export type Kind = keyof typeof KINDS;
+
 /** The 3D view's look, with the building's own colours where its drawings name them. */
 export const LOOK = { outside: '#d6d1c7', inside: '#f1eee8', slab: '#a8a39a', roof: '#8a5a48', glass: '#4f6b7d', frame: '#3b3f44', wood: '#b08a5e', fabric: '#3f444c', porcelain: '#f7f6f2', steel: '#b7bcc2', stone: '#cfcac0', plant: '#4d7a45', ground: '#b9b6a8' };
 

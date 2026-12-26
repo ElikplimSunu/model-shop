@@ -2,6 +2,7 @@
 // It speaks the 2026-07-28 version, and the older ones that begin with a handshake (2025-11-25 and before).
 import pkg from '../package.json';
 import * as api from './api';
+import { KINDS } from './ifc';
 import type { Key } from './keys';
 
 const NOW = '2026-07-28', BEFORE = ['2025-11-25', '2025-06-18', '2025-03-26'], ALL = [NOW, ...BEFORE];
@@ -40,9 +41,9 @@ const TOOLS: Tool[] = [
     description: 'Everything in a reading that a person should check against the drawing: pages left out, floors with a doubt, single walls, doors and windows with where they are and why, and rooms.',
     inputSchema: shape({ id }), annotations: reads, run: (key, a) => api.doubts(key, text(a.id)) },
   { name: 'get_ifc', title: 'The .ifc file',
-    description: 'The building as an IFC2X3 file for Revit and other building programs, as text. It is long: to save it to disk instead, GET /api/v1/drawings/{id}/ifc on this server with the same key.',
-    inputSchema: shape({ id }), annotations: reads,
-    run: async (key, a) => { const f = await api.ifc(key, text(a.id)); return { content: [{ type: 'resource', resource: { uri: `model-shop://drawings/${text(a.id)}/${f.name}`, mimeType: 'application/x-step', text: f.text } }] }; } },
+    description: 'The building as an .ifc file, as text: IFC2X3 for Revit, or with schema IFC4 the Reference View for viewers and checking programs. It is long: to save it to disk instead, GET /api/v1/drawings/{id}/ifc on this server with the same key.',
+    inputSchema: shape({ id, schema: { type: 'string', enum: Object.keys(KINDS), description: 'IFC2X3 if left out.' } }, ['id']), annotations: reads,
+    run: async (key, a) => { const f = await api.ifc(key, text(a.id), [], text(a.schema) || undefined); return { content: [{ type: 'resource', resource: { uri: `model-shop://drawings/${text(a.id)}/${f.name}`, mimeType: 'application/x-step', text: f.text } }] }; } },
   { name: 'list_drawings', title: 'Drawings sent', description: 'The drawings sent with this key that are still kept, newest first, and what the key has left today.', inputSchema: shape({}), annotations: reads, run: (key) => api.list(key) },
   { name: 'delete_drawing', title: 'Delete a drawing', description: 'Delete a drawing with everything made from it, for good. It stops a reading that is under way.', inputSchema: shape({ id }), annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false }, run: (key, a) => api.drop(key, text(a.id)) },
 ];

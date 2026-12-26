@@ -7,17 +7,21 @@ a basement below ground, a room inside a room, curved walls under a parapet). Fr
 
     uv run --quiet tools/check_ifc.py [building.json ...]   # no files: the built-in ones
 
-Each file must pass IfcOpenShell's validator with the IFC2X3 rules (pytest runs them), and read back as 3D:
+Each building is written twice, as IFC2X3 and as IFC4's Reference View. Each file must pass IfcOpenShell's validator with that version's own rules (pytest runs them), and read back as 3D:
 the outside size and height match the numbers, each storey's walls stand on its floor, each wall has its own
 thickness in its type, every door and window sits inside its own hole, every slab outline is closed, and the
 grid is written once, on the building, with every line named and in place. Each room is part of its storey, carries its
-number and name, and its solid's own volume gives back the area written on it. Needs pnpm install: rooms come from lib/rooms.ts.
+number and name, and its solid's own volume gives back the area written on it. The IFC4 file must also keep to what buildingSMART's own definition of the
+Reference View names (the .mvdxml file that comes with IfcOpenShell), with walls as big as the numbers less their doors and windows. This is not their validation service. Needs pnpm install: rooms come from lib/rooms.ts.
 """
 import json
 import math
 import subprocess
 import sys
 import tempfile
+import traceback
+import xml.etree.ElementTree as ET
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -53,6 +57,11 @@ basement = {**house, 'name': 'House over a basement', 'north': 90, 'base': -3.2,
 round_ = {**bungalow, 'name': 'Bungalow with curved walls and a parapet', 'parapet': 0.6, 'balustrade': 0.4,
           'levels': [{**bungalow['levels'][0], 'curves': [{'wall': 1, 'bow': -1.5}, {'wall': 3, 'bow': 0.7}, {'wall': 4, 'bow': 0.9}]}]}
 
+# holes that touch each other, the floor, the ceiling and both, in a straight wall and in a curved one
+holes = lambda w: [{'wall': w, 'at': a, 'width': z - a, 'height': up_, **({'kind': 'door'} if sill is None else {'sill': sill})} for a, z, sill, up_ in
+                   ((0.2, 1, None, 2.1), (1, 2, 1, 1.1), (2.5, 3.5, None, 3), (4, 5, 0.5, 0.5), (5, 6, 1, 0.5), (6.2, 7, 1, 2))]
+riddled = {**bungalow, 'name': 'Bungalow full of holes', 'levels': [{**bungalow['levels'][0], 'height': 3, 'walls': [], 'rooms': [], 'openings': holes(0) + holes(1), 'curves': [{'wall': 1, 'bow': -0.5}]}]}
+
 settings = ifcopenshell.geom.settings()
 settings.set('use-world-coords', True)
 
@@ -60,6 +69,68 @@ settings.set('use-world-coords', True)
 def box(el):
     v = np.array(ifcopenshell.geom.create_shape(settings, el).geometry.verts).reshape(-1, 3)
     return v.min(0), v.max(0)
+
+
+def walls_of(f):
+    """The storeys' own walls: IFC4's Reference View has no wall class of its own for them, so by name."""
+    return [w for w in f.by_type('IfcWall') if w.Name.startswith(('Exterior', 'Interior'))]
+
+
+VIEW = ET.parse(Path(ifcopenshell.__file__).parent / 'mvd/mvd_examples/officials/ReferenceView_V1-2.mvdxml').getroot()
+NAMED = {el.get(k) for el in VIEW.iter() for k in ('EntityName', 'applicableRootEntity') if el.get(k)}
+ABSTRACT = {'IfcRoot', 'IfcObject', 'IfcObjectDefinition', 'IfcProduct', 'IfcElement', 'IfcTypeObject', 'IfcProperty', 'IfcProfileDef', 'IfcSolidModel', 'IfcSweptAreaSolid'}  # named there only to say what all their kinds share
+
+
+def in_view(f):
+    """Nothing in the file that the Reference View does not name, every shape under one of its headings, and no hole left for the reader to cut."""
+    schema = ifcopenshell.ifcopenshell_wrapper.schema_by_name('IFC4')
+    for kind in {el.is_a() for el in f}:
+        up_, line = schema.declaration_by_name(kind), []
+        while up_:
+            line.append(up_.name())
+            up_ = up_.supertype()
+        assert set(line) & (NAMED - ABSTRACT), f'{kind} is not in the Reference View'
+    assert f.schema == 'IFC4' and f.header.file_description.description == ('ViewDefinition [ReferenceView_V1.2]',)
+    for r in f.by_type('IfcShapeRepresentation'):
+        assert (r.RepresentationIdentifier, r.RepresentationType) in {('Body', 'SweptSolid'), ('Body', 'Tessellation'), ('Reference', 'SweptSolid'), ('FootPrint', 'GeometricCurveSet')} and r.ContextOfItems.ContextIdentifier == r.RepresentationIdentifier, r
+    for s in f.by_type('IfcExtrudedAreaSolid'):
+        assert all(c.is_a('IfcIndexedPolyCurve') for c in [s.SweptArea.OuterCurve, *getattr(s.SweptArea, 'InnerCurves', ())]), s
+    for c in f.by_type('IfcIndexedPolyCurve'):
+        assert len(set(c.Points.CoordList)) == len(c.Points.CoordList), c
+    for o in f.by_type('IfcOpeningElement'):
+        assert [r.RepresentationIdentifier for r in o.Representation.Representations] == ['Reference'], o
+
+
+def cut_walls(b, f):
+    """Each wall's own solid is the wall less its doors and windows, worked out here by counting: no overlap, nothing left over."""
+    fine = ifcopenshell.geom.settings()
+    fine.set('mesher-linear-deflection', 1e-5), fine.set('mesher-angular-deflection', 0.02)
+    ws = iter(sorted(walls_of(f), key=lambda el: el.id()))  # as written: storey by storey, wall by wall
+    for lv in b['levels']:
+        o_ = lv['outline']
+        thick = (lv.get('sides') or [b['wallThickness']] * len(o_)) + [w[2] if len(w) > 2 else b['wallThickness'] for w in lv.get('walls') or []]
+        lines = [(o_[i], o_[(i + 1) % len(o_)]) for i in range(len(o_))] + [w[:2] for w in lv.get('walls') or []]
+        bows = {c['wall']: c['bow'] for c in lv.get('curves') or []}
+        for i, ((a, z), t) in enumerate(zip(lines, thick)):
+            el, half, bow = next(ws), math.dist(a, z) / 2, abs(bows.get(i, 0))
+            rad = (half ** 2 + bow ** 2) / 2 / bow if bow else 0
+            length = 4 * rad * math.atan2(bow, half) if bow else 2 * half
+            area = length * lv['height'] * t
+            for o in [o for o in lv.get('openings') or [] if o['wall'] == i]:
+                sill = 0 if o.get('kind') == 'door' or 'sill' not in o else o['sill']
+                w, up_ = o['width'], min(sill + o['height'], lv['height']) - sill
+                if bow:  # a flat door in a curved wall: what lies between its two straight sides, from the inner face to the outer one
+                    c = w / 2
+                    under = lambda q: c * math.sqrt(q * q - c * c) + q * q * math.asin(c / q)
+                    area -= (under(rad + t / 2) - under(rad - t / 2)) * up_
+                else:
+                    area -= w * up_ * t
+            for again in (True, False):  # as it is, and as a reader has it who cuts the holes once more
+                fine.set('disable-opening-subtractions', again)
+                got = ifcopenshell.util.shape.get_volume(ifcopenshell.geom.create_shape(fine, el).geometry)
+                assert abs(got - area) < (1e-4 * area if bow else 1e-6), (el.Name, got, area)
+            q = ue.get_psets(el, qtos_only=True)['Qto_WallBaseQuantities']
+            assert abs(q['Width'] - t) < 1e-9 and abs(q['Length'] - length) < 1e-5 and q['Height'] == lv['height'], (el.Name, q)
 
 
 CLASS = {'stair': 'IfcStairFlight', 'landing': 'IfcSlab', 'wc': 'IfcFlowTerminal', 'basin': 'IfcFlowTerminal', 'sink': 'IfcFlowTerminal'}  # everything else is furniture
@@ -70,20 +141,24 @@ def given(b, without=()):
     return node(f"import {{ forIfc }} from './lib/ifc.ts'; import {{ readFileSync }} from 'node:fs'; console.log(JSON.stringify(forIfc(JSON.parse(readFileSync(0, 'utf8')), {json.dumps(list(without))})))", b)
 
 
+FOUR = {'IfcFlowTerminal': 'IfcSanitaryTerminal', 'IfcFurnishingElement': 'IfcFurniture'}  # IFC4's nearer names
+
+
 def extras(b, f):
     """Stairs, furniture, parapet, ground and colours: how many, of which class, and each one's place and size, worked out here from the numbers."""
-    floor, n = b.get('base', 0), 0
+    floor, n, four = b.get('base', 0), 0, f.schema == 'IFC4'
     for storey, lv in zip(f.by_type('IfcBuildingStorey'), b['levels']):
         for i, t in enumerate(lv['things']):
             c, s = math.cos(math.radians(t['rot'])), math.sin(math.radians(t['rot']))
             pts = np.array([(t['at'][0] + x * c - y * s, t['at'][1] + x * s + y * c, floor + z) for x0, x1, y0, y1, z0, z1, _ in t['parts'] for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)])
             name = f"{'WC' if t['kind'] == 'wc' else t['kind'].capitalize()} {i + 1}"
-            el, = [e for e in ue.get_decomposition(storey) if e.is_a(CLASS.get(t['kind'], 'IfcFurnishingElement')) and e.Name.split(',')[0] == name]
+            kind = CLASS.get(t['kind'], 'IfcFurnishingElement')
+            el, = [e for e in ue.get_decomposition(storey) if e.is_a(FOUR.get(kind, kind) if four else kind) and e.Name.split(',')[0] == name]
             a, z = box(el)
             assert np.allclose(a, pts.min(0), atol=1e-6) and np.allclose(z, pts.max(0), atol=1e-6), (el.Name, a, z, pts.min(0), pts.max(0))
             assert ue.get_materials(el), el.Name
             if t['kind'] == 'stair':
-                assert el.NumberOfRiser == len(t['parts']) and el.Decomposes[0].RelatingObject.is_a('IfcStair') and abs(el.RiserHeight * el.NumberOfRiser - (pts[:, 2].max() - pts[:, 2].min())) < 1e-6, el
+                assert (steps := el[8]) == len(t['parts']) and el.Decomposes[0].RelatingObject.is_a('IfcStair') and abs(el.RiserHeight * steps - (pts[:, 2].max() - pts[:, 2].min())) < 1e-6, el
             n += 1
         floor += lv['height'] + b.get('slab', 0.2)
     round_roof = [w for w in f.by_type('IfcWall') if w.Name.startswith('Parapet')]
@@ -104,7 +179,7 @@ def extras(b, f):
         assert abs(got - want) < 1e-3 * want, (got, want)
     if b['look']:
         shown = lambda el: {tuple(round(v, 4) for v in (m.diffuse.r(), m.diffuse.g(), m.diffuse.b())) for m in ifcopenshell.geom.create_shape(settings, el).geometry.materials}
-        for el, names in [(f.by_type('IfcWallStandardCase')[0], ['outside'])] + [(w, ['frame', 'glass']) for w in f.by_type('IfcWindow')[:1]] + [(d, ['wood']) for d in f.by_type('IfcDoor')[:1]]:
+        for el, names in [(walls_of(f)[0], ['outside'])] + [(w, ['frame', 'glass']) for w in f.by_type('IfcWindow')[:1]] + [(d, ['wood']) for d in f.by_type('IfcDoor')[:1]]:
             assert shown(el) == {tuple(b['look'][k]) for k in names}, (el.Name, shown(el), names)
     else:
         assert not f.by_type('IfcStyledItem')
@@ -147,7 +222,7 @@ def roof_of(b, f, ceiling):
     r, roof = b['roof'], f.by_type('IfcRoof')[0]
     slopes = roof.IsDecomposedBy[0].RelatedObjects
     boxes = [box(s) for s in slopes]
-    assert len(slopes) == 2 and roof.ShapeType == 'GABLE_ROOF' and abs(max(z[2] for _, z in boxes) - r['ridge']) < 1e-6, boxes
+    assert len(slopes) == 2 and (roof.PredefinedType if f.schema == 'IFC4' else roof.ShapeType) == 'GABLE_ROOF' and abs(max(z[2] for _, z in boxes) - r['ridge']) < 1e-6, boxes
     for s, want in zip(sorted(slopes, key=lambda s: s.Name), b['pitched']['slopes']):
         flat = np.array(want['outline'])
         got = ifcopenshell.util.shape.get_volume(ifcopenshell.geom.create_shape(settings, s).geometry)
@@ -157,20 +232,23 @@ def roof_of(b, f, ceiling):
     assert abs(box(f.by_type('IfcCovering')[0])[0][2] - ceiling) < 1e-6
 
 
-def check(b):
-    b = given(b)
+def check(b, version='IFC2X3'):
+    b, four = given(b), version == 'IFC4'
     with tempfile.TemporaryDirectory() as d:
         path = Path(d) / 'b.ifc'
-        to_ifc.build(b).write(str(path))
+        to_ifc.build(b, version).write(str(path))
         rules = subprocess.run([sys.executable, '-m', 'ifcopenshell.validate', '--rules', str(path)], capture_output=True, text=True)
         assert '0 error(s) found' in rules.stdout + rules.stderr, rules.stdout + rules.stderr
         f = ifcopenshell.open(str(path))
     more = extras(b, f)
+    if four:
+        in_view(f)
+        cut_walls(b, f)
 
     t0, slab, base = b['wallThickness'], b.get('slab', 0.2), b.get('base', 0)
     # outside size and height, from every wall and slab
     lo, hi = np.full(3, 1e9), np.full(3, -1e9)
-    for el in [*f.by_type('IfcWallStandardCase')] + [s for s in f.by_type('IfcSlab') if not s.Name.startswith('Roof slope')]:
+    for el in walls_of(f) + [s for s in f.by_type('IfcSlab') if not s.Name.startswith('Roof slope')]:
         a, z = box(el)
         lo, hi = np.minimum(lo, a), np.maximum(hi, z)
     pts = [p for lv in b['levels'] for p in lv['slab']]
@@ -186,17 +264,17 @@ def check(b):
     floor, walls = base, 0
     for storey, lv in zip(f.by_type('IfcBuildingStorey'), b['levels']):
         assert storey.Name == lv['name'] and abs(storey.Elevation - floor) < 1e-9
-        own = sorted((el for el in ue.get_decomposition(storey) if el.is_a('IfcWallStandardCase')), key=lambda el: int(el.Name.split()[-1]))  # wall N is the spec's wall N - 1
+        own = sorted((el for el in ue.get_decomposition(storey) if el in walls_of(f)), key=lambda el: int(el.Name.split()[-1]))  # wall N is the spec's wall N - 1
         thick = (lv.get('sides') or [t0] * len(lv['outline'])) + [w[2] if len(w) > 2 else t0 for w in lv.get('walls') or []]
         assert len(own) == len(thick)
         for el, t in zip(own, thick):
             a, z = box(el)
             assert abs(a[2] - floor) < 1e-6 and abs(z[2] - floor - lv['height']) < 1e-6, (el.Name, a[2], z[2], floor)
             layers = ue.get_material(el)
-            assert abs(layers.ForLayerSet.MaterialLayers[0].LayerThickness - t) < 1e-9 and abs(layers.OffsetFromReferenceLine + t / 2) < 1e-9, el.Name
+            assert four or abs(layers.ForLayerSet.MaterialLayers[0].LayerThickness - t) < 1e-9 and abs(layers.OffsetFromReferenceLine + t / 2) < 1e-9, el.Name
             assert ue.get_type(el).Name == f'Wall {round(t * 1000)} mm'
         for c in lv.get('curves') or []:
-            bent_wall(own[c['wall']], c['bow'], thick[c['wall']], lv, c['wall'])
+            four or bent_wall(own[c['wall']], c['bow'], thick[c['wall']], lv, c['wall'])
         walls += len(own)
         floor += lv['height'] + slab
 
@@ -210,7 +288,7 @@ def check(b):
             a, z = box(el)
             assert abs(a[2] - floor) < 1e-6 and abs(z[2] - floor - lv['height']) < 1e-6, (el.Name, a[2], z[2])
             volume = ifcopenshell.util.shape.get_volume(ifcopenshell.geom.create_shape(settings, el).geometry)
-            area = ue.get_psets(el, qtos_only=True)['BaseQuantities']['NetFloorArea']
+            area = ue.get_psets(el, qtos_only=True)['Qto_SpaceBaseQuantities' if four else 'BaseQuantities']['NetFloorArea']
             assert abs(volume / lv['height'] - area) < 1e-4 and abs(area - s['area']) < 1e-5, (el.Name, volume / lv['height'], area, s['area'])
         rooms += len(own)
         floor += lv['height'] + slab
@@ -220,7 +298,9 @@ def check(b):
     assert len(fills) == sum(len(lv.get('openings') or []) for lv in b['levels'])
     for el in fills:
         (a0, a1), (h0, h1) = box(el), box(el.FillsVoids[0].RelatingOpeningElement)
-        assert np.all(a0 >= h0 - 1e-6) and np.all(a1 <= h1 + 1e-6), el.GlobalId
+        proud = np.array([0.05, 0.05, 0]) if four else 0  # the hole is as deep as the wall there, and a frame stands 7 mm out of a thin one
+        assert np.all(a0 >= h0 - proud - 1e-6) and np.all(a1 <= h1 + proud + 1e-6), el.GlobalId
+        assert not four or el.is_a('IfcWindow') or el.OperationType == ue.get_type(el).OperationType, el
 
     # each door opens the way its numbers say. From the file alone: the style's word for it and the door's own axes give the hinge's
     # place and the side it opens to, in plan; both must be where the numbers put them. Unknown stays unknown
@@ -261,21 +341,21 @@ def check(b):
 
     # every part of a reading says where it was read: how, how surely, and the place on the sheet
     if 'source' in b:
-        for el in f.by_type('IfcWallStandardCase') + f.by_type('IfcDoor') + f.by_type('IfcWindow'):
+        for el in [*walls_of(f), *f.by_type('IfcDoor'), *f.by_type('IfcWindow')]:
             p = ue.get_psets(el)['ModelShop_Source']
             lv = next(lv for lv in b['levels'] if lv['name'] == ue.get_container(el).Name)
             assert p['ReadFrom'].startswith('The drawing') and p['Confidence'] in ('Sure', 'To check') and p['Sheet'] == lv['sheet']['name'] and p['DrawingSHA256'] == b['source']['file'], p
-            if not el.is_a('IfcWallStandardCase'):
+            if not el.is_a('IfcWall'):
                 (x0, y0, _), (x1, y1, _) = box(el)
                 mm = [lv['sheet']['paper']['at'][0] + (x0 + x1) / 2 * lv['sheet']['paper']['scale'], lv['sheet']['paper']['at'][1] - (y0 + y1) / 2 * lv['sheet']['paper']['scale']]
                 assert all(abs(float(v) - m) < 4 for v, m in zip([w for w in p['PlaceOnPaper'].split() if w.isdigit()], mm)), (p, mm)
     else:
-        assert not any('ModelShop_Source' in ue.get_psets(el) for el in f.by_type('IfcWallStandardCase'))
+        assert not any('ModelShop_Source' in ue.get_psets(el) for el in walls_of(f))
 
     # every floor and roof outline closed: it ends where it starts, or Revit warns about each one
     for el in f.by_type('IfcSlab'):
         for item in el.Representation.Representations[0].Items:
-            if item.is_a('IfcFacetedBrep'):  # a roof's slope: roof_of has looked at it
+            if four or item.is_a('IfcFacetedBrep'):  # a roof's slope: roof_of has looked at it
                 continue
             pts = item.SweptArea.OuterCurve.Points
             assert pts[0].Coordinates == pts[-1].Coordinates, el.Name
@@ -293,13 +373,13 @@ def check(b):
         axes = list(found[0].UAxes) + list(found[0].VAxes)
         assert sorted(a.AxisTag for a in axes) == tags, axes
         for a in axes:
-            ends = [m @ np.array([*p.Coordinates[:2], 0, 1]) for p in a.AxisCurve.Points]
+            ends = [m @ np.array([*p[:2], 0, 1]) for p in (a.AxisCurve.Points.CoordList if four else [p.Coordinates for p in a.AxisCurve.Points])]
             g = want[a.AxisTag]
             axis = 0 if 'x' in g else 1
             assert all(abs(e[axis] - g['x' if axis == 0 else 'y']) < 1e-6 for e in ends), (a.AxisTag, ends)
     else:
         assert not f.by_type('IfcGridAxis')
-    print(f"ok  {b['name']}: {len(b['levels'])} storey(s), {walls} walls in {len(f.by_type('IfcWallType'))} type(s), {len(fills)} doors and windows, {rooms} room(s), {len(tags)} grid lines, {more} stairs, fittings and parapets, "
+    print(f"ok  {version} {b['name']}: {len(b['levels'])} storey(s), {walls} walls in {len(f.by_type('IfcWallType'))} type(s), {len(fills)} doors and windows, {rooms} room(s), {len(tags)} grid lines, {more} stairs, fittings and parapets, "
           f"{(hi - lo)[0]:.2f} x {(hi - lo)[1]:.2f} m, {lo[2]:+.2f} to {hi[2]:+.2f} m")
 
 
@@ -317,7 +397,7 @@ def kept(f):  # what a Revit user builds on: each wall, door and window by its p
     return sorted((el.is_a(), el.Name, *np.round(np.concatenate(box(el)), 6)) for c in ('IfcWallStandardCase', 'IfcDoor', 'IfcWindow') for el in f.by_type(c))
 
 
-if not sys.argv[1:]:
+def parts_left_out():
     everything = to_ifc.build(given(full))
     whole, frame = count(everything), kept(everything)
     assert all(whole.values()), whole
@@ -328,5 +408,19 @@ if not sys.argv[1:]:
         assert kept(f) == frame, part
     print(f'ok  stairs, furniture, parapet, ground and colours can each be left out ({whole}); walls, doors and windows stay the same to the micrometre')
 
-for b in [json.load(open(p)) for p in sys.argv[1:]] or samples + [round_, mixed, basement, ring, full, json.loads((ROOT / 'public/samples/clinic.json').read_text()), json.loads((ROOT / 'public/samples/clinic-drawing/building.json').read_text())]:  # or the buildings named on the command line
-    check(b)
+
+def told(what, *given_):
+    """What went wrong, in words: an assertion that names an element cannot travel between processes."""
+    try:
+        what(*given_)
+    except Exception:
+        return traceback.format_exc()
+
+
+if __name__ == '__main__':
+    todo = [json.load(open(p)) for p in sys.argv[1:]] or samples + [round_, riddled, mixed, basement, ring, full, json.loads((ROOT / 'public/samples/clinic.json').read_text()), json.loads((ROOT / 'public/samples/clinic-drawing/building.json').read_text())]
+    with ProcessPoolExecutor() as pool:  # each building by itself, as many at a time as there are processors
+        jobs = [] if sys.argv[1:] else [pool.submit(told, parts_left_out)]
+        jobs += [pool.submit(told, check, b, version) for b in todo for version in ('IFC2X3', 'IFC4')]
+        for job in jobs:
+            assert not job.result(), job.result()
