@@ -393,7 +393,7 @@ Lint (a scan for common code mistakes) and type checks (TypeScript checking that
 
 **On Modal**, `modal run <file>::check_imports` is a cheap check, on a CPU, that an app's image builds and its libraries load.
 
-There is no CI workflow (continuous integration: checks that run by themselves on every push) in this repository, so run these on your own machine before you push.
+Every pull request runs all of these on GitHub by itself, plus both builds (`.github/workflows/checks.yml`), with no keys and at no cost. The Modal checks are the exception: run those by hand.
 
 ## Project structure
 
@@ -541,7 +541,7 @@ All figures were measured on this project, with one or a few runs each; the sing
 
 - One computer only, with no login, accounts or rate limits (see [Security](#security)).
 - Modal CLI 1.7.0 and later refuse the TRELLIS apps' Python 3.10 images.
-- There is no CI. The pages have no automatic tests in the repository; they have been checked in the browser.
+- The pages have few automatic tests (the assistant's page object only); the rest has been checked in the browser.
 
 ## Credits
 
