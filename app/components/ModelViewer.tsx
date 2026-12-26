@@ -123,12 +123,13 @@ export default function ModelViewer({ url, name, bytes, reference, busy, onOpenS
   return (
     <section className="view" aria-label="3D view">
       {url && (
+        <div className="stage">
         <Canvas dpr={[1, 2]} camera={{ fov: 40, position: [3.3, 2.9, 3.3] }}
           onCreated={({ gl }) => { gl.toneMapping = THREE.NeutralToneMapping; }}>
           <Studio />
           <directionalLight position={[3, 5, 2]} intensity={0.8} />
           <Grid infiniteGrid cellSize={0.25} sectionSize={1} cellThickness={0.6} sectionThickness={1}
-            cellColor={dark ? '#2f302b' : '#c9c2b2'} sectionColor={dark ? '#4a4a42' : '#a49c89'}
+            cellColor={dark ? '#2b2d2d' : '#cfd3d1'} sectionColor={dark ? '#454847' : '#a9aeab'}
             fadeDistance={14} fadeStrength={1.5} position={[0, -0.002, 0]} />
           <LoadGuard key={url} onError={() => onError('That file could not be opened as a 3D model.')}>
             <Suspense fallback={null}>
@@ -139,51 +140,47 @@ export default function ModelViewer({ url, name, bytes, reference, busy, onOpenS
           <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.08}
             minDistance={1.2} maxDistance={14} autoRotate={spin} autoRotateSpeed={1.2} />
         </Canvas>
+        </div>
       )}
 
-      <span className="crop tl" /><span className="crop tr" /><span className="crop bl" /><span className="crop br" />
-      <p className="tag mono"><b>02</b> View · perspective</p>
-      {busy && url && <p className="busy-tag mono">Drawing a new model…</p>}
+      {busy && url && <p className="busy-tag" role="status">Making a new model…</p>}
 
       {!url && (
         <div className={`empty ${busy ? 'drawing' : ''}`}>
           <Axo />
           {busy ? (
             <>
-              <h2>On the drawing board</h2>
-              <p>The model appears here when the GPU sends it back.</p>
+              <h2>Making your model</h2>
+              <p>It appears here when the GPU sends it back.</p>
             </>
           ) : (
             <>
-              <h2>Nothing on the sheet yet</h2>
+              <h2>No model yet</h2>
               <p>Add a photo or describe an object, then press Generate.</p>
-              <button type="button" className="linkish" onClick={onOpenSample}>Or open the sample mug, made earlier</button>
+              <button type="button" className="second" onClick={onOpenSample}>Open the sample mug</button>
             </>
           )}
         </div>
       )}
 
-      {url && !shown && <p className="reading mono">Reading model…</p>}
+      {url && !shown && <p className="reading" role="status">Reading model…</p>}
 
       {reference && url && (
         <figure className="ref">
           {/* eslint-disable-next-line @next/next/no-img-element -- local object URL */}
           <img src={reference} alt="The source photo" />
-          <figcaption className="mono">Source</figcaption>
+          <figcaption>Source photo</figcaption>
         </figure>
       )}
 
       {url && shown && (
         <>
-          <div className="readout num">
-            <span className="dims"><span>W</span>{f(shown.w)} <span>D</span>{f(shown.d)} <span>H</span>{f(shown.h)} <span>relative</span></span>
-            <span>{Math.round(shown.tris).toLocaleString('en-US')} triangles{bytes ? ` · ${(bytes / 1024 / 1024).toFixed(1)} MB` : ''}</span>
-          </div>
-          <div className="tools">
-            <button type="button" onClick={() => controls.current?.reset()}>Reset view</button>
+          <p className="sizes"><b className="num">{f(shown.w)} × {f(shown.d)} × {f(shown.h)}</b> width, depth, height as proportions, <span className="num">{Math.round(shown.tris).toLocaleString('en-US')}</span> triangles{bytes ? `, ${(bytes / 1024 / 1024).toFixed(1)} MB` : ''}</p>
+          <div className="viewbar">
             <button type="button" aria-pressed={spin} onClick={() => setSpin(!spin)}>Turntable</button>
-            <button type="button" className="wide" aria-pressed={wire} onClick={() => setWire(!wire)}>Wireframe</button>
-            <a href={url} download={fileName(name)}>Download .glb</a>
+            <button type="button" aria-pressed={wire} onClick={() => setWire(!wire)}>Wireframe</button>
+            <button type="button" onClick={() => controls.current?.reset()}>Reset view</button>
+            <span className="get"><a href={url} download={fileName(name)}>Download .glb</a></span>
           </div>
         </>
       )}

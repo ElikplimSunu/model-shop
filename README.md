@@ -46,7 +46,7 @@ The app has three pages, linked from the header. Switching pages never drops a m
 - **Choose the picture model.** Z-Image Turbo (the default, on your own Modal GPU) or FLUX.1 [dev] (hosted by NVIDIA).
 - **Choose the 3D model.** TRELLIS.2 (the default), TRELLIS v1 or Hunyuan3D-2.1, each on its own GPU, so you can compare them on the same picture. A model whose address is not set up answers with an error; it never falls back to TRELLIS.2 quietly, so a comparison never compares TRELLIS.2 with itself.
 - **Draft or High** (TRELLIS.2 only). Draft is the everyday setting. High uses TRELLIS.2's finest pass and Microsoft's example export settings (1,000,000 faces and 4096 px textures, against 300,000 faces and 2048 px for Draft): finer detail, about 3 times the time and file size.
-- **Inspect.** Turn and zoom, turntable (a slow automatic spin), wireframe (shows the triangles the surface is made of), reset view. A corner readout shows the model's proportions (width, depth, height relative to each other: a generated model has no real size), its triangle count and its file size. The source photo stays pinned beside the model.
+- **Inspect.** Turn and zoom, turntable (a slow automatic spin), wireframe (shows the triangles the surface is made of), reset view. A line under the view shows the model's proportions (width, depth, height relative to each other: a generated model has no real size), its triangle count and its file size. The source photo stays pinned beside the model.
 - **Keep.** Download any result as `.glb`, open any `.glb` from your computer, and click back through every model made in this browser tab. A ready-made sample mug opens without a GPU.
 - **Honest waiting.** A clock shows the time spent so far. For TRELLIS.2 the page also shows the usual time window, for a cold GPU or a warm one, instead of a made-up progress bar.
 
@@ -54,7 +54,7 @@ The app has three pages, linked from the header. Switching pages never drops a m
 
 - **A building typed as measurements.** You describe the building as numbers in metres, in JSON (a plain text format for structured data): the outline of each floor, the inside walls (each may give its own thickness), the doors and windows, the floor heights, and optionally the grid lines. Code in `lib/building.ts` turns those numbers into exact walls, glass, window frames and floor slabs. No AI is involved here, so nothing is guessed. Three samples are built in: a studio, a two-bedroom bungalow and a two-storey house.
 - **Rooms.** Every space closed by walls is a room, listed with its area under its floor, and named from the labels in the numbers. A drawing's own room names and numbers are picked up from its text, with no AI. A room is measured to the inside faces of its walls, doorways closed; the floor's own area is measured inside the wall centrelines, so it is larger. Areas are exact for the numbers on the page. For a drawing they are only as good as the walls that were read: a missed wall turns two rooms into one, which then shows both names, and short notes inside a room can pass for its name.
-- **Room outlines as files.** Each floor's rooms download as `.dxf` (for CAD and space software) and `.geojson`, in metres from the building's own corner. The `.dxf` keeps fixed layers: `ROOM-OUTLINE`, `ROOM-HOLE`, `ROOM-NUMBER`, `ROOM-NAME` and `ROOM-AREA`. You choose whether rooms are measured to the inside faces of the walls or to their middle. Above the downloads, the page lists what to check first and where: a space with two names or none, a room without a number, a label outside every room. The two files are made in the browser, so they work in the static copy too.
+- **Room outlines as files.** Each floor's rooms download as `.dxf` (for CAD and space software) and `.geojson`, in metres from the building's own corner. The `.dxf` keeps fixed layers: `ROOM-OUTLINE`, `ROOM-HOLE`, `ROOM-NUMBER`, `ROOM-NAME` and `ROOM-AREA`. You choose whether rooms are measured to the inside faces of the walls or to their middle. Above each list, the page says what to check first and where: a space with two names or none, a room without a number, a label outside every room. Those rooms are marked in the list too, as with a highlighter. The two files are made in the browser, so they work in the static copy too.
 - **Mistakes in plain words.** If the numbers do not make a valid building (a window longer than its wall, say), the page lists what to fix and keeps showing the last version that worked.
 - **The 3D view.** True scale, the length of each outside wall labelled on the ground floor, the outside width, depth and height, a late-afternoon sun with shadows, lift the roof, show fewer floors, and download the building as `.glb`, or as `.ifc` for Revit. A per-floor summary gives each floor's area, walls, doors, windows and height.
 - **For Revit.** The `.ifc` download is IFC2X3, the open building-model format Revit links and opens. It carries what a Revit user sets out from: storeys at their levels, walls along their centrelines with a wall type per thickness, doors and windows sitting in holes in their walls, floor slabs, the flat roof, the rooms (number, name and area) and the grid lines. It leaves out furniture, stairs, the parapet, the site and colours. `tools/to_ifc.py` writes it with IfcOpenShell, on this machine, for free. Tested in Revit 2026.5 on 21 and 22 Nov 2026 with four buildings, up to twelve storeys: each opens as real Revit walls with their doors and windows in them and levels at the right heights. With the current grid, the house over a basement and the twelve-storey building each show one grid per line through every floor, and the house, linked into another project, gives its levels and grids to Copy/Monitor, which keeps watching them. Not yet tried in anyone else's Revit.
@@ -363,7 +363,7 @@ The building's own numbers are then the exact answers for the drawing, so a read
 
 ## The assistant
 
-The **Ask Model Shop** tab at the bottom right of every page opens a chat assistant in a sheet on the right; on screens 1600 px and wider the page narrows beside it. On the Buildings page it reads the building on screen and answers questions about its sizes, switches samples, changes the numbers, lifts the roof and shows single floors. It can undo its own changes. It cannot make models from photos or read drawings: those stay with the page's own buttons.
+The **Ask Model Shop** button at the right end of the header on every page opens a chat assistant in a sheet on the right; on screens 1600 px and wider the page narrows beside it. On the Buildings page it reads the building on screen and answers questions about its sizes, switches samples, changes the numbers, lifts the roof and shows single floors. It can undo its own changes. It cannot make models from photos or read drawings: those stay with the page's own buttons.
 
 It is an open agentic website in the sense of the [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic-web) spec: an agent network described in a file (`public/model_shop.hocon`, built into `public/model_shop.network.json`), a browser runtime that runs it (`public/runtime/`, copied unchanged from that repository's agentify-website skill), and five actions the network can take on the page (`public/site-actions.js`). Each action calls the same code the page's own controls use (`window.ModelShop.page`, set in `app/buildings/page.tsx`), so the assistant follows the page's rules: a building it sends is checked like one typed into the Numbers box, and a refusal changes nothing.
 
@@ -462,7 +462,7 @@ app/
   components/BuildingViewer.tsx 3D view for buildings: true scale, labels, sun, GLB and IFC downloads
   components/FloorRooms.tsx     A floor's room list, what to check, and the outline downloads
   components/SampleDrawing.tsx  The Sample drawing button: a saved reading of the demo clinic's drawings
-  components/DrawingUpload.tsx  The From a drawing panel: upload, choose floors, progress, check pictures
+  components/DrawingUpload.tsx  The Open a drawing panel: upload, choose floors, progress, check pictures
   components/Notes.tsx          The How it works sheet
   icon.svg, apple-icon.png      Browser tab and home screen icons
   globals.css                   All styles
@@ -565,7 +565,7 @@ All figures were measured on this project, with one or a few runs each; the sing
 - **No keys in the repository.** Keys live in `.env.local` and in the Modal secret, and git ignores every `.env*` file. Only the server reads the keys; none is sent to the browser.
 - **What leaves your computer.** Photos and approved pictures go to your Modal apps (or to the Hugging Face Space, in the fallback). Descriptions go to your Modal Z-Image app or to NVIDIA. For a drawing, pictures of every page, and then of each floor you choose, go to the Claude API with the drawing's tags and legend text, unless you tick **This drawing must not leave this computer**. [DATA.md](DATA.md) says what each feature sends, to whom and for how long.
 - **Uploaded drawing files stay on your computer.** The PDF, its progress, its building and its check pictures are saved under `.drawings/`, which git ignores. The server accepts only files that start like a PDF, reads one drawing at a time, and serves back only check pictures whose names match the expected pattern.
-- **Uploaded drawings can be deleted for good.** The From a drawing panel lists what is kept, where, and what was sent to whom. **Delete** stops the reader if it is still at work and removes the drawing's whole folder. `DRAWINGS_KEEP_DAYS` in `.env.local` does the same by age, when the app starts and then every hour. Setting it for the first time also deletes the older drawings already there.
+- **Uploaded drawings can be deleted for good.** The Open a drawing panel lists what is kept, where, and what was sent to whom. **Delete** stops the reader if it is still at work and removes the drawing's whole folder. `DRAWINGS_KEEP_DAYS` in `.env.local` does the same by age, when the app starts and then every hour. Setting it for the first time also deletes the older drawings already there.
 
 ## Limitations
 
@@ -612,7 +612,7 @@ All figures were measured on this project, with one or a few runs each; the sing
 
 **Animation**: [cursor-swarm.js](https://github.com/ZhengLinLei/cursor-swarm.js) by ZhengLinLei, vendored in `lib/cursor-swarm.js` with its licence notice at the top of the file.
 
-**Fonts**: IBM Plex Sans, IBM Plex Mono and Instrument Serif, through Google Fonts.
+**Fonts**: Archivo and IBM Plex Mono, through Google Fonts.
 
 **Photos**
 
