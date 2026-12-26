@@ -1,5 +1,5 @@
 // The rooms of a level, worked out from its walls: what is left of the floor once every wall is cut away.
-// Its own file, so lib/building.ts keeps no dependency. The .ts ending lets tools/check_ifc.py run this with plain node.
+// The .ts ending lets tools/check_ifc.py run this with plain node.
 import { booleanOpDWithPolyTree, ClipType, FillRule, pointInPolygonD, PointInPolygonResult, PolyTreeD, type PolyPathD } from 'clipper2-ts';
 import { area, outlineOf, pointOn, runOf, straights, wallsOf, type Building, type Level, type Point, type Wall } from './building.ts';
 

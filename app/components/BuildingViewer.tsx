@@ -29,7 +29,11 @@ type Controls = ComponentRef<typeof OrbitControls>;
 /** A piece with sloping sides: each flat face its own fan of triangles, so its edges stay sharp. */
 function Solid({ p, mat }: { p: Extract<Piece, { kind: 'solid' }>; mat: THREE.Material }) {
   const geo = useMemo(() => {
-    const g = new THREE.BufferGeometry(), at = p.faces.flatMap((f) => f.slice(2).flatMap((_, k) => [f[0], f[k + 1], f[k + 2]])).flatMap((i) => { const [x, y, z] = p.points[i]; return [x, z, -y]; });
+    const flat = (f: number[]) => { // a face may have a corner that points inwards, so it is cut into triangles as it lies, seen along the axis it faces most
+      const at = f.map((i) => p.points[i]), n = at.reduce((s, a, i) => { const z = at[(i + 1) % at.length]; return [s[0] + a[1] * z[2] - a[2] * z[1], s[1] + a[2] * z[0] - a[0] * z[2], s[2] + a[0] * z[1] - a[1] * z[0]]; }, [0, 0, 0]), k = n.map(Math.abs).indexOf(Math.max(...n.map(Math.abs))), [u, v] = [(k + 1) % 3, (k + 2) % 3];
+      return THREE.ShapeUtils.triangulateShape(at.map((a) => new THREE.Vector2(a[u], n[k] > 0 ? a[v] : -a[v])), []).flatMap((t) => t.map((i) => f[i]));
+    };
+    const g = new THREE.BufferGeometry(), at = p.faces.flatMap(flat).flatMap((i) => { const [x, y, z] = p.points[i]; return [x, z, -y]; });
     g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
     g.computeVertexNormals();
     return g;
