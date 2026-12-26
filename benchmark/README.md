@@ -45,30 +45,30 @@ Our own reader with no AI (`tools/read_drawing.py --lines`), from the PDF alone,
 | Style | First run | Published floors | Fresh floors |
 |---|---|---|---|
 | plain | 0.99 | 1.00 | 0.99 |
-| hatched | 0.98 | 0.98 | 0.95 |
+| hatched | 0.98 | 1.00 | 0.99 |
 | solid | 0.99 | 1.00 | 0.99 |
-| busy | 0.98 | 0.98 | 0.95 |
-| bare | 0.00 | 0.83 | 0.90 |
+| busy | 0.98 | 1.00 | 0.99 |
+| bare | 0.00 | 0.84 | 0.91 |
 | patchy | 0.88 | 0.94 | 0.92 |
 | outlined | 0.00 | 0.00 | 0.00 |
-| All | 0.69 | 0.82 | 0.82 |
+| All | 0.69 | 0.83 | 0.83 |
 
 - **First run:** the reader as it was before it had seen any of these drawings. It read none of the *bare* ones, and missed the doors without a swing in *patchy* ones.
 - **Published floors:** after fixing what the first run showed, on the same drawings. So this is not a clean test.
-- **Fresh floors:** the same reader on floors 201 to 208, which nobody had looked at, drawn in the same styles. Clean for the floors, not for the styles. They were scored a second time after a fix that makes every computer give the same answer; one style moved by 0.01.
+- **Fresh floors:** the same reader on floors 201 to 208, which nobody had looked at, drawn in the same styles. Clean for the floors, not for the styles. They were scored a second time after a fix that makes every computer give the same answer; one style moved by 0.01. Then one of them (205) showed a mistake, windows lost where the hatching of the next wall begins just before a corner. With that fixed, *hatched* and *busy* went from 0.95 to 0.99, so these eight floors are no longer unseen.
 
 Today's result on the published floors in full:
 
 | Style | Floors | Read | Score | Walls | Doors | Windows | Rooms |
 |---|---|---|---|---|---|---|---|
 | plain | 8 | 8 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
-| hatched | 8 | 8 | 0.98 | 1.00 | 1.00 | 0.96 | 1.00 |
+| hatched | 8 | 8 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
 | solid | 8 | 8 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
-| busy | 8 | 8 | 0.98 | 1.00 | 1.00 | 0.96 | 1.00 |
-| bare | 8 | 8 | 0.83 | 0.90 | 0.86 | 0.74 | 0.81 |
+| busy | 8 | 8 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| bare | 8 | 8 | 0.84 | 0.90 | 0.86 | 0.75 | 0.81 |
 | patchy | 8 | 8 | 0.94 | 1.00 | 1.00 | 0.84 | 1.00 |
 | outlined | 8 | 0 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
-| All | 56 | 48 | 0.82 | 0.84 | 0.84 | 0.78 | 0.83 |
+| All | 56 | 48 | 0.83 | 0.84 | 0.84 | 0.80 | 0.83 |
 
 **Where it fails.** It reads nothing when the words are shapes, because it measures from the dimension numbers. Most real sets we tried are like that. On hairline drawings it takes some wall faces and glass lines for each other. Where most windows are tagged it leaves out those that are not.
 

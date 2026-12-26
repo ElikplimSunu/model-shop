@@ -168,7 +168,7 @@ def f1(hit_r, all_r, hit_g, all_g):
 def rooms_of(b, lv):
     t = b.get('wallThickness', 0.2)
     o = lv['outline']
-    bodies = [LineString([a, z]).buffer(t / 2, cap_style='square') for a, z in segments({'outline': o})]
+    bodies = [LineString([a, z]).buffer(k / 2, cap_style='square') for (a, z), k in zip(segments({'outline': o}), lv.get('sides') or [t] * len(o))]
     bodies += [LineString(w[:2]).buffer((w[2] if len(w) > 2 and w[2] else t) / 2, cap_style='square') for w in lv.get('walls') or [] if math.dist(w[0], w[1]) > 0.01]
     left = Polygon(o).buffer(0).difference(unary_union(bodies).buffer(0.02).buffer(-0.02))
     return [p for p in getattr(left, 'geoms', [left]) if p.area > 1]

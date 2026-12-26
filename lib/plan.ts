@@ -12,7 +12,8 @@ export function planOf(b: Building, lv: Level): Plan {
     const h = (w.thickness ?? b.wallThickness) / 2, u = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length];
     const at = (s: number, d: number): Point => [w.from[0] + u[0] * s - u[1] * d, w.from[1] + u[1] * s + u[0] * d];
     const strip = (s0: number, s1: number): Strip => ({ corners: [at(s0, -h), at(s1, -h), at(s1, h), at(s0, h)], wall });
-    let from = -h;
+    const [r0, r1] = w.run ?? [h, h];
+    let from = -r0;
     for (const o of (lv.openings ?? []).filter((p) => p.wall === wall).sort((a, z) => a.at - z.at)) {
       if (o.at > from + 1e-6) out.solid.push(strip(from, o.at));
       const door = o.kind === 'door' || o.sill === undefined, leaves = door ? leavesOf(w, o, b.wallThickness) : [];
@@ -20,7 +21,7 @@ export function planOf(b: Building, lv: Level): Plan {
       out.leaves.push(...leaves);
       from = Math.max(from, o.at + o.width);
     }
-    if (w.length + h > from + 1e-6) out.solid.push(strip(from, w.length + h));
+    if (w.length + r1 > from + 1e-6) out.solid.push(strip(from, w.length + r1));
   });
   return out;
 }

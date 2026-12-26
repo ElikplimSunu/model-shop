@@ -12,6 +12,7 @@ import { pretty, problems, SAMPLES, type Building } from '@/lib/building';
 import { compare, type Comparison } from '@/lib/compare';
 import { describe, levelFacts, read } from '@/lib/agent';
 import { exists, type Part } from '@/lib/edit';
+import { EXTRAS, type Extra } from '@/lib/ifc';
 import { RULES } from '@/lib/outlines';
 import type { Rule } from '@/lib/rooms';
 import { BASE, OFFLINE, STATIC } from '@/lib/site';
@@ -37,6 +38,7 @@ export default function Buildings() {
   const [part, setPart] = useState<Part | null>(null); // the wall, door or window that is picked
   const [past, setPast] = useState<{ text: string; good: Building }[]>([]); // before each correction, newest last
   const [saved, setSaved] = useState('');
+  const [without, setWithout] = useState<Extra[]>(['site']); // what the .ifc file leaves out: the ground, unless it is asked for, because most projects have their own
   const [other, setOther] = useState<Other | null>(null); // the earlier issue this one is compared with
   const [change, setChange] = useState<number | null>(null); // the change that is picked
   const floor = plan === null ? null : Math.min(plan, good.levels.length - 1);
@@ -159,7 +161,7 @@ export default function Buildings() {
         </aside>
 
         <BuildingViewer key={view} b={good} roof={roof} setRoof={setRoof} hidden={hidden} setHidden={setHidden}
-          comparing={found && { changes: found.changes, on: change === null ? undefined : found.changes[change] }}
+          without={without} comparing={found && { changes: found.changes, on: change === null ? undefined : found.changes[change] }}
           rule={rule} plan={floor} setPlan={(n) => { setPlan(n); if (n !== picked?.level) setPicked(null); }} picked={picked} setPicked={(p) => { setPicked(p); if (p) setPart(null); }}
           onNorth={(north) => { const b = { ...good, north }; if (checks) fix(b); else edit(pretty(b)); }}
           reading={!checks ? null : {
@@ -191,10 +193,20 @@ export default function Buildings() {
                 <FloorRooms b={good} level={i} rule={rule} open={good.levels.length < 4 || i === 0} picked={picked} onPick={pickRow} />
               </section>
             ))}
+            {!STATIC && (
+              <details className="about">
+                <summary>What goes into the .ifc file</summary>
+                <p>Always: storeys, walls, doors, windows, floors, roof, rooms and grid lines. Also, where this building has them:</p>
+                {(Object.keys(EXTRAS) as Extra[]).map((x) => (
+                  <label className="check" key={x}><input type="checkbox" checked={!without.includes(x)} onChange={(e) => setWithout(e.target.checked ? without.filter((o) => o !== x) : [...without, x])} />{EXTRAS[x]}</label>
+                ))}
+                <p>Furniture is plain boxes at the right place and size. What it is made of, and most colours, are this app&apos;s choice, not the drawing&apos;s.</p>
+              </details>
+            )}
             <details className="about">
               <summary>What the areas and files mean</summary>
               <p>A floor&apos;s own area is measured inside the wall centrelines. A room is a space closed by walls: two names on one room mean an open plan or a missing wall.</p>
-              <p>The .dxf and .geojson files hold one floor&apos;s room outlines, in metres from the building&apos;s own corner. The .ifc file is for Revit: storeys, walls with their thickness, doors, windows, floors, roof, rooms (to the wall faces) and grid lines (both ways). It leaves out furniture, stairs, the parapet, the site and colours.</p>
+              <p>The .dxf and .geojson files hold one floor&apos;s room outlines, in metres from the building&apos;s own corner. The .ifc file is for Revit: storeys, walls with their thickness, doors, windows, floors, roof, rooms (to the wall faces) and grid lines (both ways), and what is ticked below.</p>
               <p>The .gbxml file is for energy programs. In it a room reaches to the middle of its walls and from floor to floor, so that neighbours touch. It says nothing about what walls and glass are made of, because the drawing does not: set that in your energy program. Say where north is on the plan first.</p>
               <p>The .xlsx file is a spreadsheet of quantities: floors, rooms, walls by type, doors and windows. It states the rule for each number, and where on which sheet each part was drawn.</p>
             </details>
@@ -229,7 +241,7 @@ export default function Buildings() {
             <details className="about">
               <summary>What each part means</summary>
               <p id="spec-help">
-                <b>outline</b>: wall centrelines, corner by corner. <b>walls</b>: inside walls, each with an optional third number for its own thickness. <b>openings</b>: wall number (outline sides from 0, then inside walls),
+                <b>outline</b>: wall centrelines, corner by corner. <b>sides</b>: a thickness for each outside wall, when they differ. <b>walls</b>: inside walls, each with an optional third number for its own thickness. <b>openings</b>: wall number (outline sides from 0, then inside walls),
                 distance along it, width, height, and sill for windows. A door can also say how it opens: <b>door</b> (single, double, sliding or folding), <b>hinge</b> (the jamb nearer the wall&apos;s start or end) and <b>opens</b> (to the left or right of the wall, seen from its start); <b>tag</b> is its mark on the drawing. <b>rooms</b> (optional): a name, a number, and a point inside the room. <b>grids</b> (optional): grid lines, like {'{ "name": "A", "x": 0 }'}. <b>north</b> (optional): degrees clockwise from up the plan.
               </p>
             </details>
