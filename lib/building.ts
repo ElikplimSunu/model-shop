@@ -13,6 +13,7 @@ export type Opening = Partial<Mark> & {
   height: number;
   sill?: number; // windows: height of the bottom edge above the floor; doors have none
   kind?: 'door' | 'window';
+  assumed?: 'height' | 'sill'; // nothing in the drawing gives its height (or only not its sill), so the usual one stands in
   tag?: string; // the drawing's own mark, such as D4 or W2
   // How a door opens, as far as it is known. Missing means nobody knows, and then nothing is drawn or claimed.
   door?: 'single' | 'double' | 'sliding' | 'folding';
@@ -33,6 +34,7 @@ export type Fixture = {
 export type Level = {
   name: string;
   height: number; // floor to ceiling
+  assumed?: true; // nothing in the drawing gives that height: it was guessed
   outline: Point[]; // exterior wall centrelines, as a closed loop
   sides?: number[]; // thickness of each outside wall, in the outline's order, when they are not all the building's
   walls?: [Point, Point, number?, Mark?][]; // interior walls, centrelines; an optional third number is that wall's own thickness

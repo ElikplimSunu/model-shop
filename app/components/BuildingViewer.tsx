@@ -12,7 +12,8 @@ import { Studio, useDark } from './ModelViewer';
 import { Pad, Rooms, startAt, useStill, Walker, Where, type Way } from './Walk';
 import SheetView, { nextAfter, type Tool } from './SheetView';
 import { extents, grounds, wallsOf, type Building, type Piece } from '@/lib/building';
-import { accept, ends, exists, floorsOf, markOf, nameOf, partAt, remove, setOpening, setThickness, why, type Part } from '@/lib/edit';
+import { accept, ends, exists, floorsOf, heightOf, markOf, nameOf, partAt, remove, setOpening, setThickness, why, type Part } from '@/lib/edit';
+import Metres from './Metres';
 import { energyOf, toGbXml } from '@/lib/gbxml';
 import { doubtOf } from '@/lib/outlines';
 import { tablesOf } from '@/lib/quantities';
@@ -190,10 +191,6 @@ function North({ value, onSet }: { value: number; onSet: (v: number) => void }) 
 }
 
 /** A size in metres that is typed: it counts on Enter or on leaving the box. */
-function Metres({ label, value, onSet }: { label: string; value: number; onSet: (v: number) => void }) {
-  const done = (el: HTMLInputElement) => { const v = Number(el.value.replace(',', '.')); if (v > 0 && Math.abs(v - value) > 5e-4) onSet(v); else el.value = value.toFixed(2); };
-  return <label className="metres">{label}<input key={value} type="text" inputMode="decimal" defaultValue={value.toFixed(2)} onBlur={(e) => done(e.currentTarget)} onKeyDown={(e) => { if (e.key === 'Enter') done(e.currentTarget); }} /> m</label>;
-}
 
 const TOOLS = { wall: 'Drag from one end of the wall to the other. It jumps to walls close by.', door: 'Click on a wall where the door is.', window: 'Click on a wall where the window is.' };
 
@@ -324,7 +321,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
       </div>
 
       {walk && inside && spot ? <Where b={b} all={inside.all} spot={spot} still={still} /> : here && size ? (
-        <p className="sizes" role="status"><b>{nameOf(b.levels[here.level], here)}, <span className="num">{Math.hypot(size.to[0] - size.from[0], size.to[1] - size.from[1]).toFixed(2)} m</span></b>{plan === null && ` on ${b.levels[here.level].name}`}. {mark?.sure === false && !mark.checked && <><mark>To check</mark> </>}{why(b.levels[here.level], here)}</p>
+        <p className="sizes" role="status"><b>{nameOf(b.levels[here.level], here)}, <span className="num">{Math.hypot(size.to[0] - size.from[0], size.to[1] - size.from[1]).toFixed(2)} m</span></b>{plan === null && ` on ${b.levels[here.level].name}`}. {mark?.sure === false && !mark.checked && <><mark>To check</mark> </>}{why(b.levels[here.level], here)}{here.kind === 'opening' && ` ${heightOf(b.levels[here.level].openings![here.i]).replace(/^./, (c) => c.toUpperCase())}`}</p>
       ) : onSheet && tool ? (
         <p className="sizes" role="status">{TOOLS[tool]}</p>
       ) : onSheet ? (
@@ -341,6 +338,8 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
             {(here.kind === 'maybe' || !mark?.checked) && <button type="button" onClick={() => settle(accept(b, here))}>{here.kind === 'maybe' ? 'It is a wall' : 'It is right'}</button>}
             {!outer && <button type="button" onClick={() => settle(remove(b, here))}>Delete</button>}
             {here.kind === 'opening' && <Metres label="Width" value={b.levels[here.level].openings![here.i].width} onSet={(width) => reading!.onEdit(setOpening(b, here, { width }))} />}
+            {here.kind === 'opening' && <Metres label="Height" value={b.levels[here.level].openings![here.i].height} onSet={(height) => reading!.onEdit(setOpening(b, here, { height }))} />}
+            {here.kind === 'opening' && b.levels[here.level].openings![here.i].sill !== undefined && <Metres label="Sill" least={0} value={b.levels[here.level].openings![here.i].sill!} onSet={(sill) => reading!.onEdit(setOpening(b, here, { sill }))} />}
             {here.kind === 'wall' && <Metres label="Thickness" value={wallsOf(b.levels[here.level])[here.i].thickness ?? b.wallThickness} onSet={(t) => reading!.onEdit(setThickness(b, here, t))} />}
             {!onSheet && anySheet && b.levels[here.level].sheet && <button type="button" onClick={() => { setPlan(here.level); reading!.setOnSheet(true); }}>See it on the drawing</button>}
           </> : (

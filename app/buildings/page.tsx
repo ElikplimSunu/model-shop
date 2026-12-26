@@ -232,7 +232,7 @@ export default function Buildings() {
 
           {checks && (
             <div className="block" role="tabpanel" id="panel-check" aria-labelledby="tab-check" hidden={side !== 'check'}>
-              <CheckList b={good} part={part} onPick={pickPart} saved={saved} onStartAgain={startAgain} onAccept={fix} />
+              <CheckList b={good} part={part} onPick={pickPart} saved={saved} onStartAgain={startAgain} onEdit={fix} />
             </div>
           )}
 
