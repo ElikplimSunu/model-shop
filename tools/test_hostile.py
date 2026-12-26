@@ -117,7 +117,7 @@ Path('mine.txt').write_text('ok'); assert Path('mine.txt').read_text() == 'ok'; 
 '''
 
 if __name__ == '__main__':
-    with ThreadPoolExecutor(4) as ex:
+    with ThreadPoolExecutor(2) as ex:  # the reader is stopped by seconds of work, LIMIT is by the clock: more at once than a small computer has cores and the two drift apart
         got = list(ex.map(read, CASES.items()))
     bad = []
     for name, s, took, left, log in got:
