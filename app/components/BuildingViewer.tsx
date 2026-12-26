@@ -19,6 +19,7 @@ import { tablesOf } from '@/lib/quantities';
 import { roomsOf, type Rule } from '@/lib/rooms';
 import { STATIC } from '@/lib/site';
 import { openPieces, placeOf, roomAt, stands, type Spot } from '@/lib/walk';
+import type { Codes } from '@/lib/codes';
 import { workbook } from '@/lib/xlsx';
 
 type Controls = ComponentRef<typeof OrbitControls>;
@@ -196,7 +197,7 @@ function Metres({ label, value, onSet }: { label: string; value: number; onSet: 
 
 const TOOLS = { wall: 'Drag from one end of the wall to the other. It jumps to walls close by.', door: 'Click on a wall where the door is.', window: 'Click on a wall where the window is.' };
 
-export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, comparing, onNorth, without = [] }: { b: Building; without?: Extra[];  reading: Reading | null; comparing?: { changes: Change[]; on?: Change } | null; onNorth: (degrees: number) => void } & Look & Above) {
+export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, comparing, onNorth, without = [], codes = null }: { b: Building; without?: Extra[]; codes?: Codes | null;  reading: Reading | null; comparing?: { changes: Change[]; on?: Change } | null; onNorth: (degrees: number) => void } & Look & Above) {
   const [tool, setTool] = useState<Tool>(null);
   const part = reading && exists(b, reading.part) ? reading.part : null, sheet = reading && plan !== null ? b.levels[plan].sheet : undefined;
   const onSheet = !!sheet && reading!.onSheet, anySheet = !!reading && b.levels.some((lv) => lv.sheet);
@@ -273,7 +274,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
   const downloadIfc = async () => {
     setIfc('busy');
     try {
-      const res = await fetch(`/api/building-ifc?without=${without.join()}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+      const res = await fetch(`/api/building-ifc?without=${without.join()}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ building: b, codes }) });
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `The IFC writer answered ${res.status}.`);
       save(await res.blob(), 'ifc');
       setIfc(null);

@@ -19,7 +19,7 @@ function Assistant() {
     <details className="assistant">
       <summary>Ask Model Shop</summary>
       <section aria-label="Ask Model Shop">
-        <p className="intro">Reads and changes the building on the Buildings page: its sizes, the samples, the roof, single floors, and undo. Your messages and the building&apos;s numbers go to the AI provider you pick in the settings below.</p>
+        <p className="intro">Reads and changes the building on the Buildings page: its sizes, the samples, the roof, single floors, and undo. It can also say what to check in a drawing that was read. Your messages, the building&apos;s numbers and the reader&apos;s notes go to the AI provider you pick in the settings below.</p>
         <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
         <div id="agent-app">
           <div data-ns-slot="header" />

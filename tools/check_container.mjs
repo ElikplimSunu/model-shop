@@ -51,5 +51,7 @@ assert.ok(held && held !== 'limits only', 'the reader was not shut in');
 const ifc = await get('/api/building-ifc', { method: 'POST', body: JSON.stringify(s.building) });
 assert.equal(ifc.status, 200, ifc.status === 200 ? '' : await ifc.text());
 assert.match(await ifc.text(), /^ISO-10303-21;[^]*IFCSPACE\(/);
+const wanted = await get('/api/check-ids', { method: 'POST', body: JSON.stringify({ building: s.building, codes: null, ids: readFileSync('/app/public/samples/codes.ids', 'utf8') }) });
+assert.deepEqual((await wanted.json()).specs?.map((r) => r.result), Array(6).fill('not met')); // it has no codes
 assert.equal((await get(`/api/read-drawing?id=${id}`, { method: 'DELETE' })).status, 200);
-console.log('ok  its .ifc file is written, and the drawing is deleted again');
+console.log('ok  its .ifc file is written and checked against an IDS file, and the drawing is deleted again');
