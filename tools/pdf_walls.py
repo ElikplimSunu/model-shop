@@ -211,8 +211,8 @@ def merge_into(lv, vec, strokes_=None, near=0.2):
     # added only when its lines are of a weight this plan does not draw furniture in (judged on Claude's own furniture),
     # since some plans (AU) draw desks and cabinets in the same weight as walls, and they too come in parallel pairs.
     free = wall_weights(strokes_, lv.get('fixtures') or []) if strokes_ is not None else set()
-    new = [w for w in cand if (claude and _cover(w[0], w[1], claude, near) >= 0.5) or set(w[3]) <= free]
-    new = [w[:3] for w in new]
+    agreed = [bool(claude) and _cover(w[0], w[1], claude, near) >= 0.5 for w in cand]
+    new, agreed = [w[:3] for w, a in zip(cand, agreed) if a or set(w[3]) <= free], [a for w, a in zip(cand, agreed) if a or set(w[3]) <= free]
     segs = [(w[0], w[1]) for w in new]
     kept, index = [], {}
     for k, w in enumerate(lv.get('walls') or []):
@@ -259,7 +259,9 @@ def merge_into(lv, vec, strokes_=None, near=0.2):
                     q['at'] = round(q['at'] - lo, 3)
             s -= lo
         ops.append({**op, 'wall': k, 'at': round(s - op['width'] / 2, 3)}); moved += 1
-    return {**lv, 'walls': walls, 'openings': ops}, {'pdf_walls': len(new), 'claude_walls_kept': len(kept), 'openings_moved': moved, 'openings_lost': lost}
+    # where each wall comes from: seen by both ways of reading (sure), by the lines alone, or by the model alone
+    marks = [{'from': 'lines', 'sure': a} for a in agreed] + [{'from': 'ai', 'sure': False} for _ in kept]
+    return {**lv, 'walls': walls, 'marks': marks, 'openings': ops}, {'pdf_walls': len(new), 'claude_walls_kept': len(kept), 'openings_moved': moved, 'openings_lost': lost}
 
 
 if __name__ == '__main__':  # self-check on a made-up plan: 10 m square, one wall drawn, one desk, one wall Claude read

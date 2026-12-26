@@ -69,10 +69,15 @@ export default function HowItWorks() {
           </table>
         </div>
         <p>
-          The last row is the fair test of the no-AI way, and it is not good enough to use unchecked. On real plans it finds
+          The last row is the fair test of the no-AI way, and it is not good enough to use unchecked. (It is from the first
+          version of the rules. Those floors have been looked at since, so today&apos;s 0.70 on them is not a fair test.) On real plans it finds
           most walls, but it also takes some desks, stairs and wall finishes for walls. Claude has been scored on two floors only, of
           one office building, and the answers were first drafted with Claude&apos;s help, which may flatter it. We have not scored
           drawings from any other office yet.
+        </p>
+        <p>
+          Every part of a reading is marked sure or to check. On those 12 floors, read with no AI, 94% of the parts marked sure
+          were right, against 51% of the walls marked to check.
         </p>
         <p>
           Reading with Claude costs about $0.50 a floor. One whole set of 12 floors took 11 minutes and cost $5.91.

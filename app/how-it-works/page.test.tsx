@@ -23,7 +23,7 @@ test('every number in the page\'s text is backed by the README', () => {
   // what each number on the page claims, as the README says it; a new number needs a line here
   const said: Record<string, RegExp> = {
     '1': /1 is perfect/, '0': /from 0 \(nothing matches\)/,
-    '$0.50': /About \$0\.50 a floor/, '12': /A whole 12-floor drawing set \| 11 minutes, \$5\.91/, '11': /11 minutes, \$5\.91/, '$5.91': /11 minutes, \$5\.91/,
+    '$0.50': /About \$0\.50 a floor/, '12': /A whole 12-floor drawing set \| 11 minutes, \$5\.91/, '11': /11 minutes, \$5\.91/, '0.70': /today's rules they score 0\.70/, '94': /were right \(94%\)/, '51': /marked in doubt \(51%\)/, '$5.91': /11 minutes, \$5\.91/,
   };
   const found = text.match(/\$?\d+(\.\d+)?/g)!;
   expect(found.length).toBeGreaterThan(5);

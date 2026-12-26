@@ -47,13 +47,13 @@ def rows_of(table):
     return {}
 
 
-def schedules(pdf):
+def schedules(pdf, path):
     """Every tag with its sizes, from the pages that name a schedule. A tag given two different sizes is left out: which is meant is a guess."""
-    out, twice = {}, set()
-    for page in pdf.pages:
-        text = (page.extract_text() or '').upper()
-        if 'SCHEDULE' not in text or not re.search(r'DOOR|WINDOW', text):
-            continue
+    import pypdfium2
+    out, twice, doc = {}, set(), pypdfium2.PdfDocument(path)  # its text comes in milliseconds a page; pdfplumber takes over a second on a full sheet
+    named = [i for i in range(len(doc)) for t in [doc[i].get_textpage().get_text_range().upper()] if 'SCHEDULE' in t and re.search(r'DOOR|WINDOW', t)]
+    doc.close()
+    for page in (pdf.pages[i] for i in named):
         for table in page.extract_tables():
             for tag, row in rows_of(table).items():
                 if out.setdefault(tag, row) != row:
@@ -61,8 +61,9 @@ def schedules(pdf):
     return {tag: row for tag, row in out.items() if tag not in twice}
 
 
-def tagged(words, openings, lines, rows):
+def tagged(words, openings, lines, rows, which=False):
     """[(opening, tag)]: each tag goes to the nearest door or window of its kind, and each opening takes one at most.
+    which: give the tag's place in words instead.
     words: [(text, x, y)] in metres. lines: the walls, as [(start, end)]. A tag may be any the schedule lists, or look like one."""
     near = []
     for i, o in enumerate(openings):
@@ -77,18 +78,65 @@ def tagged(words, openings, lines, rows):
     out, used, given = [], set(), set()
     for d, i, j in sorted(near):
         if i not in given and j not in used:
-            given.add(i); used.add(j); out.append((i, words[j][0]))
+            given.add(i); used.add(j); out.append((i, j if which else words[j][0]))
     return out
+
+
+def repeats(lv, words, lines, rows):
+    """Windows with one tag are one window, drawn again: where most of a tag's windows were measured alike, the others take that
+    width, and a tag on an outside wall with no window at it gets one. Only where the tags sit at the middle of their windows,
+    which the ones measured alike show. Returns a note for each window placed from its tag alone.
+    ponytail: windows only. Doors of one tag came out up to 17 cm apart in hand-checked floors, so theirs prove nothing."""
+    along = lambda o, x, y: (lambda a, b, L: ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / L)(*lines[o['wall']][:2], math.dist(*lines[o['wall']][:2]))
+    n, notes = len(lv['outline']), []
+    words = [w for w in words if TAG['window'].fullmatch(w[0])]
+    at = {}  # tag: [(opening, where the tag is along its wall)]
+    openings = [o for o in lv['openings'] if o['kind'] == 'window']
+    placed = tagged(words, openings, lines, rows, which=True)
+    for i, j in placed:
+        at.setdefault(words[j][0], []).append((openings[i], along(openings[i], *words[j][1:])))
+    for tag, found in at.items():
+        alike = max(([(o, s) for o, s in found if abs(o['width'] - w['width']) < 0.03] for w, _ in found), key=len)
+        if len(alike) < 3 or any(abs(o['at'] + o['width'] / 2 - s) > 0.12 for o, s in alike):
+            continue
+        width, like = sorted(o['width'] for o, _ in alike)[len(alike) // 2], alike[0][0]
+        free = lambda wall, s0, s1, but: not any(o is not but and o['wall'] == wall and o['at'] < s1 - 0.05 and o['at'] + o['width'] > s0 + 0.05 for o in lv['openings'])
+        for o, s in found:
+            if o['width'] < width - 0.03 and free(o['wall'], s - width / 2, s + width / 2, o):  # part of its glass was hidden by something drawn over it
+                o.update(at=round(max(0, s - width / 2), 3), width=width)
+        for j, (t, x, y) in enumerate(words):
+            if t != tag or j in {k for _, k in placed}:
+                continue
+            for wall in range(n):
+                a, b = lines[wall][:2]
+                L, s = math.dist(a, b), along({'wall': wall}, x, y)
+                off = abs((x - a[0]) * (b[1] - a[1]) - (y - a[1]) * (b[0] - a[0])) / L
+                if off < 0.6 and width / 2 <= s <= L - width / 2 and free(wall, s - width / 2, s + width / 2, None):
+                    lv['openings'].append({**like, 'wall': wall, 'at': round(s - width / 2, 3), 'width': width, 'from': 'tag'})
+                    notes.append(f'window {tag} at {x:.1f}, {y:.1f}: placed from its tag, its glass was not found')
+                    break
+    return notes
+
+
+def untagged(lv, placed):
+    """Where a drawing tags its windows, glass with no tag is no window: on 12 hand-checked office floors 2 of 48 were. It is left out, and said."""
+    windows = [i for i, o in enumerate(lv['openings']) if o['kind'] == 'window']
+    tags = [i for i, _ in placed if i in windows]
+    if len(tags) < 3 or len(tags) * 2 < len(windows):
+        return []
+    out = [i for i in windows if i not in tags and lv['openings'][i].get('from') == 'lines']
+    lv['openings'] = [o for i, o in enumerate(lv['openings']) if i not in out]
+    return [f'{len(out)} window(s) left out: glass is drawn there, but no tag like the others have'] if out else []
 
 
 def apply(lv, words, lines, rows):
     """Write the tags on the level's openings and give them their schedule's sizes, the middle staying where it was measured.
     What to check: a tag with no row, and a row that is far from what the plan shows."""
-    doubts = []
+    doubts = repeats(lv, words, lines, rows)
     placed = tagged(words, lv['openings'], lines, rows)
     for i, tag in placed:
         o = lv['openings'][i]
-        o['tag'] = tag
+        o.update(tag=tag, sure=True)
         row = rows.get(tag)
         if not row:
             if rows:
@@ -103,6 +151,7 @@ def apply(lv, words, lines, rows):
             o['sill'] = row['sill']
         if o['kind'] == 'door' and 'door' in row and not o.get('door'):  # what the plan's own swing shows comes first
             o['door'] = row['door']
+    doubts += untagged(lv, placed)
     return doubts + missed(words, placed, lv['outline'], rows)
 
 
