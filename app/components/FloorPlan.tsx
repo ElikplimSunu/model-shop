@@ -124,6 +124,7 @@ export default function FloorPlan({ b, level, rule, picked, onPick, zoom, part, 
           <text transform={`translate(${left - 34} ${(top + bottom) / 2}) rotate(-90)`}>{e.depth.toFixed(2)} m</text>
         </g>
       </svg>
+      {b.north !== undefined && <svg className="north" viewBox="-20 -20 40 40" role="img" aria-label={`North is ${b.north} degrees clockwise from up`}><g transform={`rotate(${b.north})`}><path d="M0-11 5 8 0 4-5 8Z" /><text y="-13" transform={`rotate(${-b.north} 0 -15)`}>N</text></g></svg>}
       <p className="scalebar num" aria-hidden="true" style={{ width: bar * k }}>{bar} m</p>
     </div>
   );
