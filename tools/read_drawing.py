@@ -1,12 +1,12 @@
 # /// script
-# requires-python = ">=3.12"
-# dependencies = ["anthropic==2.4.0", "ezdxf==1.4.5", "pdfplumber==0.11.10", "pillow==13.0.0", "reportlab==5.1.0", "shapely==2.2.0"]
+# requires-python = ">=3.12,<3.15"
+# dependencies = ["anthropic==2.4.0", "ezdxf==1.4.5", "pdfplumber==0.11.10", "pillow==13.0.0", "rapidocr==3.10.1", "onnxruntime==1.28.0", "reportlab==5.1.0", "shapely==2.2.0"]
 # ///
 """Reads an architectural drawing set (a CAD PDF with a text layer, or a DXF) into a Model Shop building, with Claude.
 
     uv run tools/read_drawing.py <job dir>          # the job dir holds input.pdf or input.dxf; writes status.json, building.json, check-<n>.jpg
 
-A DXF is first laid out as PDF pages (tools/dxf_sheets.py), and read as those. A free check then stops a PDF with no dimension numbers stored as text (it could never be measured).
+A DXF is first laid out as PDF pages (tools/dxf_sheets.py), and read as those. A free check then has the words of a PDF with no dimension numbers read from their shapes (tools/see_text.py).
 The steps: 1 sort the pages (Claude looks at every sheet), 2 find each floor (grid lines and scale
 measured from the PDF's own text, never the written scale), 3 walls, doors and windows and 4 furniture (one Claude
 reading each per floor, then the walls measured from the drawing's own lines, free), 5 stack the floors by their
@@ -253,7 +253,8 @@ def sort_pages(job, pdf):
     return project, plans, legends
 
 
-STOREY = re.compile(r'(?=.*\bplans?\b)(?=.*\b(floor|level|storey|story|basement|ground|mezzanine|attic|penthouse)\b)(?!.*\b(roof|ceiling|site|key|finish|finishes|foundation|framing|part|enlarged|detail|details)\b)', re.I)
+SHORT = r'\b(?:GF|[LU]GF|[1-9]\d?F|B[1-9]F?)(?=\b|plan)'  # GF PLAN, 1F PLAN, B1 PLAN, and 1FPLAN as it is read from shapes
+STOREY = re.compile(rf'(?=.*(?:\b|\dF|GF|B\d)plans?\b)(?=.*(?:\b(?:floor|level|storey|story|basement|ground|mezzanine|attic|penthouse)\b|{SHORT}))(?!.*\b(roof|ceiling|site|key|finish|finishes|foundation|framing|part|enlarged|detail|details)\b)', re.I)
 
 
 def in_order(label):
@@ -343,7 +344,7 @@ def bare_plans_on(page, words, titles):
     """The plans of a page with no grid: where pairs of lines make walls that hang together, each under the title nearest to it."""
     import read_lines
     whole = [0, 0, page.width, page.height]
-    size = scale.by_lines(page, whole, words)
+    size = scale.by_lines(page, whole, words) or (scale.by_sums(page, whole, words) or [None])[0]
     if not size:
         return []
     k = size[0]
@@ -595,9 +596,12 @@ def open_pdf(path):
         raise Stop('this file is damaged, or is not really a PDF, so it cannot be opened. Export it from the CAD program again')
 
 
+MAX_SEEN = 40  # pages whose words are read from their shapes, at some 5 to 15 seconds a page
+
+
 def text_check(path):
-    """Free, before the paid sorting: step 2 measures every floor from dimension numbers stored as text,
-    so a set with none (a scan, or numbers drawn as lines) is stopped here instead of after sorting."""
+    """How many dimension numbers the best page has as text. Step 2 measures every floor from them, so a set with none
+    (a scan, or numbers drawn as lines) has them read from their shapes first."""
     import pypdfium2 as pdfium  # comes with pdfplumber; under a second for 107 pages
     with PDFIUM:
         doc = pdfium.PdfDocument(path)
@@ -606,11 +610,32 @@ def text_check(path):
         doc.close()
     # ponytail: counts number-like words on the best page, not on the plans; a set that passes can still stop at step 2
     # (after sorting) as before. Best page on 1 Dec: the two sets step 2 reads, 72 and 63; a set with its numbers drawn as lines, 1.
-    if best < 5:
-        raise Stop('no page of this PDF has its dimension numbers stored as text (a scan, or numbers drawn as lines), '
-                   'so no floor can be measured. Nothing was charged. A PDF exported so that its numbers can be '
-                   'selected with the cursor would work')
     return best
+
+
+def the_pdf(job):
+    """The drawing to read: the one sent in, or the copy of it whose words were read from their shapes."""
+    seen = job.dir / 'seen.pdf'
+    return seen if seen.exists() else job.dir / 'input.pdf'
+
+
+def see(job, pages, lines):
+    """Read the words of a set that has none as text, on this computer, into a copy of it."""
+    import see_text  # tools/see_text.py
+    if lines and see_text.scanned(job.dir / 'input.pdf'):
+        raise Stop('this PDF is a scan, a picture of the drawing, so it has no lines to measure walls from. Without AI only a drawing exported from a CAD program can be read. Nothing was charged')
+    if pages > MAX_SEEN:
+        raise Stop(f'no page of this PDF has its dimension numbers stored as text, and with {pages} pages it is too long to read them from their shapes '
+                   f'(at most {MAX_SEEN}). Nothing was charged. Send the floor plans alone, or export the set again with its text as text')
+    job.log(f'No page has its numbers as text, so the words of its {pages} page(s) are read from their shapes, on this computer: some 10 seconds a page')
+    tmp = job.dir / 'seen.tmp'
+    with PDFIUM:
+        see_text.add_text(job.dir / 'input.pdf', tmp, note=lambda i, n: job.log(f'Page {i + 1} of {pages}: {n} words'))
+    if text_check(tmp) < 3:
+        tmp.unlink()
+        raise Stop('no page of this PDF has its dimension numbers stored as text, and none could be read from its shapes either, so no floor can be measured. '
+                   'Nothing was charged. A PDF exported so that its numbers can be selected with the cursor would work')
+    os.replace(tmp, job.dir / 'seen.pdf')
 
 
 ROOM_NO = re.compile(r'([A-Z]{1,2}[-.]?|\d{1,2}[-.])?\d{1,4}[A-Z]?')  # G01, 201, 2.14, B-03
@@ -680,7 +705,7 @@ def find_floor(pdf, plan, own=None):
     all_words = turned_words(pdf.pages[plan['page'] - 1], page, plan['turn']) if plan.get('turn') else page.extract_words(extra_attrs=['size', 'upright'])
     words = within(all_words, box)
     if not words:
-        raise Stop('this plan has no text layer (a scan, or text turned into shapes), so it cannot be measured yet')
+        raise Stop('this plan has no words that can be read, so it cannot be measured')
     gx, gy = ({}, {}) if plan.get('bare') else label_lines(words, box)
     if not plan.get('bare') and (len(gx) < 2 or len(gy) < 2):
         for turn in [] if plan.get('turn') else angles(page, words, box):
@@ -697,7 +722,10 @@ def find_floor(pdf, plan, own=None):
     lines = scale.by_lines(page, box, said)  # a second way, from the dimension lines themselves
     if grid and lines and abs(grid[0] / lines[0] - 1) > 0.01 and lines[1] >= 3 * grid[1]:
         grid = None  # one number that happens to stand midway between two grid lines, against a whole row that agrees
-    # none of the two: the grid is there, and the scale may still come from the other floors of the set
+    sums = None
+    if not grid and not lines:
+        lines, sums = scale.by_sums(page, box, said) or (None, None)
+    # none of these: the grid is there, and the scale may still come from the other floors of the set
     ppm, votes, unit = grid or lines or ((own, 1, "the file's own unit") if own else (None, 0, why))
     ways = [w for w in (('the numbers between the grid lines', grid and grid[0]), ('the numbers on the dimension lines', lines and lines[0]), ("the file's own unit", own)) if w[1]]
     first, other = ways[0] if ways else None, next((w for w in ways[1:] if abs(ways[0][1] / w[1] - 1) > 0.01), None)
@@ -710,11 +738,16 @@ def find_floor(pdf, plan, own=None):
         if face is None:
             raise Stop('no grid, and no outside walls found to place it by')
         outside = face.bounds[0] * ppm, -face.bounds[1] * ppm  # the outer faces of its left and its bottom wall
+    seen = Path(pdf.path).name == 'seen.pdf'
+    if seen and ppm and not sums:  # numbers recognised from their shapes: believed only when a row of them adds up
+        sums, ppm = scale.adds_up(page, box, said, gx, ppm)
+        if not sums:
+            raise Stop(f'its numbers are not text and were read from their shapes, and {ppm}')
     mark = level_mark(words)
     level = mark if mark is not None else plan['level']
     return {**plan, 'level': level, 'level_from': 'mark' if mark is not None else ('Claude' if level is not None else None),
             'gx': gx, 'gy': gy, 'ppm': ppm, 'votes': votes, 'unit': unit, 'words': words, 'way': 'the grid' if grid else 'the dimension lines' if lines else 'the file' if own else None,
-            'ways': (first, other) if other else None, **({'corner': outside} if outside else {})}
+            'ways': (first, other) if other else None, **({'corner': outside} if outside else {}), **({'sums': sums} if sums else {}), **({'seen': True} if seen else {})}
 
 
 def common_origin(floors):
@@ -889,7 +922,9 @@ def from_text(f, lv, rows):
 
 
 def placed(f):
-    return ['its place over the other floors: there is no grid, so their left and bottom walls were put in line'] if f.get('over') else []
+    """What else about a floor is not sure: words read from their shapes, and a place found without a grid."""
+    return [d for d, so in (('its names and tags: they are not text in this file and were read from their shapes. The dimensions read that way add up', f.get('seen')),
+                            ('its place over the other floors: there is no grid, so their left and bottom walls were put in line', f.get('over'))) if so]
 
 
 def lines_floor(job, pdf, i, f, rows):
@@ -904,7 +939,7 @@ def lines_floor(job, pdf, i, f, rows):
         lv, thick, doubts = read_lines.read(page, f['box'], f['X0'], f['Y0'], f['ppm'], (min(X), min(Y), max(X), max(Y)) if X else None)
     lv = {**clean_walls({**lv, 'wallThickness': thick}, lambda m: job.log(f"{f['name']}: {m}"))[0], 'fixtures': []}
     lv['sheet'] = sheet(job, pdf, i, f, im, {'from': 'lines', 'sure': not any(d.startswith('the outline') for d in doubts)})
-    doubts += from_text(f, lv, rows) + placed(f)
+    doubts += ([] if lv['walls'] else ['the inside walls: none were found in the lines']) + from_text(f, lv, rows) + placed(f)
     check(f, im, lv, job.dir / f"check-{i}.jpg")
     for d in doubts:
         job.log(f"{f['name']}: doubtful, {d}")
@@ -1172,10 +1207,11 @@ def run(job, a):
     how = [code(), a.lines, a.boxes.read_text() if a.boxes else None]
     saved = job.kept('steps.json') if not a.stop_after else None
     if saved and saved['how'] == how:
-        run_floors(job, a, open_pdf(job.dir / 'input.pdf'), saved)
+        run_floors(job, a, open_pdf(the_pdf(job)), saved)
         return
     for f in job.dir.glob('floor-*.json'):  # read by an older reader, or in another way
         f.unlink()
+    (job.dir / 'seen.pdf').unlink(missing_ok=True)
     job.s['lines'] = a.lines  # no AI: the page says so from the start, and nothing below makes a client or picks a model
     job.log('Checking that the numbers are text (free)', stage='check')
     source, said = job.dir / 'input.pdf', None
@@ -1192,7 +1228,9 @@ def run(job, a):
             job.log(f"This DXF only points to {len(said['missing'])} other drawing(s), which are not in it: {', '.join(said['missing'][:5])}. What they hold is not read. Bind them in the CAD program first")
     pdf = open_pdf(job.dir / 'input.pdf')
     if not (said and said['areas']):  # with its unit known, a DXF can be measured without a single number
-        text_check(job.dir / 'input.pdf')
+        if text_check(job.dir / 'input.pdf') < 5:
+            see(job, len(pdf.pages), a.lines)
+            pdf, job.s['seen'] = open_pdf(the_pdf(job)), True
     jobs = set() if a.lines else ({'sort'} if not a.boxes else set()) | ({'walls', 'furniture'} if not a.stop_after else set())
     if isinstance(job.reply, Outside):
         job.models = job.reply.ready(jobs)
@@ -1206,7 +1244,7 @@ def run(job, a):
         project, plans, legends = None, json.loads(a.boxes.read_text()), []
     elif a.lines:
         job.log(f'Step 1: finding the floor plans among {len(pdf.pages)} pages from their text (no AI)', stage='sort')
-        project, plans, legends = None, find_plans(pdf, job.dir / 'input.pdf'), []
+        project, plans, legends = None, find_plans(pdf, the_pdf(job)), []
         if not plans:
             raise Stop('no floor plan found without AI. This way needs a title such as First floor plan beside each plan, and either grid bubbles '
                        '(A, B, C and 1, 2, 3) as text along two of its sides or, for a building without a grid, dimension lines with their numbers')
@@ -1232,7 +1270,8 @@ def run(job, a):
             f = floors[-1]
             job.log(f"{p['name']}: " + (f"no grid, " if 'corner' in f else f"grid {'-'.join(sorted(f['gx'], key=f['gx'].get))} by {'-'.join(sorted(f['gy'], key=f['gy'].get))}, ")
                     + (f"standing at {f['turn']:g} degrees on its sheet and turned straight, " if f.get('turn') else '')
-                    + (f"{f['ppm']:.2f} pt per metre from {f['votes']} dimension(s) in {f['unit']}{ {'the grid': '', 'the dimension lines': ', from the dimension lines' + (': none is written between the grid lines' if f['gx'] else ''), 'the file': ': no dimension could be read'}[f['way']]}" if f['ppm'] else f"scale not measured here: {f['unit']}"))
+                    + (f"{f['ppm']:.2f} pt per metre from {f['votes']} dimension(s) in {f['unit']}{ {'the grid': '', 'the dimension lines': ', from the dimension lines' + (': none is written between the grid lines' if f['gx'] else ''), 'the file': ': no dimension could be read'}[f['way']]}" if f['ppm'] else f"scale not measured here: {f['unit']}")
+                    + ('; its numbers were read from their shapes' if f.get('seen') else '') + (f"; {f['sums']}" if f.get('sums') else ''))
         except Stop as e:
             left.append((p, e))
     left = []
@@ -1247,7 +1286,7 @@ def run(job, a):
         job.s.setdefault('left_out', []).append({'name': p['name'], 'why': str(e)})
     measured = [f for f in floors if f['ppm']]
     if not measured:
-        raise Stop('no floor could be measured: ' + (floors[0]['unit'] if floors else 'no grid found'))
+        raise Stop('no floor could be measured: ' + (floors[0]['unit'] if floors else str(left[0][1])))
     pooled = statistics.median(g['ppm'] for g in measured)
     for f in floors:  # a set's plans share one scale: pool the floors' readings, keep a clearly different one, fill a missing one
         if not f['ppm']:
@@ -1331,7 +1370,7 @@ def run(job, a):
         job.log('Stopped after step 2', done=True)
         return
 
-    keep = ('lines', 'warning', 'left_out', 'floors', 'estimate', 'project')
+    keep = ('lines', 'seen', 'warning', 'left_out', 'floors', 'estimate', 'project')
     saved = {'how': how, 'floors': floors, 'legends': legends, 'project': project, 'dxf': bool(said), 'shared': lx is not None and ly is not None, 's': {k: job.s[k] for k in keep if k in job.s}}
     job.keep('steps.json', saved)
     run_floors(job, a, pdf, saved)
@@ -1368,7 +1407,7 @@ def run_floors(job, a, pdf, saved):
     for n in legends[:3]:
         legend += (pdf.pages[n - 1].extract_text() or '')[:3000] + '\n'
     import schedules  # tools/schedules.py
-    rows = schedules.schedules(pdf, job.dir / 'input.pdf')
+    rows = schedules.schedules(pdf, the_pdf(job))
     if rows:
         job.log(f"Door and window schedule: {len(rows)} tag(s) with their sizes (no AI)")
     results = {}

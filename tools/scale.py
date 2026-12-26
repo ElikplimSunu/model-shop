@@ -6,6 +6,8 @@ ends say what it measures, be it walls, openings or grid lines. Numbers are read
 import re
 import statistics
 
+import numpy as np
+
 import pdf_walls
 
 NUMBER = re.compile(r'\d{3,}|\d{1,3}(,\d{3})+|\d+\.\d+')  # a grid bay is 500 (cm), 5000 or 5,000 (mm) or 5.00 (m); lone digits are tags
@@ -105,11 +107,19 @@ def by_grid(words, gx):
 
 
 def by_lines(page, box, words):
-    """The scale from numbers standing over the middle of their own dimension line, or None.
-    What crosses the line, or where it ends, is where the dimension stops; the nearest on each side have to be equally far."""
+    """The scale from numbers standing over the middle of their own dimension line, or None."""
+    found = [(x1 - x0, v, m) for x0, x1, _, v, m, _ in measured(page, box, words)]
+    got = settle(found, 1)
+    return got if got and got[1] >= 3 and got[1] * 2 >= len(found) else None
+
+
+def measured(page, box, words, every=False):
+    """Every number standing over the middle of its own dimension line: [(left end, right end, height of the line, number, metres or None, text)].
+    What crosses the line, or where it ends, is where the dimension stops; the nearest on each side have to be equally far.
+    every: all the pairs of ends that are equally far, for by_sums to choose from."""
     nums = lengths(words)
     if not nums:
-        return None
+        return []
     flat, cross = {}, []
     for (ax, ay), (bx, by), *_ in pdf_walls.strokes(page, box, 0, 0, 1, colours=lambda c: True):
         if abs(ay - by) < 0.3:
@@ -117,22 +127,119 @@ def by_lines(page, box, words):
         elif abs(by - ay) < 40 or abs(ax - bx) < 0.3:  # a tick, or the line that leads from the wall
             cross.append((ax, -ay, bx, -by))
     cross.sort(key=lambda s: min(s[0], s[2]))
+    C = np.array(cross or [(0, 1, 0, 1)], float).T
+    low, high, slant = np.minimum(C[1], C[3]) - 0.5, np.maximum(C[1], C[3]) + 0.5, np.abs(C[0] - C[2]) >= 0.3
     found = []
     for w, v, m in nums:
         cx, cy = centre(w)
         rows = {round(y, 1) for k in range(int(cy) - 1, int(w['bottom'] + 1.2 * w['size']) + 2) for x0, x1, y in flat.get(k, []) if x0 - 2 < cx < x1 + 2 or abs(x0 - w['x1']) < w['size'] or abs(x1 - w['x0']) < w['size']}
+        pairs = set()
         for y in rows:
             tips = [e for k in (-1, 0, 1) for x0, x1, h in flat.get(round(y) + k, []) if abs(h - y) < 0.4 for e in (x0, x1)]
-            hits = [(abs(ax - bx) >= 0.3, ax + (bx - ax) * (y - ay) / (by - ay)) for ax, ay, bx, by in cross if min(ay, by) - 0.5 <= y <= max(ay, by) + 0.5]
+            on = (low <= y) & (y <= high)
+            ax, ay, bx, by = C[:, on]
+            hits = ax + (bx - ax) * (y - ay) / (by - ay)
             half = (w['x1'] - w['x0']) / 2
             # a line broken for its number ends beside it too: the first pair that is equally far, past that
             # ticks say it best, then where the line ends; of what merely crosses it, a line of plaster may come before the wall
             pair = None
-            for ends in ([x for slant, x in hits if slant], tips, [x for _, x in hits]):
+            for ends in (hits[slant[on]].tolist(), tips, hits.tolist()):
                 left, right = sorted(cx - e for e in ends if cx - e > half + 0.6 * w['size']), sorted(e - cx for e in ends if e - cx > half)
+                if every:
+                    pairs |= {(round(l), round(r), l, r) for l in left for r in right if abs(l - r) <= max(1, 0.01 * (l + r))}
+                    continue
                 pair = pair or next(((l, r) for l in left for r in right if abs(l - r) <= max(1, 0.02 * (l + r))), None)
             if pair:
-                found.append((sum(pair), v, m))
+                found.append((cx - pair[0], cx + pair[1], y, v, m, w['text']))
                 break
-    got = settle(found, 1)
-    return got if got and got[1] >= 3 and got[1] * 2 >= len(found) else None
+        found += [(cx - l, cx + r, cy, v, m, w['text']) for l, r in {q[:2]: q[2:] for q in pairs}.values()]
+    return found
+
+
+def by_sums(page, box, words):
+    """The scale of a plan whose dimension lines are crossed by too much for by_lines: ((points per metre, how many numbers say so, unit), a row that
+    adds up), or None. Each number is tried with every pair of ends it stands midway between; at the true scale the numbers fit together, so that
+    many agree and a row of them comes to its total. Neither alone is taken for proof."""
+    spans, groups = [s for s in measured(page, box, words, every=True) if s[1] - s[0] > 1], []
+    for said in (True, False):
+        own = sorted(((s[1] - s[0]) / s[3], s) for s in spans if (s[4] is not None) == said)
+        while own:  # the largest group that agrees, then the largest of the rest
+            ratios, start, best = [r for r, _ in own], 0, None
+            here, words_in = {}, 0
+            for end, (r, s) in enumerate(own):
+                k = (s[2], s[5], round(s[0] + s[1]))
+                here[k] = here.get(k, 0) + 1
+                while r > ratios[start] * SAME:
+                    o = own[start][1]
+                    q = (o[2], o[5], round(o[0] + o[1]))
+                    here[q] -= 1
+                    if not here[q]:
+                        del here[q]
+                    start += 1
+                if not best or len(here) > best[0]:
+                    best = len(here), start, end + 1
+            n, a, b = best
+            if n < 6 or len(groups) > 40:
+                break
+            groups.append((n, said, [s for _, s in own[a:b]]))
+            own = own[:a] + own[b:]
+    for n, said, group in sorted(groups, key=lambda g: -g[0]):
+        if len({s[3] for s in group}) < 3:  # one number over and over fits any scale
+            continue
+        r, most = statistics.median((s[1] - s[0]) / s[3] for s in group), max(s[3] for s in group)
+        for unit in (1,) if said else (1000, 100, 1):
+            if 3 <= most / unit <= 300:
+                sums, ppm = added([s for s in group if s[1] - s[0] > 0.25 * (box[2] - box[0])], lengths(words), r * unit, 3)  # two small numbers and their sum come by chance
+                if sums:
+                    return (ppm, n, 'feet and inches' if said else {1000: 'mm', 100: 'cm', 1: 'm'}[unit]), sums
+                break
+    return None
+
+
+def adds_up(page, box, words, gx, ppm):
+    """Whether the numbers of a plan can be believed when they were not text but were recognised from their shapes: some row of dimensions
+    has to add up to the total written beside it, over the same stretch, at the scale found. Gives (that row in words, points per metre from its total), or (None, why not).
+    Two ends of a dimension line are measured exactly, where a grid letter read from its shape sits a hair off."""
+    spans, xs, nums = [], sorted(gx.values()), lengths(words)
+    at = {(w['text'], round(centre(w)[0])): centre(w)[1] for w, *_ in nums}
+    for x0, x1, y, v, m, text in measured(page, box, words):  # its height is that of the number, not of the line under it
+        spans.append((x0, x1, next((h for (t, x), h in at.items() if t == text and x0 < x < x1 and abs(h - y) < 40), y), v, m, text))
+    for w, v, m in nums:  # and those with no line of their own: centred between two grid lines, next to each other or not
+        x, y = centre(w)
+        spans += [(a, b, y, v, m, w['text']) for i, a in enumerate(xs) for b in xs[i + 1:] if abs(x - (a + b) / 2) <= max(4, 0.03 * (b - a))]
+    return added(spans, nums, ppm)
+
+
+def added(spans, nums, ppm, least=2):
+    """A row of numbers that comes to its total, of at least `least` parts, at `ppm` points per metre. spans: (left, right, height, number, metres or None, text)."""
+    wrong = None
+    for a, b, y, v, m, text in sorted(set(spans), key=lambda s: s[0] - s[1]):  # the longest total first
+        unit = next((u for u in ((1,) if m is not None else (1000, 100, 1)) if abs((b - a) * u / v / ppm - 1) < 0.012), None)
+        k, off = (b - a) / v, max(2, 0.004 * (b - a))  # points for one of its unit
+        others = [(centre(w), n, w) for w, n, o in nums if (o is None) == (m is None) and abs(centre(w)[1] - y) > 3 and a - 3 * w['size'] < centre(w)[0] < b + 3 * w['size']]
+        for row in {round(q[0][1]) for q in others}:
+            at, parts = a, []
+            while at < b - off and len(parts) < 200:  # along the row, from one end of the total to the other
+                fits = []
+                for (x, h), n, w in others:
+                    if abs(h - row) > 0.6 * w['size'] or at + n * k > b + off:
+                        continue
+                    # each number stands over the middle of its own stretch, or near by where the stretch is too short for it
+                    near = max(2, 0.02 * n * k) if n * k > 1.3 * (w['x1'] - w['x0']) else 1.5 * w['size']
+                    if abs(x - at - n * k / 2) <= near:
+                        fits.append((abs(x - at - n * k / 2), at + n * k, n, w['text']))
+                fits = [min(fits)] if fits else [(0, s[1], s[3], s[5]) for s in spans if abs(s[2] - row) < 5 and abs(s[0] - at) < off and s[0] < s[1] < b + off and (s[4] is None) == (m is None)]
+                if not fits:
+                    break
+                parts.append(min(fits, key=lambda f: f[1]))
+                at = parts[-1][1]
+            if at < b - off or len(parts) < least:
+                continue
+            total, whole = sum(p[2] for p in parts), f"{' + '.join(p[3] for p in parts)} = {text}"
+            if abs(total - v) > 0.002 * v:
+                wrong = wrong or f"{' + '.join(p[3] for p in parts)} does not come to the {text} written beside it"
+            elif unit:
+                return whole, (b - a) * unit / v
+            else:
+                wrong = wrong or f'{whole} adds up, but not at the scale the other numbers give'
+    return None, wrong or 'no row of dimensions stands beside its total, so nothing shows whether they were read right'

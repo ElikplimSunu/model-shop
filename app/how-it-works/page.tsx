@@ -87,7 +87,7 @@ export default function HowItWorks() {
       <section>
         <h2>What it cannot do yet</h2>
         <ul>
-          <li>Scans, and PDFs whose text was turned into shapes. It needs a PDF exported from CAD with real text in it, or a DXF. A DWG has to be saved as a DXF first.</li>
+          <li>Scans without AI: a picture has no lines to measure. It needs a PDF exported from CAD, or a DXF. A DWG has to be saved as a DXF first.</li>
           <li>Curved walls and pitched roofs.</li>
           <li>Doors with no swing drawn, such as sliding and folding ones, are often missed without AI. Doors are the weakest part of a reading, so check them first.</li>
           <li>Heights. A floor with no level mark is placed between its neighbours by guesswork, and the page says so.</li>

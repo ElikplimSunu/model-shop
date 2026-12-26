@@ -50,8 +50,8 @@ Our own reader with no AI (`tools/read_drawing.py --lines`), from the PDF alone,
 | busy | 0.98 | 1.00 | 0.99 |
 | bare | 0.00 | 0.84 | 0.91 |
 | patchy | 0.88 | 0.94 | 0.92 |
-| outlined | 0.00 | 0.00 | 0.00 |
-| All | 0.69 | 0.83 | 0.83 |
+| outlined | 0.00 | 1.00 | 1.00 |
+| All | 0.69 | 0.97 | 0.97 |
 
 - **First run:** the reader as it was before it had seen any of these drawings. It read none of the *bare* ones, and missed the doors without a swing in *patchy* ones.
 - **Published floors:** after fixing what the first run showed, on the same drawings. So this is not a clean test.
@@ -67,10 +67,12 @@ Today's result on the published floors in full:
 | busy | 8 | 8 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
 | bare | 8 | 8 | 0.84 | 0.90 | 0.86 | 0.75 | 0.81 |
 | patchy | 8 | 8 | 0.94 | 1.00 | 1.00 | 0.84 | 1.00 |
-| outlined | 8 | 0 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
-| All | 56 | 48 | 0.83 | 0.84 | 0.84 | 0.80 | 0.83 |
+| outlined | 8 | 8 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| All | 56 | 56 | 0.97 | 0.98 | 0.98 | 0.94 | 0.97 |
 
-**Where it fails.** It reads nothing when the words are shapes, because it measures from the dimension numbers. Most real sets we tried are like that. On hairline drawings it takes some wall faces and glass lines for each other. Where most windows are tagged it leaves out those that are not.
+**Words drawn as shapes** (*outlined*) scored 0 until 26 December 2026. They are now recognised on this computer first, and their numbers are believed only when a row of dimensions adds up to its total. Those eight drawings were in view while that was made; the fresh ones were not.
+
+**Where it fails.** On hairline drawings it takes some wall faces and glass lines for each other. Where most windows are tagged it leaves out those that are not.
 
 **The reading with Claude has not been run here**, because it costs money. Results from other readers are welcome: open a pull request that adds a row, and say how many runs it took.
 
