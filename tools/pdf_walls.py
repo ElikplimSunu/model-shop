@@ -61,12 +61,12 @@ def _line(a, b):
     return th, u, n, a[0] * n[0] + a[1] * n[1], s0, s1
 
 
-def pair_walls(segs, min_len=0.4):
+def pair_walls(segs, min_len=0.4, min_w=MIN_W):
     """[(start, end, thickness)] from facing pairs of parallel lines MIN_T to MAX_T apart.
     A pair is dropped when another parallel line runs between its two lines over most of their overlap (so a wall face
     pairs with its own other face, not with a counter beyond it), or when a line pairs at the same spacing on both sides
     (stair treads, a ladder of lines)."""
-    L = [(*_line(a, b), oid, w) for a, b, w, oid in segs if w >= MIN_W]  # hairlines: layer lines inside walls, patterns
+    L = [(*_line(a, b), oid, w) for a, b, w, oid in segs if w >= min_w]  # hairlines: layer lines inside walls, patterns
     L = [l for l in L if l[5] - l[4] >= 0.1]
     bins = {}
     for i, l in enumerate(L):
