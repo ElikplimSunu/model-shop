@@ -193,7 +193,8 @@ def openings(page, view, floors):
 
 def by_place(level, key, sides):
     """{which opening: (bottom, top)} for the outside walls whose doors and windows stand in the same places on an elevation. The elevation of a side is found by
-    them: the one, slid along, on which the most of them fit, and at least two. Where another fits as well and says something else, nothing is taken."""
+    them: the one, slid along, on which the most of them fit, and at least two. Where another fits as well and says something else, nothing is taken.
+    One that is alone on its side takes the only one of its width that the other sides leave over."""
     P = level['outline']
     ccw = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(P, P[1:] + P[:1])) > 0
     ways = {}  # seen from outside, a wall of an outline that runs anticlockwise goes from left to right
@@ -204,21 +205,31 @@ def by_place(level, key, sides):
             u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
             s = a[0] * u[0] + a[1] * u[1] + o['at'] + o['width'] / 2
             ways.setdefault(round(math.degrees(math.atan2(u[1], u[0])) / 5) % 72, []).append((s if ccw else -s, o['width'], o['kind'], i))
-    out = {}
+    shown = [(n, *v[1:]) for n, side in enumerate(sides) for v in side if v[0] == key]
+    out, taken = {}, set()
     for here in ways.values():
         best, fits = 1, []
-        for side in sides:
-            seen = [v[1:] for v in side if v[0] == key]
-            for by in {round(x - s, 2) for s, w, kind, _ in here for k, x, v, *_ in seen if k == kind and abs(v - w) < 0.06}:
-                got = {i: (low, high) for s, w, kind, i in here for k, x, v, low, high in seen if k == kind and abs(v - w) < 0.06 and abs(x - s - by) < 0.1}
+        for n in range(len(sides)):
+            seen = [v for v in shown if v[0] == n]
+            for by in {round(v[2] - s, 2) for s, w, kind, _ in here for v in seen if v[1] == kind and abs(v[3] - w) < 0.06}:
+                got = {i: v for s, w, kind, i in here for v in seen if v[1] == kind and abs(v[3] - w) < 0.06 and abs(v[2] - s - by) < 0.1}
                 if len(got) > best:
                     best, fits = len(got), []
-                if len(got) == best:
+                if len(got) == best and got not in fits:
                     fits.append(got)
         for i in {i for got in fits for i in got}:
             said = [got[i] for got in fits if i in got]
-            if all(max(abs(p - q) for p, q in zip(v, said[0])) < 0.04 for v in said):
-                out[i] = said[0]
+            if all(max(abs(p - q) for p, q in zip(v[4:], said[0][4:])) < 0.04 for v in said):
+                out[i] = said[0][4:]
+        if len(fits) == 1:
+            taken |= set(fits[0].values())
+    for here in ways.values():
+        if len(here) == 1 and here[0][3] not in out:
+            _, w, kind, i = here[0]
+            left = [v for v in shown if v not in taken and v[1] == kind and abs(v[3] - w) < 0.06]
+            others = [k for ones in ways.values() if ones is not here for _, x, q, k in ones if q == kind and abs(x - w) < 0.06]
+            if len(left) == 1 and all(k in out for k in others):
+                out[i] = left[0][4:]
     return out
 
 

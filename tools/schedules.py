@@ -161,16 +161,26 @@ def tagged(words, openings, lines, rows, which=False):
 POST = 0.15  # metres: panes no further apart than this may be one window, with a post between them
 
 
-def panes(lv, words, lines):
+def panes(lv, words, lines, rows):
     """A window drawn as several panes, with a post or a line between them, comes out as several windows. Where one tag stands at the middle of
-    a row of panes and not of any one, the row is one window. Two tags over a row share it out."""
+    a row of panes and not of any one, the row is one window. Two tags over a row share it out. And where a column or a cupboard stands in front
+    of a window, the glass that shows is less than the schedule says: when it ends where that width, laid out from the tag, ends, that is the window."""
     tags = [w for w in words if TAG['window'].fullmatch(w[0])]
+    drop = lambda gone: lv.update(openings=[o for o in lv['openings'] if not any(o is q for q in gone)])
     for wall in {o['wall'] for o in lv['openings'] if o['kind'] == 'window'}:
         a, b = lines[wall][:2]
         L = math.dist(a, b)
         u = (b[0] - a[0]) / L, (b[1] - a[1]) / L
-        at = sorted(s for _, x, y in tags for s, d in [((x - a[0]) * u[0] + (y - a[1]) * u[1], (y - a[1]) * u[0] - (x - a[0]) * u[1])] if abs(d) < REACH and 0 < s < L)
-        row = sorted((o for o in lv['openings'] if o['wall'] == wall and o['kind'] == 'window'), key=lambda o: o['at'])
+        at = sorted((s, t) for t, x, y in tags for s, d in [((x - a[0]) * u[0] + (y - a[1]) * u[1], (y - a[1]) * u[0] - (x - a[0]) * u[1])] if abs(d) < REACH and 0 < s < L)
+        on = lambda: sorted((o for o in lv['openings'] if o['wall'] == wall and o['kind'] == 'window'), key=lambda o: o['at'])
+        for s, t in at:
+            lo, hi = (s - rows[t]['width'] / 2, s + rows[t]['width'] / 2) if t in rows else (0, 0)
+            own = [o for o in on() if o['at'] < hi - 0.05 and o['at'] + o['width'] > lo + 0.05]
+            ends = own and (own[0]['at'] - lo, hi - own[-1]['at'] - own[-1]['width'])
+            if own and min(ends) > -0.05 and min(ends) < 0.05 and (len(own) > 1 or max(ends) > 0.1) and lo > -0.05 and hi < L + 0.05:
+                own[0].update(at=round(max(0, lo), 3), width=round(hi - lo, 3))
+                drop(own[1:])
+        at, row = [s for s, _ in at], on()
         runs = []
         for o in row:
             if runs and o['at'] - runs[-1][-1]['at'] - runs[-1][-1]['width'] <= POST:
@@ -186,7 +196,7 @@ def panes(lv, words, lines):
                 low, high = own[0]['at'], own[-1]['at'] + own[-1]['width']
                 if abs((low + high) / 2 - s) < 0.12 and high - low <= 6:
                     own[0].update(at=round(low, 3), width=round(high - low, 3))
-                    lv['openings'] = [o for o in lv['openings'] if not any(o is q for q in own[1:])]
+                    drop(own[1:])
 
 
 def repeats(lv, words, lines, rows):
@@ -226,14 +236,16 @@ def repeats(lv, words, lines, rows):
 
 
 def untagged(lv, placed):
-    """Where a drawing tags its windows, glass with no tag is no window: on 12 hand-checked office floors 2 of 48 were. It is left out, and said."""
+    """Where a drawing tags its windows, glass with no tag is no window, unless a line across the wall closes it at both ends as a window is
+    drawn: on 12 hand-checked office floors 2 of 48 were one. It is left out, and said."""
     windows = [i for i, o in enumerate(lv['openings']) if o['kind'] == 'window']
     tags = [i for i, _ in placed if i in windows]
     if len(tags) < 3 or len(tags) * 2 < len(windows):
         return []
-    out = [i for i in windows if i not in tags and lv['openings'][i].get('from') == 'lines']
+    out = [i for i in windows if i not in tags and lv['openings'][i].get('from') == 'lines' and not lv['openings'][i].get('framed')]
+    bare = [o for i, o in enumerate(lv['openings']) if i in windows and i not in tags and i not in out]
     lv['openings'] = [o for i, o in enumerate(lv['openings']) if i not in out]
-    return [f'{len(out)} window(s) left out: glass is drawn there, but no tag like the others have'] if out else []
+    return ([f'{len(out)} window(s) left out: glass is drawn there, but no tag like the others have'] if out else []) + ([f'{len(bare)} window(s) have no tag, as the others have'] if bare else [])
 
 
 def apply(lv, words, lines, rows):
@@ -242,7 +254,7 @@ def apply(lv, words, lines, rows):
     plain = lambda t: re.sub(r'[-.\s]', '', t)  # W11 on the plan is W-11 in the schedule
     known = {plain(t): row for t, row in rows.items()}
     rows = rows | {t: known[plain(t)] for t, *_ in words if plain(t) in known and any(k.fullmatch(t) for k in TAG.values())}
-    panes(lv, words, lines)
+    panes(lv, words, lines, rows)
     doubts = repeats(lv, words, lines, rows)
     placed = tagged(words, lv['openings'], lines, rows)
     for i, tag in placed:
@@ -250,7 +262,7 @@ def apply(lv, words, lines, rows):
         o.update(tag=tag, sure=True)
         row = rows.get(tag)
         if not row:
-            if rows:
+            if any(TAG[o['kind']].fullmatch(t) for t in rows):  # a schedule of doors says nothing of windows
                 doubts.append(f"{o['kind']} {tag}: it is not in the schedule")
             continue
         L, mid = math.dist(*lines[o['wall']][:2]), o['at'] + o['width'] / 2
@@ -263,6 +275,8 @@ def apply(lv, words, lines, rows):
         if o['kind'] == 'door' and 'door' in row and not o.get('door'):  # what the plan's own swing shows comes first
             o['door'] = row['door']
     doubts += untagged(lv, placed)
+    for o in lv['openings']:
+        o.pop('framed', None)
     if any(o.get('opens') for o in lv['openings']):  # where doors are drawn with their swing, a bare gap needs a tag to be one: on hand-checked floors 0 of 5 without were
         lv['openings'] = [o for o in lv['openings'] if not (o['kind'] == 'door' and o.get('from') == 'lines' and not o.get('opens') and not o.get('tag') and not o.get('door'))]
     return doubts + missed(words, placed, lv['outline'], rows)

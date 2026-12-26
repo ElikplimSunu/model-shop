@@ -999,7 +999,7 @@ def clean_walls(d, note):
             else:
                 o['kind'] = 'door'
                 o.update({k: op[k] for k, ok in HOW.items() if op.get(k) in ok})
-            o.update({k: op[k] for k in ('from', 'sure') if k in op})
+            o.update({k: op[k] for k in ('from', 'sure', 'framed') if k in op})
             lv['openings'].append(o)
         except (ValueError, TypeError, IndexError, KeyError):
             dropped += 1
