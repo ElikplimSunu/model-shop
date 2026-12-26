@@ -400,8 +400,8 @@ if (!STATIC) checks.push(
     await tidy('two buildings and one that failed');
     for (const f of [a, b]) {
       await link(f).click();
+      await p.waitForFunction(() => /"sheet"/.test(document.querySelector('.spec')?.value)); // a drawing that has just opened turns to Check by itself
       await p.getByRole('tab', { name: 'Numbers' }).click();
-      await p.waitForFunction(() => /"sheet"/.test(document.querySelector('.spec')?.value));
       const now = await numbers(p).inputValue(), next = JSON.parse(now);
       next.levels[0].height = f === a ? 2.95 : 2.85;
       await numbers(p).fill(JSON.stringify(next));
