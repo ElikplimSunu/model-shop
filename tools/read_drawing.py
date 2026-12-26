@@ -1397,6 +1397,9 @@ def run_floors(job, a, pdf, saved):
     # the go: which floors to read
     if not a.yes:
         go = job.kept('go.json')
+        if go is None and a.lines and (job.dir / 'all').exists():  # free, and sent in with many others: every floor it would have ticked
+            sure = [j for j, f in enumerate(job.s['floors']) if f['pick']]
+            go = {'floors': sure} if sure else None
         if go is None:  # nothing is held up or lost by however long the choice takes
             job.log(f"Ready: {len(floors)} floor(s), about ${job.s['estimate']:.2f} to read them all. Waiting for the go.", stage='confirm')
             return

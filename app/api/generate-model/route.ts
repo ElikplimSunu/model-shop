@@ -213,4 +213,4 @@ export const POST = own(async (request: NextRequest) => {
       { status: 500 }
     );
   }
-});
+}, 'edit'); // it costs money

@@ -74,7 +74,7 @@ test('nothing is deleted by age unless a limit is set; then only what is older, 
   const old = drawing(at(31, 3)), fresh = drawing(at(29, 4)), reading = drawing(at(40, 5), { done: false });
   writeFileSync(path.join(jobs, reading, 'pid'), String(process.pid));
   mkdirSync(path.join(jobs, 'my own notes'));
-  const left = () => readdirSync(jobs).sort();
+  const left = () => readdirSync(jobs).filter((f) => f !== 'log.jsonl').sort();
   const all = [old, fresh, reading, 'my own notes'].sort();
   for (const off of ['', '0', '-3', 'soon']) { vi.stubEnv('DRAWINGS_KEEP_DAYS', off); await lib.sweep(); expect(left()).toEqual(all); }
   vi.stubEnv('DRAWINGS_KEEP_DAYS', '30');

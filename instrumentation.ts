@@ -3,7 +3,9 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
   const { advance, sweep } = await import('./lib/drawings');
-  await sweep();
-  setInterval(sweep, 3_600_000).unref();
+  const { note } = await import('./lib/log'), { projectOf } = await import('./lib/projects');
+  const old = () => sweep((id) => note({ id: 'this app', name: 'This app' }, 'deleted', { drawing: id, project: projectOf(id) })); // its time was up
+  await old();
+  setInterval(old, 3_600_000).unref();
   setInterval(advance, 2000).unref();
 }

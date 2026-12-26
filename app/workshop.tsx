@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { createContext, useContext, useRef, useState } from 'react';
 import type { Engine, GenerationInput, GenerateModelResponse } from '@/types/3d-model';
+import { AccountMenu, Gate } from './account';
 import type { Quality } from './components/InputHandler';
 import { BASE, OFFLINE, STATIC, HOME, OBJECTS } from '@/lib/site';
 
@@ -36,7 +37,7 @@ export function useShop() {
   return shop;
 }
 
-const PAGES = ([['/', 'Objects'], ['/buildings', 'Buildings'], ['/how-it-works', 'How it works']] as const).filter(([href]) => OBJECTS || href !== '/');
+const PAGES = ([['/', 'Objects'], ['/buildings', 'Buildings'], ['/projects', 'Projects'], ['/how-it-works', 'How it works']] as const).filter(([href]) => (OBJECTS || href !== '/') && !(STATIC && href === '/projects'));
 
 /**
  * Sits in the root layout, which Next keeps mounted across page changes. So the run log and a job on
@@ -48,7 +49,7 @@ export default function Workshop({ children }: { children: React.ReactNode }) {
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<Problem>(null);
   const lastDone = useRef<Partial<Record<Engine, number>>>({}); // per engine: each model has its own GPU
-  const path = usePathname().replace(/(.)\/$/, '$1'); // the static copy's paths end in a slash (trailingSlash)
+  const path = usePathname().replace(/(.)\/$/, '$1').replace(/^\/projects\/.*/, '/projects'); // the static copy's paths end in a slash (trailingSlash)
 
   const addRun = (run: Omit<Run, 'id'>) => {
     const id = Date.now();
@@ -121,8 +122,9 @@ export default function Workshop({ children }: { children: React.ReactNode }) {
             ))}
           </nav>
           {job && path !== '/' && <Link href="/" className="gpu-pill" title="A model is being made. Open Objects to watch it.">Making a model</Link>}
+          <AccountMenu />
         </header>
-        {children}
+        <Gate>{children}</Gate>
       </div>
     </ShopContext.Provider>
   );

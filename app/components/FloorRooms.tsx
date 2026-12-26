@@ -5,8 +5,8 @@ import type { Building } from '@/lib/building';
 import { doubtOf, roomDoubts, toDxf, toGeoJson } from '@/lib/outlines';
 import { roomsOf, type Rule } from '@/lib/rooms';
 import { keyOf, titleOf, type Picked } from './FloorPlan';
+import { download, slug } from '@/lib/save';
 
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'floor';
 
 /** One floor's rooms: the list with areas, what to check first, and the outlines as files. All of it is worked out in the browser. */
 export default function FloorRooms({ b, level, rule, open, picked, onPick }: { b: Building; level: number; rule: Rule; open: boolean; picked: Picked; onPick: (p: Picked) => void }) {
@@ -17,13 +17,7 @@ export default function FloorRooms({ b, level, rule, open, picked, onPick }: { b
   }, [here]);
   const rooms = roomsOf(b, lv, rule), doubts = roomDoubts(b, lv);
   if (!rooms.length) return null;
-  const save = (text: string, type: string, ext: string) => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type }));
-    a.download = `${slug(b.name)}-${slug(lv.name)}-rooms.${ext}`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
+  const save = (text: string, ext: string) => download(text, `${slug(b.name)}-${slug(lv.name, 'floor')}-rooms`, ext);
   return (
     <details ref={list} open={open || !!here}>
       <summary>{rooms.length} room{rooms.length === 1 ? '' : 's'}, {rooms.reduce((s, r) => s + r.area, 0).toFixed(1)} m²{doubts.length > 0 && <>, <b>{doubts.length} to check</b></>}</summary>
@@ -43,8 +37,8 @@ export default function FloorRooms({ b, level, rule, open, picked, onPick }: { b
         </tbody>
       </table>
       <p className="files">Room outlines:
-        <button type="button" aria-label={`Download the room outlines of ${lv.name} as DXF`} onClick={() => save(toDxf(b, lv, rule), 'application/dxf', 'dxf')}>.dxf</button>
-        <button type="button" aria-label={`Download the room outlines of ${lv.name} as GeoJSON`} onClick={() => save(toGeoJson(b, lv, rule), 'application/geo+json', 'geojson')}>.geojson</button>
+        <button type="button" aria-label={`Download the room outlines of ${lv.name} as DXF`} onClick={() => save(toDxf(b, lv, rule), 'dxf')}>.dxf</button>
+        <button type="button" aria-label={`Download the room outlines of ${lv.name} as GeoJSON`} onClick={() => save(toGeoJson(b, lv, rule), 'geojson')}>.geojson</button>
       </p>
     </details>
   );
