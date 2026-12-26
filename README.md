@@ -134,7 +134,7 @@ The reader is one Python script, `tools/read_drawing.py`. The app starts it in t
 A DXF is first laid out as PDF pages (`tools/dxf_sheets.py`): each paper sheet that shows the model, and the model itself. From there on it is read like any other set.
 
 1. **Sort the pages.** Claude looks at small pictures of every sheet, 20 at a time, and lists the whole-floor plans and where each sits on its sheet.
-2. **Find each floor (no AI).** From the PDF's text layer (the real, selectable text inside a PDF, as opposed to a picture of text) it finds the grid bubbles (the lettered and numbered circles at the ends of the structural grid lines) and the dimension numbers written between them, and measures the scale from those. The scale written on the sheet is never trusted. It also reads each floor's level mark, such as +2.80.
+2. **Find each floor (no AI).** From the PDF's text layer (the real, selectable text inside a PDF, as opposed to a picture of text) it finds the grid bubbles (the lettered and numbered circles at the ends of the structural grid lines) and the dimension numbers written between them, and measures the scale from those. The scale written on the sheet is never trusted. Lines put in between later (B.1, A') are read too. A plan drawn at an angle on its sheet is turned until its grid is straight. A building with no grid at all is measured from its dimension lines and placed by the outer faces of its left and bottom walls; with several floors, that is listed as something to check. It also reads each floor's level mark, such as +2.80.
 3. **Wait for you.** The page lists the floors found, with an estimated price, and waits for you to choose, for as long as you like. Nothing costly starts unseen.
 4. **Walls, doors and windows.** One Claude reading per floor, given the floor's picture plus the measured grid and scale.
 5. **How doors open, and their sizes (no AI).** The hinge and the side a door opens to come from its swing, the quarter circle drawn beside it. A tag next to a door or window, such as D4, is looked up in the door or window schedule (a ruled table of tags and sizes), and the schedule's sizes win. The page lists where the two disagree, and tags with no door or window beside them. A door with no swing drawn is marked as not known, never guessed.
@@ -361,7 +361,7 @@ It needs `ANTHROPIC_API_KEY` in the environment and writes `status.json`, `build
 
 ### Reading a floor with no AI
 
-`--lines` builds each floor from the drawing's own lines (`tools/read_lines.py`): walls are pairs of parallel lines, doors come from their swings, windows from the glass drawn in the outside walls. It needs no key, costs nothing and takes about two seconds a floor. It reads no furniture. It finds the plans by itself: a floor plan has grid bubbles along two sides and a title that names a storey, while a section or an elevation has bubbles along one. On the office set below, which the rule was written on, that gives the same 12 floors Claude found, and none besides. Of six other real sets we tried it finds plans in only one, and two sheets there: their bubbles or titles are not stored as plain text. It then stops and says so.
+`--lines` builds each floor from the drawing's own lines (`tools/read_lines.py`): walls are pairs of parallel lines, doors come from their swings, windows from the glass drawn in the outside walls. It needs no key, costs nothing and takes about two seconds a floor. It reads no furniture. It finds the plans by itself: a floor plan has grid bubbles along two sides and a title that names a storey, while a section or an elevation has bubbles along one. In a set where no plan has a grid, it looks for walls that hang together near such a title. On the office set below, which the rule was written on, that gives the same 12 floors Claude found, and none besides. Of six other real sets we tried it finds plans in only one, and two sheets there: their bubbles or titles are not stored as plain text. It then stops and says so.
 
 In the app this is the box **This drawing must not leave this computer**. Nothing is then sent to any AI, and the assistant cannot see the building either.
 
@@ -477,12 +477,13 @@ This opens the `.dxf` and `.geojson` files of the samples and the demo clinic wi
 python3 tools/pdf_walls.py
 uv run --quiet tools/test_text_check.py
 uv run --quiet tools/test_drawings.py
+uv run --quiet tools/test_grids.py
 uv run --quiet tools/test_dxf.py
 uv run --quiet tools/test_models.py
 uv run --quiet tools/test_hostile.py
 ```
 
-These check the drawing reader's free steps: pairing lines into walls, stopping a PDF whose numbers are not text, and, on the demo clinic's own drawings, finding the grid lines, scale and levels and measuring every inside wall to within 2 cm of its place and 5 mm of its thickness. Then the whole clinic is read from its lines alone and every wall, door, window, room name and room number must come back, with none extra. The last one runs the whole reader with a stand-in for the AI model, so everything around the model is tested. No key, no cost.
+These check the drawing reader's free steps: pairing lines into walls, stopping a PDF whose numbers are not text, and, on the demo clinic's own drawings, finding the grid lines, scale and levels and measuring every inside wall to within 2 cm of its place and 5 mm of its thickness. Then the whole clinic is read from its lines alone and every wall, door, window, room name and room number must come back, with none extra. `test_grids.py` does the same with odd grid names, with the plan at three angles on its sheet, and with no grid. The last one runs the whole reader with a stand-in for the AI model, so everything around the model is tested. No key, no cost.
 
 ```bash
 pnpm exec vitest run
@@ -573,6 +574,7 @@ tools/read_drawing.py           The drawing reader (Python, run with uv)
 tools/read_lines.py             Reads a floor from the drawing's own lines, with no AI
 tools/shut_in.py                The walls round the process that opens a PDF: no key, no network, limits
 tools/test_hostile.py           Damaged, oversized and trapped PDFs, and a program that tries to get out
+tools/test_grids.py             Odd grid names, a grid at an angle, and none
 tools/scale.py                  The scale of a plan, measured two ways, in metric or feet and inches
 tools/dxf_sheets.py             A DXF laid out as PDF pages, with its wall layers marked; tools/test_dxf.py checks it against the same buildings as PDFs
 tools/schedules.py              Door and window tags on a plan, and the schedules with their sizes

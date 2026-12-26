@@ -95,7 +95,7 @@ def written(v, how):
 
 
 def draw_level(c, b, lv, level, sheet, scale, how={}):
-    # how: another office's habits (tools/benchmark.py): hatch, fill, weight, finish, swings, tags, every, columns, units (mm, cm, ft, ft spaced, ft signs), dims (walls: from wall to wall, not grid to grid; both), inner_dims, crowd, outlined
+    # how: another office's habits (tools/benchmark.py): hatch, fill, weight, finish, swings, tags, every, columns, units (mm, cm, ft, ft spaced, ft signs), dims (walls: from wall to wall, not grid to grid; both), inner_dims, crowd, outlined, turn (degrees the plan stands at on its sheet, its words level unless words is 'along')
     heavy = how.get('weight', WALL)
     k = 1000 * mm / scale  # points per metre
     walls = walls_of(b, lv)
@@ -106,8 +106,12 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
     def line(p, q, w, dash=()):
         c.setLineWidth(w); c.setDash(*([list(dash)] if dash else [[]])); c.line(*P(*p), *P(*q))
 
-    def text(x, y, s, size, angle=0, font='Helvetica'):  # centred on x, y (points)
-        c.saveState(); c.translate(x, y); c.rotate(angle); c.setFont(font, size); as_shapes(c, 0, -0.36 * size, s, size) if how.get('outlined') else c.drawCentredString(0, -0.36 * size, s); c.restoreState()
+    lean, middle, stand = how.get('turn', 0), P((x0 + x1) / 2, (y0 + y1) / 2), ((W - 95 * mm) / 2, H / 2 + 8 * mm)
+    if lean:  # about the middle of the sheet, left of the title block
+        c.saveState(); c.translate(*stand); c.rotate(lean); c.translate(-middle[0], -middle[1])
+
+    def text(x, y, s, size, angle=None, font='Helvetica'):  # centred on x, y (points); level on the sheet, or along the plan at an angle to it
+        c.saveState(); c.translate(x, y); c.rotate(-lean if angle is None and how.get('words') != 'along' else angle or 0); c.setFont(font, size); as_shapes(c, 0, -0.36 * size, s, size) if how.get('outlined') else c.drawCentredString(0, -0.36 * size, s); c.restoreState()
 
     c.layer = 'A-DOOR'
     # walls: the union of their bodies less the openings, each edge its own line, as CAD programs export them
@@ -194,14 +198,14 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
         elif f['kind'] in ('basin', 'sink'):
             c.ellipse(*P(f['at'][0] - 0.15, f['at'][1] - 0.12), *P(f['at'][0] + 0.15, f['at'][1] + 0.12))
 
-    c.layer = 'A-ANNO-TEXT'
+    c.layer, up = 'A-ANNO-TEXT', (math.sin(math.radians(lean)), math.cos(math.radians(lean))) if how.get('words') != 'along' else (0, 1)  # up on the sheet
     for r in lv.get('rooms') or []:  # the name over the number, centred together on the label's point
         x, y = P(*r['at'])
         both = r.get('name') and r.get('number')
         if r.get('name'):
-            text(x, y + (5 if both else 0), r['name'], 8)
+            text(x + up[0] * (5 if both else 0), y + up[1] * (5 if both else 0), r['name'], 8)
         if r.get('number'):
-            text(x, y - (5 if both else 0), r['number'], 7)
+            text(x - up[0] * (5 if both else 0), y - up[1] * (5 if both else 0), r['number'], 7)
 
     for i, o in enumerate(lv.get('openings') or []):  # tags: a door's on the side it does not open to, a window's outside the building
         if o.get('tag') and how.get('tags', True) and not (how.get('every') and i % how['every'] == 2):
@@ -278,9 +282,15 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
 
     c.layer = 'A-ANNO-TEXT'
     # level mark, in the middle of nothing: under the plan, with the drawing's name
-    foot = P(0, y0)[1] - 18 * mm
-    text(P((x0 + x1) / 2, 0)[0], foot, f"{lv['name'].upper()} PLAN", 12, font='Helvetica-Bold')
-    text(P(x0 + 1.5, 0)[0], foot, '\u00b10.00' if abs(level) < 1e-9 else ('+' if level > 0 else '-') + written(abs(level), how) if str(how.get('units')).startswith('ft') else f'{level:+.2f}', 9)
+    foot, edge = P(0, y0)[1] - 18 * mm, P(x1, y0)
+    box = [bx - 2 * BUBBLE, foot - 6 * mm, edge[0] + 12 * mm, by + 2 * BUBBLE]
+    if lean:
+        c.restoreState(); a, lean = math.radians(lean), 0
+        at = [(stand[0] + (x - middle[0]) * math.cos(a) - (y - middle[1]) * math.sin(a), stand[1] + (x - middle[0]) * math.sin(a) + (y - middle[1]) * math.cos(a)) for x in box[::2] for y in (box[1] + 20 * mm, box[3])]
+        foot = min(y for _, y in at) - 6 * mm
+        box = [min(x for x, _ in at), foot - 6 * mm, max(x for x, _ in at), max(y for _, y in at)]
+    text(stand[0] if how.get('turn') else middle[0], foot, f"{lv['name'].upper()} PLAN", 12, font='Helvetica-Bold')
+    text(stand[0] - 60 * mm if how.get('turn') else P(x0 + 1.5, 0)[0], foot, '\u00b10.00' if abs(level) < 1e-9 else ('+' if level > 0 else '-') + written(abs(level), how) if str(how.get('units')).startswith('ft') else f'{level:+.2f}', 9)
     # title block
     tx = W - 95 * mm
     c.setLineWidth(WALL); c.rect(10 * mm, 10 * mm, W - 20 * mm, H - 20 * mm); c.line(tx, 10 * mm, tx, H - 10 * mm)
@@ -292,8 +302,7 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
             continue
         c.setFont('Helvetica', 6); c.drawString(tx + 5 * mm, y, label)
         c.setFont('Helvetica', 11); c.drawString(tx + 5 * mm, y - 6 * mm, value)
-    corner = P(x1, y0)
-    return [bx - 2 * BUBBLE, H - by - 2 * BUBBLE, corner[0] + 12 * mm, H - foot + 6 * mm]  # left, top, right, bottom, from the page's top
+    return [max(0, box[0]), max(0, H - box[3]), min(W, box[2]), min(H, H - box[1])]  # left, top, right, bottom, from the page's top
 
 
 def schedule_of(b):
@@ -409,6 +418,8 @@ class DxfCanvas:
 def draw(b, out: Path, schedules=None, how={}):
     pts = [p for l in b['levels'] for p in l['outline']]
     wide, deep = (max(p[i] for p in pts) - min(p[i] for p in pts) for i in (0, 1))
+    if how.get('turn'):
+        wide = deep = math.hypot(wide, deep)
     scale = next((s for s in (50, 100, 200) if wide * 1000 / s * mm <= W - LEFT - AWAY - 110 * mm and deep * 1000 / s * mm <= H - TOP - AWAY - 40 * mm), None)
     if not scale:
         raise SystemExit(f'{wide:.0f} by {deep:.0f} m is too big for an A2 sheet at 1:200')

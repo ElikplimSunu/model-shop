@@ -1,5 +1,5 @@
 // Everything that can be counted and measured in a building, as tables for a spreadsheet. Each table's rule stands in RULES_OF.
-import { area, wallsOf, type Building, type Level, type Mark, type Opening, type Point } from './building.ts';
+import { onPaper, area, wallsOf, type Building, type Level, type Mark, type Opening, type Point } from './building.ts';
 import { doubtOf } from './outlines.ts';
 import { roomsOf } from './rooms.ts';
 import type { Cell, Table } from './xlsx.ts';
@@ -11,7 +11,7 @@ const isDoor = (o: Opening) => o.kind === 'door' || (o.kind === undefined && o.s
 const HOW = (m?: Partial<Mark>) => !m?.from ? 'Typed in' : m.from === 'you' ? 'Drawn by a person' : `${m.from === 'ai' ? 'Read by AI' : m.from === 'tag' ? 'Placed from its tag' : 'Read from the lines'}${m.checked ? ', checked by a person' : m.sure ? '' : ', to check'}`;
 
 /** Where on which sheet a point of a floor was drawn, in millimetres from the paper's left and top edge. */
-const place = (lv: Level, [x, y]: Point): Cell[] => (lv.sheet ? [lv.sheet.page, lv.sheet.name ?? null, Math.round(lv.sheet.paper.at[0] + x * lv.sheet.paper.scale), Math.round(lv.sheet.paper.at[1] - y * lv.sheet.paper.scale)] : [null, null, null, null]);
+const place = (lv: Level, p: Point): Cell[] => (lv.sheet ? [lv.sheet.page, lv.sheet.name ?? null, ...onPaper(lv.sheet, p)] : [null, null, null, null]);
 const PLACE = ['PDF page', 'Sheet', 'From the left of the sheet, mm', 'From the top of the sheet, mm'], WIDE = [8, 10, 14, 14];
 
 export const RULES_OF: [string, string][] = [
