@@ -1,21 +1,20 @@
-import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { problems, type Building } from '@/lib/building';
-import { at, busy, ID, JOBS, keepDays, kept, remove, statusOf, stop, type Status } from '@/lib/drawings';
+import { at, enqueue, ID, JOBS, keepDays, kept, nameOf, remove, statusOf, stop, type Status } from '@/lib/drawings';
 import { own } from '@/lib/guard';
 
-// Reads an uploaded drawing set into a building with tools/read_drawing.py (Claude API, or no AI at all), one drawing at a time.
-// POST (form field "file")       start a reading; returns { id }. With field "here" = 1 no AI is used and nothing is sent anywhere
+// Reads an uploaded drawing set into a building with tools/read_drawing.py (Claude API, or no AI at all). Drawings wait their turn: lib/drawings.ts.
+// POST (form field "file")       start a reading, or put it in the queue; returns { id }. With field "here" = 1 no AI is used and nothing is sent anywhere
 // GET                            who does the AI reading: { readers: ["Claude (claude-opus-5-5) at Anthropic"] }; none when no AI is set up
 // GET  ?kept=1                   the drawings on this computer, where they are, and how long they stay
-// GET  ?id=                      its status, and the building when done
+// GET  ?id=                      its status (stage "queued" with its place, 1 being next), and the building when done
 // GET  ?id=&file=check-3.jpg     a check picture, or sheet-3.jpg: the plan alone, for the page to draw on
 // GET  ?id=&file=read            the building as it was first read, before any correction
 // POST ?id=&action=save          body: the corrected building, kept beside what was read
-// POST ?id=&action=go            body { floors: number[] }: read those floors
-// POST ?id=&action=cancel        stop it
+// POST ?id=&action=go            body { floors: number[] }: read those floors, when it is its turn
+// POST ?id=&action=cancel        stop it, or take it out of the queue
 // DELETE ?id=                    stop it, and delete the drawing with everything made from it
 export const dynamic = 'force-dynamic';
 
@@ -49,7 +48,7 @@ export const GET = own(async (request: Request) => {
   }
   const s = statusOf(id);
   if (!s) return Response.json({ error: 'Unknown reading.' }, { status: 404 });
-  const out: Status & { building?: Building; issues?: string[] } = { ...s, id };
+  const out: Status & { building?: Building; issues?: string[] } = { ...s, id, name: nameOf(id) };
   const bf = at(id, 'building.json');
   if (s.done && !s.error && existsSync(bf)) {
     const b = JSON.parse(readFileSync(bf, 'utf8')) as Building;
@@ -70,7 +69,9 @@ export const POST = own(async (request: Request) => {
       const body = await request.json().catch(() => null) as { floors?: unknown } | null;
       const floors = Array.isArray(body?.floors) ? body.floors.filter((n): n is number => Number.isInteger(n) && n >= 0) : [];
       if (!floors.length) return Response.json({ error: 'Choose at least one floor.' }, { status: 400 });
-      writeFileSync(at(id, 'go.json'), JSON.stringify({ floors }));
+      const s = statusOf(id)!;
+      if (s.stage !== 'confirm' || s.done || existsSync(at(id, 'go.json'))) return Response.json({ error: 'This drawing is not waiting for a choice of floors.' }, { status: 409 });
+      enqueue(id, !!s.lines, floors);
       return Response.json({ ok: true });
     }
     if (action === 'save') {
@@ -92,8 +93,6 @@ export const POST = own(async (request: Request) => {
     return Response.json({ error: 'Unknown action.' }, { status: 400 });
   }
 
-  const running = busy();
-  if (running) return Response.json({ error: 'Another drawing is still being read. Cancel it or wait for it to finish.', id: running }, { status: 409 });
   if (Number(request.headers.get('content-length')) > MAX_BYTES + 1e5) return Response.json({ error: 'That file is over 200 MB.' }, { status: 413 }); // before taking any of it in
   const form = await request.formData().catch(() => null);
   const file = form?.get('file');
@@ -107,18 +106,7 @@ export const POST = own(async (request: Request) => {
   mkdirSync(dir, { recursive: true });
   writeFileSync(at(newId, 'input.pdf'), bytes);
   writeFileSync(at(newId, 'name.txt'), file.name.slice(0, 200));
-  const log = openSync(at(newId, 'log.txt'), 'a');
-  // the job folder is passed as an argument; the script runs from the project, never from inside the upload's folder
-  const child = spawn(/*turbopackIgnore: true*/ process.env.UV_BIN ?? 'uv', ['run', '--quiet', path.join(ROOT, 'tools', 'read_drawing.py'), dir, ...(form?.get('here') === '1' ? ['--lines'] : [])], {
-    cwd: ROOT, detached: true, stdio: ['ignore', log, log], env: process.env,
-  });
-  child.on('error', () => { /* a missing uv: without this listener the error would take the server down; reported below */ });
-  if (!child.pid) {
-    writeFileSync(at(newId, 'status.json'), JSON.stringify({ done: true, error: 'Could not start the reader: is uv installed (see docs.astral.sh/uv)?', log: [], floors: [], cost: 0 }));
-    return Response.json({ id: newId });
-  }
-  writeFileSync(at(newId, 'pid'), String(child.pid));
-  child.unref();
+  enqueue(newId, form?.get('here') === '1');
   return Response.json({ id: newId });
 });
 

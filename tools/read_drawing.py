@@ -1043,12 +1043,13 @@ def run(job, a):
     if not a.yes:
         job.log(f"Ready: {len(floors)} floor(s), about ${job.s['estimate']:.2f} to read them all. Waiting for the go.", stage='confirm')
         go = job.dir / 'go.json'
-        for _ in range(1800):
-            if go.exists():
-                break
+        left = 4 * 3600
+        while not go.exists():
+            if not (job.dir / 'queued').exists():  # chosen, and waiting for its turn behind other drawings (lib/drawings.ts)
+                left -= 1
+            if left < 0:
+                raise Stop('no floors were chosen within 4 hours')
             time.sleep(1)
-        else:
-            raise Stop('no go within 30 minutes')
         pick = set(json.loads(go.read_text()).get('floors', []))
     else:
         pick = {j for j, f in enumerate(floors) if not a.only or f['name'] in a.only.split(',')}

@@ -1,26 +1,32 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { closeSync, existsSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 // The drawings kept on this computer: a folder each under .drawings/, holding the PDF and everything made from it.
-// app/api/read-drawing serves and deletes them; instrumentation.ts deletes the old ones when a time limit is set.
+// app/api/read-drawing serves and deletes them; instrumentation.ts deletes the old ones when a time limit is set, and moves the queue on.
+// The queue is on disk too, a file named `queued` in each drawing that waits, so it is still there after a restart.
 export const JOBS = path.join(/*turbopackIgnore: true*/ process.cwd(), '.drawings'); // gitignored: third-party drawings stay on this Mac
 /** A drawing's folder, or a file in it. The marks keep the build tool from listing private files as part of the app. */
 export const at = (id: string, ...file: string[]) => path.join(/*turbopackIgnore: true*/ JOBS, id, ...file);
 export const ID = /^[0-9a-z]{6,12}-[0-9a-f]{8}$/;
 
-export type Status = { done?: boolean; error?: string | null; stage?: string; lines?: boolean; sent?: Record<string, number>; [k: string]: unknown };
-export type Kept = { id: string; name: string; at: number; bytes: number; lines: boolean; sent: Record<string, number> | null };
+export type Status = { place?: number; done?: boolean; error?: string | null; stage?: string; lines?: boolean; sent?: Record<string, number>; [k: string]: unknown };
+export type Kept = { id: string; name: string; state: 'waiting' | 'reading' | 'asks' | 'read' | 'failed'; place?: number; at: number; bytes: number; lines: boolean; sent: Record<string, number> | null };
 
 const alive = (pid: number) => { if (!(pid > 0)) return false; try { process.kill(pid, 0); return true; } catch { return false; } }; // kill(0) would test our own group
 const pidOf = (id: string) => { try { return Number(readFileSync(at(id, 'pid'), 'utf8')) || 0; } catch { return 0; } };
 const uploaded = (id: string) => parseInt(id.split('-')[0], 36); // an id starts with the moment of the upload
 const ids = () => (existsSync(JOBS) ? readdirSync(JOBS).filter((id) => ID.test(id)) : []);
 
+/** What the uploaded file was called. */
+export function nameOf(id: string) { try { return readFileSync(at(id, 'name.txt'), 'utf8') || 'drawing.pdf'; } catch { return 'drawing.pdf'; } } // an upload cut short has none
+
 export function statusOf(id: string): Status | null {
   if (!existsSync(at(id))) return null;
   let s: Status = { stage: 'start', log: [], cost: 0, floors: [], done: false, error: null };
   try { s = JSON.parse(readFileSync(at(id, 'status.json'), 'utf8')); } catch { /* not written yet */ }
+  const q = waitsFor(id);
+  if (q) return { ...s, ...(!pidOf(id) && { lines: q.lines, sent: {} }), stage: 'queued', place: queue().indexOf(id) + 1 };
   const pid = pidOf(id);
   if (!s.done && pid && !alive(pid)) s = { ...s, done: true, error: `The reader stopped unexpectedly. Its log is in .drawings/${id}/log.txt.` };
   return s;
@@ -28,7 +34,58 @@ export function statusOf(id: string): Status | null {
 
 /** A reading that is still at work: the process is alive and has not said it is done. */
 const working = (id: string) => !statusOf(id)?.done && alive(pidOf(id));
-export const busy = () => ids().find(working) ?? null;
+
+/** What a drawing waits for: to be started (floors not set), or for the floors chosen on the page to be read. */
+type Wait = { at: number; lines: boolean; floors?: number[] };
+function waitsFor(id: string): Wait | null { try { return JSON.parse(readFileSync(at(id, 'queued'), 'utf8')) as Wait; } catch { return null; } }
+/** The drawings that wait, first come first served. */
+const queue = () => ids().map((id) => ({ id, q: waitsFor(id) })).filter((d) => d.q).sort((a, b) => a.q!.at - b.q!.at || (a.id < b.id ? -1 : 1)).map((d) => d.id);
+
+/** How many drawings are read at the same time. */
+export const atOnce = () => { const n = Math.floor(Number(process.env.DRAWINGS_AT_ONCE)); return n >= 1 ? n : 1; };
+/** A reading that takes up a place. One that has asked which floors to read does nothing until it is told, so it holds nobody up. */
+const active = (id: string) => !waitsFor(id) && working(id) && (statusOf(id)?.stage !== 'confirm' || existsSync(at(id, 'go.json'))) && isReader(pidOf(id), id);
+
+let last = 0;
+/** Put a drawing at the end of the queue, and start it now when there is room. */
+export function enqueue(id: string, lines: boolean, floors?: number[]) {
+  last = Math.max(Date.now(), last + 1); // two in the same millisecond still have an order
+  put(id, 'queued', { at: last, lines, floors } satisfies Wait);
+  advance();
+}
+const put = (id: string, file: string, what: object) => { writeFileSync(at(id, `${file}.new`), JSON.stringify(what)); renameSync(at(id, `${file}.new`), at(id, file)); };
+
+/** Start what waits, as long as there is room. Nothing here waits for anything, so two calls never start the same drawing twice. */
+export function advance() {
+  const line = queue();
+  if (!line.length) return;
+  let room = atOnce() - ids().filter(active).length;
+  for (const id of line) {
+    if (room <= 0) return;
+    const { floors, lines } = waitsFor(id)!;
+    if (floors) put(id, 'go.json', { floors });
+    rmSync(at(id, 'queued'));
+    if (floors ? alive(pidOf(id)) : start(id, lines)) room--; // one that could not be started says so itself, and the next has its place
+  }
+}
+
+function start(id: string, lines: boolean) {
+  const log = openSync(at(id, 'log.txt'), 'a');
+  // the job folder is passed as an argument; the script runs from the project, never from inside the upload's folder
+  const child = spawn(/*turbopackIgnore: true*/ process.env.UV_BIN ?? 'uv', ['run', '--quiet', path.join(/*turbopackIgnore: true*/ process.cwd(), 'tools', 'read_drawing.py'), at(id), ...(lines ? ['--lines'] : [])], {
+    cwd: process.cwd(), detached: true, stdio: ['ignore', log, log], env: process.env,
+  });
+  closeSync(log);
+  child.on('error', () => { /* a missing uv: without this listener the error would take the server down; reported below */ });
+  if (!child.pid) {
+    put(id, 'status.json', { done: true, lines, sent: {}, error: 'Could not start the reader: is uv installed (see docs.astral.sh/uv)?', log: [], floors: [], cost: 0 });
+    return false;
+  }
+  writeFileSync(at(id, 'pid'), String(child.pid));
+  child.on('exit', advance); // the next one need not wait for the clock
+  child.unref();
+  return true;
+}
 
 /** Whether this process is the reader of this drawing. After a restart its number may belong to something else. */
 function isReader(pid: number, id: string) {
@@ -36,9 +93,11 @@ function isReader(pid: number, id: string) {
   catch (e) { return (e as NodeJS.ErrnoException).code === 'ENOENT'; } // a system without ps: trust the number we wrote down
 }
 
-/** Stop a drawing's reader, and wait until it and everything it started are gone. */
+/** Take a drawing out of the queue, or stop its reader and wait until it and everything it started are gone. */
 export async function stop(id: string) {
-  const pid = pidOf(id);
+  const pid = pidOf(id), s = waitsFor(id) && statusOf(id);
+  rmSync(at(id, 'queued'), { force: true });
+  if (s && !pid) put(id, 'status.json', { ...s, stage: 'start', place: undefined, done: true, error: 'Cancelled.' });
   if (!alive(pid) || !isReader(pid, id)) return;
   const signal = (s: NodeJS.Signals | 0) => { try { process.kill(-pid, s); return true; } catch { return false; } }; // the whole group: uv and its python
   if (!signal('SIGTERM')) { try { process.kill(pid, 'SIGTERM'); } catch { /* gone already */ } }
@@ -61,18 +120,17 @@ export async function sweep() {
   const days = keepDays();
   if (!days) return;
   for (const id of ids()) {
-    if (Date.now() - uploaded(id) <= days * 86_400_000 || working(id)) continue;
+    if (Date.now() - uploaded(id) <= days * 86_400_000 || working(id) || waitsFor(id)) continue;
     try { await remove(id); } catch (e) { console.error(`Could not delete .drawings/${id}:`, e); }
   }
 }
 
 /** Everything kept, newest first, with what was sent to whom (null when the reading is older than that record). */
 export function kept(): Kept[] {
-  return ids().map((id) => {
+  return ids().map((id): Kept => {
     const s = statusOf(id);
-    let name = 'drawing.pdf';
-    try { name = readFileSync(at(id, 'name.txt'), 'utf8') || name; } catch { /* an upload cut short */ }
     const bytes = readdirSync(at(id)).reduce((n, f) => n + (statSync(at(id, f), { throwIfNoEntry: false })?.size ?? 0), 0);
-    return { id, name, at: uploaded(id), bytes, lines: !!s?.lines, sent: s?.sent ?? null };
+    const state = s?.stage === 'queued' ? 'waiting' : !s?.done && pidOf(id) ? (s?.stage === 'confirm' && !existsSync(at(id, 'go.json')) ? 'asks' : 'reading') : !s?.done || s.error || !existsSync(at(id, 'building.json')) ? 'failed' : 'read';
+    return { id, name: nameOf(id), state, place: s?.place, at: uploaded(id), bytes, lines: !!s?.lines, sent: s?.sent ?? null };
   }).sort((a, b) => b.at - a.at);
 }
