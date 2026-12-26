@@ -1,40 +1,88 @@
 // The rooms of a level, worked out from its walls: what is left of the floor once every wall is cut away.
 // Its own file, so lib/building.ts keeps no dependency. The .ts ending lets tools/check_ifc.py run this with plain node.
 import { booleanOpDWithPolyTree, ClipType, FillRule, pointInPolygonD, PointInPolygonResult, PolyTreeD, type PolyPathD } from 'clipper2-ts';
-import { area, wallsOf, type Building, type Level, type Point } from './building.ts';
+import { area, wallsOf, type Building, type Level, type Point, type Wall } from './building.ts';
 
-/** Measured to the inside faces of the walls, doorways closed. No label inside: name and number are null. */
-export type Room = { name: string | null; number: string | null; area: number; outline: Point[]; holes: Point[][] };
+/** How a room is measured, doorways closed: to the inside faces of its walls, or to the middle of them. */
+export type Rule = 'faces' | 'centres';
+/** No label inside: name and number are null. `at` is its first label's point, or else a point inside it. Outlines run anticlockwise, holes clockwise. */
+export type Room = { name: string | null; number: string | null; labels: number; at: Point; area: number; outline: Point[]; holes: Point[][] };
 
 const MIN = 0.5; // m2: smaller gaps are ducts and leftovers between walls, not rooms
 const path = (pts: Point[]) => pts.map(([x, y]) => ({ x, y }));
+type Shape = [outline: Point[], holes: Point[][]];
+const net = ([outline, holes]: Shape) => area(outline) - holes.reduce((s, h) => s + area(h), 0);
 
-export function roomsOf(b: Building, lv: Level): Room[] {
-  const walls = wallsOf(lv).filter((w) => w.length > 0).map((w) => { // each wall's body, run on by half its thickness at both ends like the 3D view's
-    const h = (w.thickness ?? b.wallThickness) / 2, u = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length];
-    const at = (s: number, d: number): Point => [w.from[0] + u[0] * s - u[1] * d, w.from[1] + u[1] * s + u[0] * d];
-    return path([at(-h, -h), at(w.length + h, -h), at(w.length + h, h), at(-h, h)]);
-  });
-  const left = new PolyTreeD(), found: Room[] = [];
+/** Every separate piece of `keep` once `cut` is taken away, pieces standing inside a hole included. */
+function shapes(keep: Point[][], cut: Point[][], fill: FillRule): Shape[] {
+  const left = new PolyTreeD(), out: Shape[] = [];
   try {
-    booleanOpDWithPolyTree(ClipType.Difference, [path(lv.outline)], walls, left, FillRule.NonZero, 6); // 6 decimals: a thousandth of a millimetre
+    booleanOpDWithPolyTree(cut.length ? ClipType.Difference : ClipType.Union, keep.map(path), cut.map(path), left, fill, 6); // 6 decimals: a thousandth of a millimetre
   } catch { return []; } // corners millions of kilometres out overflow its whole numbers: no rooms, and the page carries on
   const ring = (p: PolyPathD) => (p.poly ?? []).map(({ x, y }): Point => [x, y]);
   const walk = (node: PolyPathD) => {
     for (let i = 0; i < node.count; i++) {
       const p = node.child(i);
-      if (!p.isHole) {
-        const outline = ring(p), holes = Array.from({ length: p.count }, (_, k) => ring(p.child(k)));
-        const m2 = area(outline) - holes.reduce((s, h) => s + area(h), 0);
-        const inside = (lv.rooms ?? []).filter(({ at: [x, y] }) => pointInPolygonD({ x, y }, path(outline), 6) !== PointInPolygonResult.IsOutside
-          && !holes.some((h) => pointInPolygonD({ x, y }, path(h), 6) === PointInPolygonResult.IsInside));
-        const join = (all: (string | undefined)[]) => all.filter(Boolean).join(' + ') || null; // two labels in one space: open plan, or a wall is missing
-        if (m2 >= MIN) found.push({ name: join(inside.map((r) => r.name)), number: join(inside.map((r) => r.number)), area: m2, outline, holes });
-      }
+      if (!p.isHole) out.push([ring(p), Array.from({ length: p.count }, (_, k) => ring(p.child(k)))]);
       walk(p);
     }
   };
   walk(left);
+  return out;
+}
+
+/** A room's edges moved from the faces of the walls to their middle: each by half the thickness of the wall it lies on. */
+function toCentres(ring: Point[], walls: Wall[], t: number): Point[] {
+  const lines = ring.map((p, i) => {
+    const q = ring[(i + 1) % ring.length], n = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, near = (a: number, b: number) => Math.abs(a - b) < 1e-5;
+    let by = 0;
+    for (const w of walls) {
+      const h = (w.thickness ?? t) / 2, u = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length];
+      const [a, z] = [p, q].map(([x, y]) => [(x - w.from[0]) * u[0] + (y - w.from[1]) * u[1], (y - w.from[1]) * u[0] - (x - w.from[0]) * u[1]]); // along the wall, and off its middle
+      const m = (a[0] + z[0]) / 2;
+      if (near(Math.abs(a[1]), h) && near(a[1], z[1]) && m > -h && m < w.length + h) { by = h; break; } // its side
+      if ((near(a[0], w.length + h) && near(z[0], w.length + h) || near(a[0], -h) && near(z[0], -h)) && Math.abs(a[1] + z[1]) / 2 < h) by = h; // its end
+    }
+    const d = [(q[0] - p[0]) / n, (q[1] - p[1]) / n]; // the wall is on the right of every edge
+    return { p: [p[0] + d[1] * by, p[1] - d[0] * by], q: [q[0] + d[1] * by, q[1] - d[0] * by], d, by };
+  });
+  return lines.flatMap((b, i): Point[] => { // each corner is where its two moved edges meet
+    const a = lines.at(i - 1)!, cross = a.d[0] * b.d[1] - a.d[1] * b.d[0];
+    const s = ((b.p[0] - a.p[0]) * b.d[1] - (b.p[1] - a.p[1]) * b.d[0]) / cross;
+    const c: Point = [a.p[0] + a.d[0] * s, a.p[1] + a.d[1] * s];
+    // two edges almost in line meet far away, or never: step from one to the other instead
+    return Math.hypot(c[0] - ring[i][0], c[1] - ring[i][1]) <= 4 * Math.max(a.by, b.by) + 1e-6 ? [c] : [a.q as Point, b.p as Point];
+  });
+}
+
+/** A point well inside a room without a label: the middle of the widest clear stretch, on a line across it. */
+function inner([outline, holes]: Shape): Point {
+  const ys = outline.map((p) => p[1]), lo = Math.min(...ys), hi = Math.max(...ys);
+  let best: Point = outline[0], wide = -1;
+  for (const f of [0.5, 0.37, 0.63]) {
+    const y = lo + (hi - lo) * f;
+    const xs = [outline, ...holes].flatMap((r) => r.flatMap(([x0, y0], i) => { const [x1, y1] = r[(i + 1) % r.length]; return (y0 > y) !== (y1 > y) ? [x0 + ((y - y0) * (x1 - x0)) / (y1 - y0)] : []; })).sort((a, z) => a - z);
+    for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i + 1] - xs[i] > wide + 1e-6) { wide = xs[i + 1] - xs[i]; best = [(xs[i] + xs[i + 1]) / 2, y]; }
+  }
+  return best;
+}
+
+export function roomsOf(b: Building, lv: Level, rule: Rule = 'faces'): Room[] {
+  const all = wallsOf(lv).filter((w) => w.length > 0);
+  const walls = all.map((w) => { // each wall's body, run on by half its thickness at both ends like the 3D view's
+    const h = (w.thickness ?? b.wallThickness) / 2, u = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length];
+    const at = (s: number, d: number): Point => [w.from[0] + u[0] * s - u[1] * d, w.from[1] + u[1] * s + u[0] * d];
+    return [at(-h, -h), at(w.length + h, -h), at(w.length + h, h), at(-h, h)];
+  });
+  const found = shapes([lv.outline], walls, FillRule.NonZero).filter((s) => net(s) >= MIN).map((s): Room => {
+    const [outline, holes] = s;
+    const inside = (lv.rooms ?? []).filter(({ at: [x, y] }) => pointInPolygonD({ x, y }, path(outline), 6) !== PointInPolygonResult.IsOutside
+      && !holes.some((h) => pointInPolygonD({ x, y }, path(h), 6) === PointInPolygonResult.IsInside));
+    const join = (parts: (string | undefined)[]) => parts.filter(Boolean).join(' + ') || null; // two labels in one space: open plan, or a wall is missing
+    // moved to the middle of its walls, a narrow corner can cross itself: joined again, the largest piece is the room
+    const m = rule === 'faces' ? s : shapes([outline, ...holes].map((r) => toCentres(r, all, b.wallThickness)), [], FillRule.Positive).sort((a, z) => net(z) - net(a))[0] ?? s;
+    return { name: join(inside.map((r) => r.name)), number: join(inside.map((r) => r.number)), labels: inside.length, at: inside[0]?.at ?? inner(s), area: net(m), outline: m[0], holes: m[1] };
+  });
   const order = (r: Room) => r.number ?? r.name ?? '\uffff'; // by number, then name, those without a label last, biggest first
   return found.sort((a, z) => order(a).localeCompare(order(z), 'en', { numeric: true }) || z.area - a.area);
 }

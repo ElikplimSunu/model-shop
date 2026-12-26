@@ -3,9 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import BuildingViewer from '../components/BuildingViewer';
 import DrawingUpload from '../components/DrawingUpload';
+import FloorRooms from '../components/FloorRooms';
 import SampleDrawing from '../components/SampleDrawing';
 import { pretty, problems, SAMPLES, type Building } from '@/lib/building';
 import { describe, levelFacts, read } from '@/lib/agent';
+import { RULES } from '@/lib/outlines';
+import type { Rule } from '@/lib/rooms';
 import { OFFLINE, STATIC } from '@/lib/site';
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -18,6 +21,7 @@ export default function Buildings() {
   const [view, setView] = useState('0'); // remounts the viewer for each new building
   const [roof, setRoof] = useState(true);
   const [hidden, setHidden] = useState(0); // top floors hidden
+  const [rule, setRule] = useState<Rule>('faces'); // how rooms are measured
   const { issues } = read(text);
   const drawn = view.startsWith('drawing');
   const sampled = view === 'drawing-sample';
@@ -108,24 +112,20 @@ export default function Buildings() {
           <div className="block">
             <h2 className="label"><b>·</b>Measured</h2>
             <dl className="facts num">
-              {levelFacts(good).map((lv) => (
-                <div key={lv.name}>
+              {levelFacts(good).map((lv, i) => (
+                <div key={i}>
                   <dt>{lv.name}</dt>
                   <dd>{lv.area_m2.toFixed(1)} m² · {count(lv.walls, 'wall')} · {count(lv.doors, 'door')} · {count(lv.windows, 'window')} · {lv.height_m.toFixed(2)} m high</dd>
-                  {lv.rooms.length > 0 && (
-                    <dd>
-                      <details>
-                        <summary>{count(lv.rooms.length, 'room')}, {lv.rooms.reduce((s, r) => s + r.area_m2, 0).toFixed(1)} m²</summary>
-                        <ul className="rooms">
-                          {lv.rooms.map((r, i) => <li key={i}><span>{[r.number, r.name].filter(Boolean).join(' ') || 'No name'}</span><span>{r.area_m2.toFixed(1)} m²</span></li>)}
-                        </ul>
-                      </details>
-                    </dd>
-                  )}
+                  <dd><FloorRooms b={good} lv={good.levels[i]} rule={rule} /></dd>
                 </div>
               ))}
             </dl>
-            <p className="hint">A floor&apos;s area is measured inside the wall centrelines, a room&apos;s inside the wall faces. A room is a space closed by walls: two names on one room mean an open plan or a missing wall. The .ifc download is for Revit: storeys, walls with their thickness, doors, windows, floors, roof, rooms and grid lines (both ways). It leaves out furniture, stairs, the parapet, the site and colours.</p>
+            <label className="engine"><span>Rooms</span>
+              <select value={rule} onChange={(e) => setRule(e.target.value as Rule)}>
+                {Object.entries(RULES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+            <p className="hint">A floor&apos;s own area is measured inside the wall centrelines. A room is a space closed by walls: two names on one room mean an open plan or a missing wall. The .dxf and .geojson files hold one floor&apos;s room outlines, in metres from the building&apos;s own corner. The .ifc download is for Revit: storeys, walls with their thickness, doors, windows, floors, roof, rooms (to the wall faces) and grid lines (both ways). It leaves out furniture, stairs, the parapet, the site and colours.</p>
           </div>
         </aside>
 

@@ -29,7 +29,7 @@ const NO_ARGS = { type: "object", properties: {}, additionalProperties: false };
 export function registerActions(actions) {
   actions.register({
     name: "get_building",
-    description: "Read the building on the Buildings page: its numbers (\"building\", in metres), each floor's height, area, walls, doors and windows, its rooms with their areas, the outside size, what the 3D view shows, and the sample names. Call it before answering about the building or changing it, and again in each turn: the visitor can also change the page.",
+    description: "Read the building on the Buildings page: its numbers (\"building\", in metres), each floor's height, area, walls, doors and windows, its rooms with their areas, what to check about the rooms, the outside size, what the 3D view shows, and the sample names. Call it before answering about the building or changing it, and again in each turn: the visitor can also change the page.",
     effect: "read",
     inputSchema: NO_ARGS,
     execute: onPage((page) => page.getState()),

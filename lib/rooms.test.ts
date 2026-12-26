@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { problems, SAMPLES, type Building, type Level } from './building';
+import { roomDoubts, toDxf, toGeoJson } from './outlines';
 import { roomsOf } from './rooms';
 
 const load = (p: string) => JSON.parse(readFileSync(p, 'utf8')) as Building;
@@ -53,6 +54,42 @@ test('missing walls, missing labels and rooms inside rooms are told as they are'
 
   const far = { ...box, outline: box.outline.map(([x, y]) => [x * 1e300, y * 1e300] as [number, number]) }; // typed by mistake: no rooms, no crash
   expect(roomsOf({ name: 'Far', wallThickness: 0.2, levels: [far] }, far)).toEqual([]);
+});
+
+test('to the middle of the walls, the rooms fill the floor exactly', () => {
+  // whole rectangles between wall centrelines, by hand
+  const by = (i: number) => roomsOf(clinic, clinic.levels[i], 'centres').map((r) => +r.area.toFixed(5));
+  expect(by(0)).toEqual([6 * 12, 4 * 4.4, 4 * 4.4, 4 * 4.4, 12 * 1.6, 3 * 6, 3 * 6, 3 * 2, 3 * 2].map((v) => +v.toFixed(5)));
+  expect(by(1)).toEqual([6 * 7, 6 * 4.4, 6 * 4.4, 6 * 5, 12 * 1.6, 3 * 6, 3 * 6, 3 * 2, 3 * 2].map((v) => +v.toFixed(5)));
+
+  // a hand-drawn reading has walls a hair off square: no corner may fly away (it did, on real floors)
+  const bent = structuredClone(clinic.levels[0]);
+  bent.outline = bent.outline.map(([x, y], i) => [x + 0.004 * (i % 2), y + 0.003 * (i % 3)]);
+  bent.walls = bent.walls!.map(([a, z, t], i) => [[a[0], a[1] + 0.002 * i], [z[0] + 0.003, z[1]], t]);
+  roomsOf(clinic, bent, 'centres').forEach((r, i) => expect(Math.abs(r.area / by(0)[i] - 1), `${r.name}`).toBeLessThan(0.02));
+});
+
+test('what to check about the rooms is listed with its place, and nothing when all is well', () => {
+  const [ground] = clinic.levels, told = (lv: Level) => roomDoubts(clinic, lv);
+  expect(clinic.levels.flatMap(told)).toEqual([]);
+  expect(SAMPLES.flatMap((b) => b.levels.flatMap((lv) => roomDoubts(b, lv)))).toEqual([]); // no numbers anywhere: not a fault
+  expect(told({ ...ground, openings: [], walls: ground.walls!.filter((_, i) => i !== 6) })).toEqual(['Consulting 1 + Consulting 2: 2 labels in one space, between B and C, 4 and 3. An open plan, or a wall is missing.']);
+  const labels = ground.rooms!;
+  expect(told({ ...ground, rooms: [...labels.slice(1, 8), { name: 'WC', at: [16.4, 6.6] }, { name: 'Lost', at: [6, 3] }] })).toEqual([
+    'WC has no number, between C and D, 3 and 2.', 'A space of 68.2 m² has no name, between A and B, 3 and 2.', '1 label is not inside any room: on a wall, or in a gap under half a square metre.']);
+  expect(told({ ...ground, rooms: undefined })).toEqual(['No room has a name here.']);
+});
+
+test('the outline files hold the rooms in metres, and a strange name cannot break them', () => {
+  const lv = { ...clinic.levels[0], rooms: [{ name: 'Café\n0\nEOF', number: 'G01', at: [2.5, 6] as [number, number] }] };
+  const dxf = toDxf(clinic, lv, 'faces').split('\n');
+  expect(dxf.filter((l) => l === 'EOF')).toHaveLength(1); // only its own ending
+  expect(dxf).toContain('Caf\\U+00E9 0 EOF');
+  expect(dxf.filter((l) => l === 'POLYLINE')).toHaveLength(9);
+  const geo = JSON.parse(toGeoJson(clinic, lv, 'centres'));
+  expect(geo).toMatchObject({ units: 'metres', rooms_measured: 'to the middle of the walls' });
+  expect(geo.features[0]).toMatchObject({ properties: { number: 'G01', area_m2: 72 }, geometry: { type: 'Polygon' } });
+  expect(geo.features[0].geometry.coordinates[0]).toHaveLength(5); // closed: the first corner again at the end
 });
 
 test('room labels are checked like every other number', () => {
