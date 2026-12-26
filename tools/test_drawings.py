@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pdfplumber
 
-import draw_building, pdf_walls
+import draw_building, pdf_walls, schedules
 import read_drawing as rd
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -185,6 +185,32 @@ with tempfile.TemporaryDirectory() as d:
     assert all(m == {'from': 'lines', 'sure': True} for m in marks), marks  # a clean drawing: everything has a second sign
     print('ok  ten walls at random, each traced back to its lines on the paper and on the picture; every part says how it was found')
 
+    # the scale: in feet and inches as three programs write them, from wall to wall where nothing is written between the grid lines, and both at once.
+    # The same building drawn in each way must be measured alike to a thousandth
+    ways = [{'units': u} for u in ('mm', 'cm', 'ft', 'ft spaced', 'ft signs')] + [{'units': u, 'dims': 'walls'} for u in ('mm', 'ft')] + [{'units': u, 'dims': 'both'} for u in ('mm', 'ft spaced')]
+    true = 72 / 25.4 * 1000 / 50  # points a metre at 1:50
+    for how in ways:
+        one = Path(d) / ('scale-' + '-'.join(how.values()).replace(' ', '')); one.mkdir()
+        draw_building.draw(b, one / 'input.pdf', None, how)
+        job = rd.Job(one, cap=0)
+        rd.run(job, argparse.Namespace(boxes=None, only=None, stop_after='find', yes=True, cap=0, lines=True))
+        found = job.s['found']
+        assert len(found) == len(b['levels']) and not job.s.get('warning'), job.s.get('warning')
+        assert all(abs(f['ppm'] / true - 1) < 0.001 and f['unit'] == ('feet and inches' if how['units'].startswith('ft') else how['units']) for f in found), (how, [(f['ppm'] / true, f['unit']) for f in found])
+        assert [round(f['level'], 2) for f in found] == [0, 3.2], how
+    # two ways that do not agree: the numbers between the grid lines of another job, over a drawing whose dimension lines say otherwise
+    import scale
+    said = scale.by_grid
+    scale.by_grid = lambda words, gx: ((true * 1.05, 5, 'mm'), None)
+    job = rd.Job(one, cap=0)
+    rd.run(job, argparse.Namespace(boxes=None, only=None, stop_after='find', yes=True, cap=0, lines=True))
+    scale.by_grid = said
+    assert 'do not agree' in job.s['warning'] and '5 percent' in job.s['warning'] and not any(f['pick'] for f in job.s['floors']), job.s
+    for text, inches in {"12'-6\"": 150, "12' 6 1/2\"": 150.5, '12\u2019-6\u00bd\u201d': 150.5, "12'": 144, '3/4"': 0.75, "12' - 6\"": 150, '126': None, '12-6': None, "12'-14\"": None, '1/2': None, "A'": None, '1/0"': None}.items():
+        got = scale.feet(text)
+        assert (got is None) == (inches is None) and abs((got or 0) - (inches or 0) * 0.0254) < 1e-9, (text, got)
+    assert [schedules.metres(t) for t in ("3'-0\"", '30"', "6'-8\"", '900', 'D1')] == [0.914, 0.762, 2.032, 0.9, None]  # and the sizes in a door schedule
+    print(f"ok  the scale of one building drawn {len(ways)} ways, in mm, cm, feet and inches, from grid to grid and from wall to wall: all within 0.1 percent; two ways that disagree are said")
     # few wall types, however rough the lines: every wall drawn up to 4 mm too thick or thin, and one floor with a thick wall on one side
     # and a thin one on another. The list of types must be the one the building was given, and each outside wall must have its own
     for uneven in (False, True):

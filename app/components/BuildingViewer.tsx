@@ -9,23 +9,27 @@ import type { Change } from '@/lib/compare';
 import type { Extra } from '@/lib/ifc';
 import FloorPlan, { keyOf, titleOf, type Picked } from './FloorPlan';
 import { Studio, useDark } from './ModelViewer';
+import { Pad, Rooms, startAt, useStill, Walker, Where, type Way } from './Walk';
 import SheetView, { nextAfter, type Tool } from './SheetView';
-import { extents, grounds, pieces, wallsOf, type Building, type Piece } from '@/lib/building';
+import { extents, grounds, wallsOf, type Building, type Piece } from '@/lib/building';
 import { accept, ends, exists, floorsOf, markOf, nameOf, partAt, remove, setOpening, setThickness, why, type Part } from '@/lib/edit';
 import { energyOf, toGbXml } from '@/lib/gbxml';
 import { doubtOf } from '@/lib/outlines';
 import { tablesOf } from '@/lib/quantities';
 import { roomsOf, type Rule } from '@/lib/rooms';
 import { STATIC } from '@/lib/site';
+import { openPieces, placeOf, roomAt, stands, type Spot } from '@/lib/walk';
 import { workbook } from '@/lib/xlsx';
 
 type Controls = ComponentRef<typeof OrbitControls>;
 
 function Slab({ p, mat }: { p: Extract<Piece, { kind: 'slab' }>; mat: THREE.Material }) {
   const geo = useMemo(() => {
-    const shape = new THREE.Shape(p.outline.map(([x, y]) => new THREE.Vector2(x, y)));
+    const v = (pts: [number, number][]) => pts.map(([x, y]) => new THREE.Vector2(x, y));
+    const shape = new THREE.Shape(v(p.outline));
+    shape.holes = (p.holes ?? []).map((h) => new THREE.Path(v(h)));
     return new THREE.ExtrudeGeometry(shape, { depth: p.thickness, bevelEnabled: false });
-  }, [p.outline, p.thickness]);
+  }, [p.outline, p.holes, p.thickness]);
   useEffect(() => () => geo.dispose(), [geo]);
   // the shape is drawn in plan (x, y); turning it -90 degrees about x puts plan y on -z and extrudes upward
   return <mesh geometry={geo} material={mat} position={[0, p.y, 0]} rotation={[-Math.PI / 2, 0, 0]} castShadow receiveShadow />;
@@ -208,7 +212,16 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
   const [ifc, setIfc] = useState<string | null>(null); // the IFC download: 'busy', or why it failed
   const shownLevels = Math.max(1, b.levels.length - hidden);
   const shown = useMemo(() => ({ ...b, levels: b.levels.slice(0, shownLevels) }), [b, shownLevels]);
-  const parts = useMemo(() => pieces(shown).filter((p) => roof || !p.roof), [shown, roof]);
+  // walking: from inside, at eye height, with every floor and the roof in place
+  const [walking, setWalking] = useState(false), walk = walking && plan === null, still = useStill(), way = useRef<Way>(null!);
+  const [spot, setSpot] = useState<Spot | null>(null);
+  const inside = useMemo(() => { if (!walk) return null; const place = placeOf(b); return { place, all: stands(b, place) }; }, [b, walk]);
+  const enter = () => {
+    const all = stands(b, placeOf(b)), start = all.find((s) => s.level === plan && keyOf(s.room) === picked?.at) ?? all.filter((s) => s.level === (plan ?? all[0].level)).sort((a, z) => z.room.area - a.room.area)[0] ?? all[0];
+    if (!start) { setIfc('There is no closed room to stand in.'); return; }
+    way.current = startAt(start); setSpot(way.current.spot); setIfc(null); setTool(null); setWalking(true); setPlan(null);
+  };
+  const parts = useMemo(() => (walk ? openPieces(b) : openPieces(shown).filter((p) => roof || !p.roof)), [b, walk, shown, roof]);
   // a default look (light render outside, white inside, tinted glass, dark aluminium frames), with the building's own colours where its drawings name them
   const colors = JSON.stringify(b.colors ?? {});
   const mats = useMemo(() => {
@@ -278,12 +291,13 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
       <Canvas frameloop={plan === null ? 'always' : 'never'} dpr={[1, 2]} shadows camera={{ fov: 35, position: [20, 15, 20] }}
         onCreated={({ gl, scene: sc }) => { gl.toneMapping = THREE.NeutralToneMapping; scene.current = sc; }}>
         <Studio />
+        {walk && <hemisphereLight args={['#ffffff', '#cfc9bf', 1.1]} />}{/* a roof keeps the sun out: some light of its own, as from lamps */}
         <Sun key={sun.reach} e={e} />{/* new light per size: three sets a directional shadow's area only when its shadow map is first made */}
         {land.map((g, i) => <Ground key={i} g={g} earth={under > 0} dark={dark} />)}
         <Grid infiniteGrid cellSize={1} sectionSize={5} cellThickness={0.6} sectionThickness={1}
           cellColor={dark ? '#2b2d2d' : '#cfd3d1'} sectionColor={dark ? '#454847' : '#a9aeab'}
           fadeDistance={90} fadeStrength={1.5} position={[0, low - 0.01, 0]} />{/* on the lowest ground, so it never floats over a sunken yard */}
-        <group onClick={reading ? (ev) => { // a drag that turns the building is not a click
+        <group onClick={reading && !walk ? (ev) => { // a drag that turns the building is not a click
           if (ev.delta > 4) return;
           ev.stopPropagation();
           reading.setPart(partAt(b, [ev.point.x, -ev.point.z], ev.point.y));
@@ -296,17 +310,19 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
               </mesh>)}
         </Crew>
         </group>
+        {walk && inside && <Walker wayRef={way} place={inside.place} still={still} onMove={setSpot} />}
         {part && part.level < shownLevels && <Picked3D b={b} part={part} />}
-        {labels.map((l, i) => (
+        {!walk && labels.map((l, i) => (
           <Html key={i} position={l.pos} center zIndexRange={[10, 0]}><span className="dim-label num">{l.text}</span></Html>
         ))}
         <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={Math.PI / 2 - 0.02} />
         <Fit b={b} />{/* after the controls: its effect needs them registered (effects run in tree order) */}
       </Canvas>
       </div>
+      {walk && inside && <Pad wayRef={way} place={inside.place} still={still} />}
       </div>
 
-      {here && size ? (
+      {walk && inside && spot ? <Where b={b} all={inside.all} spot={spot} still={still} /> : here && size ? (
         <p className="sizes" role="status"><b>{nameOf(b.levels[here.level], here)}, <span className="num">{Math.hypot(size.to[0] - size.from[0], size.to[1] - size.from[1]).toFixed(2)} m</span></b>{plan === null && ` on ${b.levels[here.level].name}`}. {mark?.sure === false && !mark.checked && <><mark>To check</mark> </>}{why(b.levels[here.level], here)}</p>
       ) : onSheet && tool ? (
         <p className="sizes" role="status">{TOOLS[tool]}</p>
@@ -318,7 +334,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
         <p className="sizes"><b>{b.levels[plan].name}</b>{comparing ? <>, and what changed. <span className="key"><i data-kind="was" />before <i data-kind="now" />now</span></> : ', to scale. Pick a room here or in the list.'}</p>
       ) : <p className="sizes"><b className="num">{e.width.toFixed(2)} × {e.depth.toFixed(2)} m</b> outside, <b className="num">{(e.height - e.ground).toFixed(2)} m</b> from ground to roof top{under > 0 && `, lowest floor ${under.toFixed(2)} m below ground`}</p>}
 
-      {(here || onSheet) && (
+      {!walk && (here || onSheet) && (
         <div className="viewbar fixbar">
           {here ? <>
             {(here.kind === 'maybe' || !mark?.checked) && <button type="button" onClick={() => settle(accept(b, here))}>{here.kind === 'maybe' ? 'It is a wall' : 'It is right'}</button>}
@@ -337,9 +353,10 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
 
       <div className="viewbar">
         <span className="pair" role="group" aria-label="How to show the building">
-          <button type="button" aria-pressed={plan === null} onClick={() => { setTool(null); setPlan(null); }}>3D</button>
-          <button type="button" aria-pressed={plan !== null && !onSheet} onClick={() => { setTool(null); reading?.setOnSheet(false); if (plan === null) setPlan(part?.level ?? 0); }}>Plan</button>
-          {anySheet && <button type="button" aria-pressed={onSheet} onClick={() => { reading!.setOnSheet(true); const to = plan ?? part?.level ?? 0; setPlan(b.levels[to].sheet ? to : b.levels.findIndex((lv) => lv.sheet)); }}>Drawing</button>}
+          <button type="button" aria-pressed={plan === null && !walk} onClick={() => { setTool(null); setWalking(false); setPlan(null); }}>3D</button>
+          <button type="button" aria-pressed={walk} title="Stand inside at eye height and walk about" onClick={() => { if (!walk) enter(); }}>Walk</button>
+          <button type="button" aria-pressed={plan !== null && !onSheet} onClick={() => { setTool(null); setWalking(false); reading?.setOnSheet(false); if (plan === null) setPlan(part?.level ?? 0); }}>Plan</button>
+          {anySheet && <button type="button" aria-pressed={onSheet} onClick={() => { setWalking(false); reading!.setOnSheet(true); const to = plan ?? part?.level ?? 0; setPlan(b.levels[to].sheet ? to : b.levels.findIndex((lv) => lv.sheet)); }}>Drawing</button>}
         </span>
         {plan !== null && b.levels.length > 1 && (
           <label className="field">Floor
@@ -355,7 +372,8 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
           </span>
         )}
         {plan !== null && !onSheet && <North value={b.north ?? 0} onSet={onNorth} />}
-        {plan === null && b.levels.length > 1 && (
+        {walk && inside && spot && <Rooms b={b} all={inside.all} here={roomAt(inside.all, spot)} onGo={(s) => { way.current = startAt(s); setSpot(way.current.spot); }} />}
+        {plan === null && !walk && b.levels.length > 1 && (
           <label className="field">Show
             <select value={shownLevels} onChange={(ev) => setHidden(b.levels.length - Number(ev.target.value))}>
               <option value={b.levels.length}>All {b.levels.length} floors</option>
@@ -363,7 +381,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
             </select>
           </label>
         )}
-        {plan === null && <>
+        {plan === null && !walk && <>
         <button type="button" aria-pressed={!roof} onClick={() => setRoof(!roof)}>Lift roof</button>
         <button type="button" onClick={() => controls.current?.reset()}>Reset view</button>
         <small>Grid: 1 m squares</small>
