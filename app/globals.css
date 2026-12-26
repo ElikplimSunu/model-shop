@@ -412,6 +412,10 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
   .builds > .right > .grow { flex: 1 1 auto; }
 }
 
+.others { margin: 12px 0 0; }
+.others ul { margin: 4px 0 0; padding: 0; list-style: none; max-height: 260px; overflow-y: auto; }
+.others li { display: grid; grid-template-columns: 4.6em minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--rule); }
+
 /* ---------- projects ---------- */
 .shelf { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 900px) { .bench.shelf { grid-template-columns: minmax(0, 1fr) 320px; } }

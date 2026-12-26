@@ -11,7 +11,7 @@ import AddDrawings, { useAdding } from './AddDrawings';
 // Upload a CAD drawing set (PDF or DXF); Claude reads it into a building, or the drawing's own lines do and nothing is sent anywhere
 // (app/api/read-drawing, tools/read_drawing.py). What is sent, and to whom, is said before a file is chosen.
 type Floor = NonNullable<Reading['floors']>[number] & { level: number; pick?: boolean };
-type Status = Omit<Reading, 'floors'> & { id: string; role?: Role; name?: string; cap?: number; floors?: Floor[]; building?: Building };
+type Status = Omit<Reading, 'floors'> & { id: string; role?: Role; name?: string; pages?: { page: number; kind: string; by: 'text' | 'ai' | 'you' }[]; cap?: number; floors?: Floor[]; building?: Building };
 
 /** A version that is not the newest one. */
 export type Older = { n: number; of: number; at: number };
@@ -103,6 +103,21 @@ function KeptDrawings({ changed, shown, onOpen, onDeleted }: { changed: string; 
   </>);
 }
 
+/** What each page without a plan was taken for, so that a person can say when one was missed. */
+function OtherPages({ s, onLook }: { s: Status; onLook: (page: number) => void }) {
+  const rest = (s.pages ?? []).filter((p) => p.kind !== 'floor plans');
+  if (!rest.length) return null;
+  return (
+    <details className="hint others">
+      <summary>{rest.length} {rest.length === 1 ? 'page has' : 'pages have'} no floor plan. Is one missing?</summary>
+      <ul>{rest.map((p) => (
+        <li key={p.page}>{/\.dxf$/i.test(s.name ?? '') ? <span>Page {p.page}</span> : <a href={`${API}?id=${s.id}&file=drawing&look=1#page=${p.page}`} target="_blank" rel="noreferrer">Page {p.page}</a>}<span>{p.kind}</span>
+          <button type="button" className="linkish" aria-label={`Page ${p.page} has a floor plan`} onClick={() => onLook(p.page)}>Has a floor plan</button></li>
+      ))}</ul>
+    </details>
+  );
+}
+
 export default function DrawingUpload({ onBuilding, onDeleted, onStatus }: { onBuilding: (b: Building, id: string, old?: Older, mine?: boolean) => void; onDeleted: (id: string) => void; onStatus?: (r: Reading | null, id: string | null) => void }) {
   const [id, setId] = useState<string | null>(null);
   const [s, setS] = useState<Status | null>(null);
@@ -167,11 +182,11 @@ export default function DrawingUpload({ onBuilding, onDeleted, onStatus }: { onB
   });
   const { here, sending } = adding;
 
-  const act = async (action: 'go' | 'cancel' | 'again', body?: object) => {
+  const act = async (action: 'go' | 'cancel' | 'again' | 'pages', body?: object) => {
     setErr('');
     const r = await fetch(`${API}?id=${id}&action=${action}`, { method: 'POST', body: body && JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }).catch(() => null);
     if (!r?.ok) setErr((await r?.json().catch(() => null))?.error ?? 'The app did not answer.');
-    else if (action === 'again') open(id!);
+    else if (action === 'again' || action === 'pages') open(id!);
   };
 
   const floors = s?.floors ?? [];
@@ -209,6 +224,7 @@ export default function DrawingUpload({ onBuilding, onDeleted, onStatus }: { onB
                   <ul>{s.left_out.map((p, i) => <li key={i}>{p.name}: {p.why}</li>)}</ul>
                 </details>
               )}
+              <OtherPages s={s} onLook={(page) => act('pages', { pages: [page] })} />
               <button type="button" className="go" disabled={!picked.length} onClick={() => act('go', { floors: picked })}>
                 Read {picked.length} {picked.length === 1 ? 'floor' : 'floors'}<kbd>{each ? `about ${money(each * picked.length)}` : 'free'}</kbd>
               </button>
@@ -231,6 +247,7 @@ export default function DrawingUpload({ onBuilding, onDeleted, onStatus }: { onB
           <p className="hint">{s.lines ? 'No AI, nothing sent, nothing spent' : `Spent ${money(s.cost)}${s.cap ? ` of a ${money(s.cap)} cap` : ''}`}</p>
 
           {s.error && <div className="err" role="alert"><p>{s.error}</p></div>}
+          {s.error && !s.building && !floors.length && <OtherPages s={s} onLook={(page) => act('pages', { pages: [page] })} />}
           {s.done && (s.error || lost > 0) && (
             <><button type="button" className="second" onClick={() => act('again')}>{lost && !s.error ? `Read the failed ${lost === 1 ? 'floor' : `${lost} floors`} again` : 'Carry on reading'}</button>
               <p className="hint" style={{ marginTop: 10 }}>What was read is kept{s.lines ? '.' : ', and is not paid for twice.'}</p></>

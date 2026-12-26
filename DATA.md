@@ -6,10 +6,10 @@ Written for the person who has to approve this app for a company's drawings. It 
 
 | | Read by AI (the default) | "This drawing must not leave this computer" |
 |---|---|---|
-| Sent | A picture of every page, 1,200 pixels on its longest side. Then, for each floor you choose, a larger picture, its grid positions, the short tags on the plan and the text of up to three legend or schedule pages | Nothing |
+| Sent | A picture, 1,200 pixels on its longest side, of each page whose own titles do not say what it is (every page when no floor plan is found from the titles). Then, for each floor you choose, a larger picture, its grid positions, the short tags on the plan and the text of up to three legend or schedule pages | Nothing |
 | To | Claude (`claude-opus-5-5`), through Anthropic's API, with your key. `DRAWING_MODELS` can give some or all of it to a model server of your own instead | Nobody |
 | Not sent | The drawing file and its name | Everything stays |
-| Cost | A few cents to sort the pages, about $0.50 a floor | Free |
+| Cost | At most a few cents to sort the pages, about $0.50 a floor | Free |
 | Result | Walls, doors, windows, furniture | Walls, doors and windows, with more to correct ([scores](README.md#reading-a-floor-with-no-ai)) |
 | Works on | DXF files, and PDFs exported from CAD | Those too, when each plan has a title such as First floor plan. Not scans |
 
