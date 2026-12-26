@@ -23,14 +23,12 @@ export default function SampleDrawing({ shown, onBuilding, onSecond }: { shown: 
       <button type="button" className="second" aria-pressed={shown === 1} onClick={() => open(false)}>Try the sample drawing</button>
       {shown === 1 && (
         <p className="hint" aria-live="polite">
-          In the viewer now: a two-storey clinic, read from <a className="linkish" href={`${FILES}/input.pdf`} target="_blank" rel="noreferrer">its drawing set (PDF)</a> on {READ_ON}.
-          No AI took part: walls, doors and windows were measured from the drawing&apos;s own lines, and furniture was left out.
-          Press <b>Drawing</b> under the view to see what was read lying over the plan, and to correct it.
-          We made this drawing ourselves and it is a clean one; real drawing sets are harder.
+          A two-storey clinic, read from <a className="linkish" href={`${FILES}/input.pdf`} target="_blank" rel="noreferrer">its drawing set (PDF)</a> on {READ_ON} with no AI.
+          Press <b>Drawing</b> under the view to see the reading over the plan. We made this drawing ourselves and it is a clean one; real ones are harder.
         </p>
       )}
       {shown === 2 && (
-        <p className="hint" aria-live="polite">In the viewer now: a second issue of <a className="linkish" href={`${FILES}-2/input.pdf`} target="_blank" rel="noreferrer">the clinic&apos;s drawings (PDF)</a>, in which we moved two walls and took out a door. <b>Changes</b> lists what differs from <a className="linkish" href={`${FILES}/input.pdf`} target="_blank" rel="noreferrer">the first issue (PDF)</a>.</p>
+        <p className="hint" aria-live="polite">A second issue of <a className="linkish" href={`${FILES}-2/input.pdf`} target="_blank" rel="noreferrer">the clinic&apos;s drawings (PDF)</a>, in which we moved two walls and took out a door. <b>Changes</b> lists what differs from <a className="linkish" href={`${FILES}/input.pdf`} target="_blank" rel="noreferrer">the first issue (PDF)</a>.</p>
       )}
       {shown && <p className="hint"><button type="button" className="linkish" onClick={() => open(shown === 1)}>{shown === 1 ? 'See what a second issue of this drawing changed' : 'Back to the first issue'}</button></p>}
       {err && <div className="err" role="alert" style={{ marginTop: 12 }}><p>{err}</p></div>}

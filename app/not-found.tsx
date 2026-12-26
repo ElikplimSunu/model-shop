@@ -8,7 +8,7 @@ export default function NotFound() {
   return (
     <main className="block">
       <h1>Page not found</h1>
-      <p>There is nothing at this address. Go to {OBJECTS && <><Link href="/">Objects</Link>, </>}<Link href="/buildings">Buildings</Link> or <Link href="/how-it-works">How it works</Link>.</p>
+      <p>There is nothing at this address. Go to <Link href="/">Buildings</Link>{OBJECTS && <>, <Link href="/objects">Objects</Link></>} or <Link href="/how-it-works">How it works</Link>.</p>
     </main>
   );
 }

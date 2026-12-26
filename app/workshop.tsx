@@ -6,7 +6,7 @@ import { createContext, useContext, useRef, useState } from 'react';
 import type { Engine, GenerationInput, GenerateModelResponse } from '@/types/3d-model';
 import { AccountMenu, Gate } from './account';
 import type { Quality } from './components/InputHandler';
-import { BASE, OFFLINE, STATIC, HOME, OBJECTS } from '@/lib/site';
+import { BASE, OFFLINE, STATIC, OBJECTS } from '@/lib/site';
 
 export type Kind = 'photo' | 'text' | 'file';
 // ponytail: runs live only in this tab's memory (GLBs are 2 to 36 MB each); add storage if people want them back later
@@ -37,7 +37,7 @@ export function useShop() {
   return shop;
 }
 
-const PAGES = ([['/', 'Objects'], ['/buildings', 'Buildings'], ['/projects', 'Projects'], ['/how-it-works', 'How it works']] as const).filter(([href]) => (OBJECTS || href !== '/') && !(STATIC && href === '/projects'));
+const PAGES = ([['/', 'Buildings'], ['/projects', 'Projects'], ['/objects', 'Objects'], ['/how-it-works', 'How it works']] as const).filter(([href]) => (OBJECTS || href !== '/objects') && !(STATIC && href === '/projects'));
 
 /**
  * Sits in the root layout, which Next keeps mounted across page changes. So the run log and a job on
@@ -50,6 +50,7 @@ export default function Workshop({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<Problem>(null);
   const lastDone = useRef<Partial<Record<Engine, number>>>({}); // per engine: each model has its own GPU
   const path = usePathname().replace(/(.)\/$/, '$1').replace(/^\/projects\/.*/, '/projects'); // the static copy's paths end in a slash (trailingSlash)
+  const home = path === '/buildings' ? path : '/'; // two addresses of one page: going from one to the other would put away the drawing that is open
 
   const addRun = (run: Omit<Run, 'id'>) => {
     const id = Date.now();
@@ -115,13 +116,13 @@ export default function Workshop({ children }: { children: React.ReactNode }) {
     <ShopContext.Provider value={shop}>
       <div className="frame">
         <header className="bar">
-          <Link href={HOME} className="brand">Model Shop</Link>
+          <Link href={home} className="brand">Model Shop</Link>
           <nav>
-            {PAGES.map(([href, name]) => (
-              <Link key={href} href={href} aria-current={path === href ? 'page' : undefined}>{name}</Link>
+            {PAGES.map(([page, name]) => [page === '/' ? home : page, name]).map(([href, name]) => (
+              <Link key={name} href={href} aria-current={path === href ? 'page' : undefined}>{name}</Link>
             ))}
           </nav>
-          {job && path !== '/' && <Link href="/" className="gpu-pill" title="A model is being made. Open Objects to watch it.">Making a model</Link>}
+          {job && path !== '/objects' && <Link href="/objects" className="gpu-pill" title="A model is being made. Open Objects to watch it.">Making a model</Link>}
           <AccountMenu />
         </header>
         <Gate>{children}</Gate>

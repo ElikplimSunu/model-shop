@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["numpy==2.5.5", "pdfplumber==0.11.10"]
+# dependencies = ["numpy==2.5.5", "pdfplumber==0.11.10", "pypdfium2==5.16.1"]
 # ///
 """Self-check for the free text check in read_drawing.py:  uv run --quiet tools/test_text_check.py"""
 import sys, tempfile

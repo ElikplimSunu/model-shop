@@ -11,7 +11,7 @@ import { type Picked } from '../components/FloorPlan';
 import FloorRooms from '../components/FloorRooms';
 import ReadHere, { type Here } from '../components/ReadHere';
 import SampleDrawing from '../components/SampleDrawing';
-import { pretty, problems, SAMPLES, type Building } from '@/lib/building';
+import { FIRST, pretty, problems, SAMPLES, type Building } from '@/lib/building';
 import { readCodes, type Codes } from '@/lib/codes';
 import { asBuilt, takeOver } from '@/lib/as-built';
 import { compare, type Change, type Comparison } from '@/lib/compare';
@@ -31,10 +31,10 @@ type Shown = { pick: number; view: string; text: string; good: Building; roof: b
 const toView = () => { if (matchMedia('(max-width: 899px)').matches) setTimeout(() => document.querySelector('.view')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 150); };
 
 export default function Buildings() {
-  const [pick, setPick] = useState(0);
-  const [text, setText] = useState(() => pretty(SAMPLES[0]));
-  const [good, setGood] = useState<Building>(SAMPLES[0]);
-  const [view, setView] = useState('0'); // remounts the viewer for each new building
+  const [pick, setPick] = useState(FIRST);
+  const [text, setText] = useState(() => pretty(SAMPLES[FIRST]));
+  const [good, setGood] = useState<Building>(SAMPLES[FIRST]);
+  const [view, setView] = useState(String(FIRST)); // remounts the viewer for each new building
   const [roof, setRoof] = useState(true);
   const [hidden, setHidden] = useState(0); // top floors hidden
   const [rule, setRule] = useState<Rule>('faces'); // how rooms are measured
@@ -121,14 +121,14 @@ export default function Buildings() {
   // The assistant (public/site-actions.js) works the page through the object below, with the page's own rules.
   // A model can send several calls in one reply, run with no redraw between them, so the object keeps what is
   // on screen in `now` and updates it at once; after each redraw, `now` is set from the page again.
-  const now = useRef<Shown>({ pick: 0, view: '0', text: pretty(SAMPLES[0]), good: SAMPLES[0], roof: true, hidden: 0 });
+  const now = useRef<Shown>({ pick: FIRST, view: String(FIRST), text: pretty(SAMPLES[FIRST]), good: SAMPLES[FIRST], roof: true, hidden: 0 });
   useEffect(() => { now.current = { pick, view, text, good, roof, hidden }; });
   const undo = useRef<Shown[]>([]); // what the assistant replaced, newest last
   const panel = useRef<{ r: Reading; id: string } | null>(null); // the drawing in the upload panel, and how far it is
   const onStatus = useCallback((r: Reading | null, id: string | null) => { panel.current = id ? { r: r ?? {}, id } : null; }, []);
   const dropDrawing = (id: string) => { // a deleted drawing leaves the screen too, and undo cannot bring it back
     undo.current = undo.current.filter((u) => !u.view.endsWith(id));
-    if (view.endsWith(id)) choose(0);
+    if (view.endsWith(id)) choose(FIRST);
   };
 
   // Each method returns what the assistant sees next, or {ok: false, reason} with nothing changed.
@@ -183,7 +183,11 @@ export default function Buildings() {
   return (
     <div className="shop">
       <main className="bench builds">
-        <aside className="rail left" aria-label="Open a building">
+        <div className="intro">
+          <p>Turn a building&apos;s floor plans into the building: in 3D at true size, with every room, wall, door and window measured, ready for {STATIC ? 'Excel' : 'Revit, Excel'} and energy programs.</p>
+          <a className="second" href="#open">Open a drawing</a>{/* on a phone, where that is far down the page */}
+        </div>
+        <aside className="rail left" id="open" aria-label="Open a building">
           {STATIC ? <ReadHere onBuilding={(b, id, sheets) => { setHere((h) => ({ ...h, [id]: { building: b, sheets } })); fromDrawing(b, `lines-${id}`); toView(); }} /> : <DrawingUpload onBuilding={fromDrawing} onDeleted={dropDrawing} onStatus={onStatus} />}
           <SampleDrawing shown={!sampled ? null : view === 'drawing-sample-2' ? 2 : 1} onBuilding={(b, id) => { fromDrawing(b, id); toView(); }}
             onSecond={(first, second) => { fromDrawing(second, 'sample-2'); compareWith({ b: first, name: 'the first issue' }, second); setSide('changes'); }} />
@@ -208,7 +212,7 @@ export default function Buildings() {
         <aside className="rail right" aria-label="What was measured">
           <div className="block head">
             <h1>{good.name}</h1>
-            <p>{sampled || kept ? 'Read from a drawing\'s lines · no AI · check it' : drawn ? 'Read from a drawing by AI · check it' : 'Built from measurements · no AI'}</p>
+            <p>{sampled || kept ? 'Read from a drawing\'s lines · no AI · check it' : drawn ? 'Read from a drawing by AI · check it' : `${pick < 0 ? 'Built' : 'An example, built'} from measurements · no AI`}</p>
             {old && <p className="older"><mark>Version {old.n} of {old.of}</mark> from {stamp(old.at)}. Looking changes nothing. {mayKeep && <button type="button" className="linkish" onClick={() => { setPast((p) => [...p, { text, good }]); keep(good); }}>Make it the newest again</button>}</p>}
             {job && !mayKeep && <p className="older">You may look at this project, not change it. What you change here is not kept.</p>}
             <div className="tabs" role="tablist">

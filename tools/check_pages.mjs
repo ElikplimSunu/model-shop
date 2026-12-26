@@ -138,7 +138,7 @@ const numbers = (p) => p.getByRole('textbox', { name: 'The building as numbers' 
 const drawn = (p) => p.waitForFunction(() => { const c = document.querySelector('.view canvas'); return c && c.width > 300; });
 
 const looks = Object.keys(SIZES).flatMap((size) => ['light', 'dark'].map((colorScheme) => () => check(`each page fits, ${size}, ${colorScheme}`, async (p, { button, tidy }) => {
-  for (const [page, title] of [['/', 'Objects'], ['/buildings/', 'Buildings'], ...(STATIC ? [] : [['/projects/', 'Projects'], ['/projects/history/', 'Projects']]), ['/how-it-works/', 'How it works']]) {
+  for (const [page, title] of [['/', 'Buildings'], ['/buildings/', 'Buildings'], ['/objects/', 'Objects'], ...(STATIC ? [] : [['/projects/', 'Projects'], ['/projects/history/', 'Projects']]), ['/how-it-works/', 'How it works']]) {
     await p.goto(at + page);
     await p.locator(`nav [aria-current="page"]`, { hasText: title }).waitFor();
     assert.equal(await p.locator('h1').count(), 1);
@@ -255,17 +255,17 @@ const checks = [
     await p.getByRole('textbox', { name: /^North/ }).fill('-30');
     await p.keyboard.press('Enter');
     await p.locator('.north').waitFor();
-    const got = { glb: await download('Download .glb'), gbxml: await download('Download .gbxml'), xlsx: await download('Download the quantities as .xlsx'), json: await download('Download the checked reading') };
+    const got = { glb: await download('3D .glb'), gbxml: await download('Energy .gbxml'), xlsx: await download('Excel .xlsx'), json: await download('Download the checked reading') };
     await p.getByRole('tab', { name: 'Rooms' }).click();
-    Object.assign(got, { dxf: await download('Download the room outlines of GROUND FLOOR PLAN as DXF'), geojson: await download('Download the room outlines of GROUND FLOOR PLAN as GeoJSON') }, STATIC ? {} : { ifc: await download('Download .ifc') });
+    Object.assign(got, { dxf: await download('Download the room outlines of GROUND FLOOR PLAN as DXF'), geojson: await download('Download the room outlines of GROUND FLOOR PLAN as GeoJSON') }, STATIC ? {} : { ifc: await download('Revit .ifc') });
     if (!STATIC) {
       assert.match(got.ifc.data.toString(), /IFCSURFACESTYLE/);
       await p.getByText('What goes into the .ifc file', { exact: true }).click();
       await p.getByRole('checkbox', { name: 'Colours' }).uncheck();
-      assert.doesNotMatch((await download('Download .ifc')).data.toString(), /IFCSURFACESTYLE/);
+      assert.doesNotMatch((await download('Revit .ifc')).data.toString(), /IFCSURFACESTYLE/);
       assert.match(got.ifc.data.toString(), /FILE_SCHEMA\(\('IFC2X3'\)\)/);
       await p.getByRole('radio', { name: 'IFC4 Reference View' }).check();
-      assert.match((await download('Download .ifc')).data.toString(), /ReferenceView_V1\.2[^]*FILE_SCHEMA\(\('IFC4'\)\)/);
+      assert.match((await download('Revit .ifc')).data.toString(), /ReferenceView_V1\.2[^]*FILE_SCHEMA\(\('IFC4'\)\)/);
     }
     const starts = { glb: /^glTF/, gbxml: /^<\?xml[^]*<gbXML[^]*G05/, xlsx: /^PK/, json: /^\{[^]*Ama Mensah/, dxf: /SECTION[^]*POLYLINE/, geojson: /FeatureCollection/, ifc: /^ISO-10303-21;[^]*IFCSPACE\(/ };
     for (const [kind, f] of Object.entries(got)) { assert.ok(f.name.endsWith(`.${kind}`), f.name); assert.match(f.data.toString('latin1'), starts[kind], f.name); }
@@ -287,7 +287,7 @@ const checks = [
       await p.getByText('Out of date').waitFor();
       await choose();
       await p.getByText('1 of 6 requirements is not met.').waitFor();
-      assert.match((await download('Download .ifc')).data.toString(), /IFCCLASSIFICATIONREFERENCE\([^)]*'EF_25_30_97'/);
+      assert.match((await download('Revit .ifc')).data.toString(), /IFCCLASSIFICATIONREFERENCE\([^)]*'EF_25_30_97'/);
     }
     await tidy('codes and handover', '.handover');
     await p.reload(); // the codes are kept for the next building
@@ -334,7 +334,7 @@ const checks = [
   }, { size: 'phone' }),
 
   () => check('Objects: the sample mug opens', async (p, { button, tidy }) => {
-    await p.goto(`${at}/`);
+    await p.goto(`${at}/objects/`);
     await button('Open the sample mug').click();
     await p.locator('.log li').waitFor();
     await drawn(p);
@@ -357,6 +357,7 @@ const checks = [
 const readByApp = (from) => {
   const d = mkdtempSync(path.join(tmp, 'app-'));
   copyFileSync(from, path.join(d, `input${path.extname(from)}`));
+  writeFileSync(path.join(d, 'name.txt'), path.basename(from));
   execFileSync('uv', ['run', '--quiet', 'tools/read_drawing.py', d, '--lines', '--yes'], { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] });
   const { source, ...b } = JSON.parse(readFileSync(path.join(d, 'building.json'), 'utf8'));
   return { ...b, source: { ...source, read: '' } };
@@ -370,15 +371,15 @@ if (STATIC) checks.push(
     await choose.setInputFiles({ name: 'plan.dwg', mimeType: 'application/octet-stream', buffer: Buffer.from('AC1032 and more') });
     await said.getByText('That is a DWG').waitFor();
     await choose.setInputFiles(dxf); // brings the reader, and what only a DXF needs
-    await said.getByText('In the viewer now').waitFor();
+    await said.getByText('Now look it over.').waitFor();
     const sent = [];
     p.on('request', (r) => { if (!/^(blob|data):/.test(r.url())) sent.push(r.url()); });
     await p.context().setOffline(true);
     const files = [dxf, ...['public/samples/clinic-drawing/input.pdf', 'benchmark/drawings/08-plain.pdf', 'benchmark/drawings/03-busy.pdf'].map((f) => path.join(ROOT, f))]; // 08: corners that the browser's older geometry library fails on
     for (const f of files) {
       await choose.setInputFiles(f);
-      await said.getByText('In the viewer now').waitFor({ state: 'hidden' });
-      await said.getByText('In the viewer now').waitFor();
+      await said.getByText('Now look it over.').waitFor({ state: 'hidden' });
+      await said.getByText('Now look it over.').waitFor();
       await p.getByRole('tab', { name: 'Numbers' }).click();
       const { source, ...b } = JSON.parse(await numbers(p).inputValue());
       assert.deepEqual({ ...b, source: { ...source, read: '' } }, readByApp(f), path.basename(f));
@@ -404,7 +405,7 @@ if (STATIC) checks.push(
 
 if (!STATIC) checks.push(
   () => check('a photo and a description become models', async (p, { button }) => {
-    await p.goto(`${at}/`);
+    await p.goto(`${at}/objects/`);
     await p.locator('.drop input[type=file]').setInputFiles(path.join(ROOT, 'public/samples/mug.jpg'));
     await button(/^Generate model/).click();
     await p.locator('.log li').first().waitFor();
@@ -456,7 +457,7 @@ if (!STATIC) checks.push(
     await p.getByText(/closed format.*DXFOUT/).waitFor();
     await file.setInputFiles(dxf);
     await button(/^Read 2 floors/).click({ timeout: 90_000 });
-    await p.getByText('In the viewer now').waitFor({ timeout: 90_000 });
+    await p.getByText('Now look it over.').waitFor({ timeout: 90_000 });
     const { drawings } = await (await p.request.get(`${at}/api/read-drawing?kept=1`)).json(), d = drawings.find((x) => x.name === path.basename(dxf));
     const { building, sent } = await (await p.request.get(`${at}/api/read-drawing?id=${d.id}`)).json(), clinic = JSON.parse(read('public/samples/clinic.json'));
     const count = (b) => b.levels.map((l) => [l.outline.length, l.walls.length, l.openings.length, l.rooms.length]);
@@ -545,7 +546,7 @@ if (!STATIC) checks.push(
     for (const b of built) { assert.equal(b.levels.length, 2); assert.ok(b.levels.every((l) => l.walls.length > 3 && l.openings.length > 3)); assert.deepEqual(b.levels, built[0].levels, 'the same drawing gives the same building'); }
     await p.getByText(/^Kept on this computer/).click();
     await button(`Open ${path.basename(names[2])}`).click(); // a finished one opens in the viewer
-    await p.getByText('In the viewer now').waitFor();
+    await p.getByText('Now look it over.').waitFor();
     for (const d of done) await p.request.delete(`${at}/api/read-drawing?id=${d.id}`, { headers: { Origin: at } });
   }),
 );

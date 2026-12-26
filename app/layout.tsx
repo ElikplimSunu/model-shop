@@ -10,7 +10,7 @@ const mono = IBM_Plex_Mono({ variable: "--font-mono", subsets: ["latin"], weight
 
 export const metadata: Metadata = {
   title: { template: "%s · Model Shop", default: "Model Shop" }, // pages set their own name; the home page is the site name alone
-  description: "Turn a photo or a description into a 3D model you can turn, inspect and download.",
+  description: "Turn a building's floor plans into the building: in 3D at true size, with every room, wall, door and window measured.",
 };
 
 export const viewport: Viewport = {

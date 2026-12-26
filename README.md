@@ -1,11 +1,15 @@
 # Model Shop
 
-Turn a photo or a short description into a 3D model you can turn, inspect and download.
-Turn a building's measurements, or its CAD drawings (drawings made in computer-aided design software), into an exact 3D building at true size.
+Turn a building's floor plans (CAD drawings, made in computer-aided design software) into the building: in 3D at true size, with every room, wall, door and window measured, ready for Revit, Excel and energy programs.
+A photo or a short description of an object becomes a 3D model too.
 
 Model Shop is a web app that runs on your own computer and is reachable only from it.
 A smaller public copy, with the Buildings page and the assistant but no AI models, is at https://elikplimsunu.github.io/model-shop/.
 The heavy AI work runs on rented GPUs (graphics cards that do the maths for AI models) on [Modal](https://modal.com), plus two hosted services: NVIDIA's API for one picture model and the Claude API for reading drawings.
+
+**A drawing becomes a building** (read by Claude, or on your own computer with no AI)
+
+![The Buildings page: what was read from a clinic's drawing lies over the plan, the clinic turns in 3D at true size, its roof is lifted, its rooms are measured, and a scan of the floor shows one wall that was built elsewhere](docs/media/buildings.gif)
 
 **A photo becomes a 3D model**
 
@@ -14,10 +18,6 @@ The heavy AI work runs on rented GPUs (graphics cards that do the maths for AI m
 **A description becomes a picture you check, then a 3D model**
 
 ![The Objects page: a typed description becomes a picture, the picture is approved, and it becomes a 3D model](docs/media/words-to-3d.gif)
-
-**A drawing becomes a building** (read by Claude, or on your own computer with no AI)
-
-![The Buildings page: what was read from a clinic's drawing lies over the plan, the clinic turns in 3D at true size, its roof is lifted, its rooms are measured, and a scan of the floor shows one wall that was built elsewhere](docs/media/buildings.gif)
 
 ## Contents
 
@@ -37,21 +37,14 @@ The heavy AI work runs on rented GPUs (graphics cards that do the maths for AI m
 
 ## What it does
 
-The app has three pages, linked from the header. Switching pages never drops a model that is still being made: the run log and the job on the GPU live in the shared page frame.
+The app's pages are linked from the header. Switching pages never drops a model that is still being made: the run log and the job on the GPU live in the shared page frame.
 
-### Objects (`/`)
+### Buildings (`/`)
 
-- **Photo to 3D.** Drop in one JPG, PNG or WebP photo (up to 10 MB) of one object. You get a textured 3D model as a GLB file (a single-file 3D format that most 3D tools open).
-- **Description to 3D.** Describe one object in up to 500 characters. Your words first become a picture, and you check it before any 3D work starts. If the picture does not match, make another. If it does, it goes through the same path as a photo.
-- **Choose the picture model.** Z-Image Turbo (the default, on your own Modal GPU) or FLUX.1 [dev] (hosted by NVIDIA).
-- **Choose the 3D model.** TRELLIS.2 (the default), TRELLIS v1 or Hunyuan3D-2.1, each on its own GPU, so you can compare them on the same picture. A model whose address is not set up answers with an error; it never falls back to TRELLIS.2 quietly, so a comparison never compares TRELLIS.2 with itself.
-- **Draft or High** (TRELLIS.2 only). Draft is the everyday setting. High uses TRELLIS.2's finest pass and Microsoft's example export settings (1,000,000 faces and 4096 px textures, against 300,000 faces and 2048 px for Draft): finer detail, about 3 times the time and file size.
-- **Inspect.** Turn and zoom, turntable (a slow automatic spin), wireframe (shows the triangles the surface is made of), reset view. A line under the view shows the model's proportions (width, depth, height relative to each other: a generated model has no real size), its triangle count and its file size. The source photo stays pinned beside the model.
-- **Keep.** Download any result as `.glb`, open any `.glb` from your computer, and click back through every model made in this browser tab. A ready-made sample mug opens without a GPU.
-- **Honest waiting.** A clock shows the time spent so far. For TRELLIS.2 the page also shows the usual time window, for a cold GPU or a warm one, instead of a made-up progress bar.
-
-### Buildings (`/buildings`)
-
+- **From a drawing.** Upload a CAD drawing set as a PDF or a DXF (up to 200 MB). Claude Opus 5.5 reads it floor by floor into the same numbers, and the building appears in the viewer. You choose which floors to read, with a price shown before anything costly starts. Each floor gets a check picture: the reading drawn in colour over the original plan (blue walls, orange doors, purple windows, red furniture), so you can see at a glance what was read right and what was missed.
+- **A sample drawing, in one click.** No drawing set to hand? This opens our own made-up clinic, read from its PDF drawings with no AI and no key, with its check pictures beside it. It works in the static copy too.
+- **Check it on the drawing.** Every wall, door and window that was read says where it came from and whether a second sign in the drawing confirms it. **Check** lists the ones to look at, floor by floor, the longest walls first. Pick one and it is marked on the drawing itself, on the plan and in 3D.
+- **Correct it there too.** Press **Drawing** to see the reading lying over the sheet it came from. Click a wall, door or window to keep it, move it, resize it or delete it; draw a missing one; bring back a pair of lines the reader left out. Undo goes back step by step, and you can always return to what was first read. Corrections are saved with the drawing on your computer, and download as a checked reading (`.json`: the same numbers as everywhere here, with what a person looked at). **Accept this reading** puts your name and the date to exactly these numbers: any later change withdraws it. A one-page report to print says how each part was found, what a person checked and what is still in doubt, and gives no accuracy, since none was measured for your drawing. The name goes into the .ifc too. It is a statement and no digital signature: anyone can type a name. The keyboard works as well: arrows to go from part to part, Enter to keep, Delete to remove.
 - **A building typed as measurements.** You describe the building as numbers in metres, in JSON (a plain text format for structured data): the outline of each floor, the inside walls (each may give its own thickness), which walls are curved (`curves`: the wall's number, and how far its middle stands out from the straight line between its ends), a pitched roof (`roof`: the heights of its eaves and its ridge, and either which way the ridge runs, for a gable at each end, or `hip`, for a slope up from every wall), the doors and windows (a door may say how it opens), the floor heights, and optionally the grid lines. Code in `lib/building.ts` turns those numbers into exact walls, glass, window frames and floor slabs. No AI is involved here, so nothing is guessed. Three samples are built in: a studio, a two-bedroom bungalow and a two-storey house.
 - **Rooms.** Every space closed by walls is a room, listed with its area under its floor, and named from the labels in the numbers. A drawing's own room names and numbers are picked up from its text, with no AI. A room is measured to the inside faces of its walls, doorways closed; the floor's own area is measured inside the wall centrelines, so it is larger. Areas are exact for the numbers on the page. For a drawing they are only as good as the walls that were read: a missed wall turns two rooms into one, which then shows both names, and short notes inside a room can pass for its name.
 - **A floor plan with the rooms on it.** Switch the view from 3D to Plan to see one floor from above, to scale: walls at their thickness, windows, door openings, fittings, grid lines, and each room's number, name and area. Pick a room on the plan or in the list and it is marked in both. A room to check is highlighted in both. The plan can be made larger, and works with the arrow keys. A door is drawn with its swing when that is known, and as a gap when it is not.
@@ -64,14 +57,21 @@ The app has three pages, linked from the header. Switching pages never drops a m
 - **For Revit.** The `.ifc` download is IFC2X3, the open building-model format Revit links and opens. It carries what a Revit user sets out from: storeys at their levels, walls along their centrelines with a wall type per thickness, doors and windows sitting in holes in their walls (with the drawing's tag, and for a door its hinge side and swing), floor slabs, the flat roof, the rooms (number, name and area) and the grid lines. Stairs, furniture, the parapet, the ground and colours go in too, each as its own kind of IFC element, and each can be switched off under *What goes into the .ifc file* (the ground is off until you ask for it). Furniture is plain boxes, and its materials are the app's choice, not the drawing's. `tools/to_ifc.py` writes it with IfcOpenShell, on this machine, for free. Tested in Revit 2026.5 on 21 and 22 Nov 2026 with four buildings, up to twelve storeys: each opens as real Revit walls with their doors and windows in them and levels at the right heights. With the current grid, the house over a basement and the twelve-storey building each show one grid per line through every floor, and the house, linked into another project, gives its levels and grids to Copy/Monitor, which keeps watching them. Those tests were made before stairs, furniture, the parapet, the ground and colours were added; `tools/check_ifc.py` measures these in the file, and no Revit has opened them yet. Not yet tried in anyone else's Revit.
 - **For other building programs.** Under *What goes into the .ifc file* you can pick IFC4 in its Reference View, the kind made to be looked at, measured and checked rather than built on. Its walls have their doors and windows already cut out, and carry their length, width and height as quantities. Every file is checked here against that version's own rules and against the parts buildingSMART's definition of the view allows. It has not been through buildingSMART's own validation service, which needs an account.
 - **For the owner's handover.** Under *Codes and handover* you pick Uniclass or OmniClass, and every wall, door, window, slab and room gets a code in the `.ifc` file: one for each kind of part, and one by room name where you want it. The usual Uniclass codes are filled in, except for rooms; OmniClass codes you type yourself. **COBie tables** gives floors, rooms, door and window types and every door and window as an `.xlsx`, in COBie 2.4's sheets and columns, with n/a where the drawing says nothing (maker, warranty, serial number). **Choose an IDS file** checks the building's `.ifc` file against a buyer's own requirements and names each part that misses one. Not tried yet: the COBie file in an owner's own system, and an IDS file from a real buyer.
-- **A sample drawing, in one click.** No drawing set to hand? This opens our own made-up clinic, read from its PDF drawings with no AI and no key, with its check pictures beside it. It works in the static copy too.
-- **From a drawing.** Upload a CAD drawing set as a PDF or a DXF (up to 200 MB). Claude Opus 5.5 reads it floor by floor into the same numbers, and the building appears in the viewer. You choose which floors to read, with a price shown before anything costly starts. Each floor gets a check picture: the reading drawn in colour over the original plan (blue walls, orange doors, purple windows, red furniture), so you can see at a glance what was read right and what was missed.
-- **Check it on the drawing.** Every wall, door and window that was read says where it came from and whether a second sign in the drawing confirms it. **Check** lists the ones to look at, floor by floor, the longest walls first. Pick one and it is marked on the drawing itself, on the plan and in 3D.
 - **For a cost plan.** The `.xlsx` download lists floors, rooms, wall types, walls, doors and windows with their lengths, areas and volumes. The first sheet states the measuring rule for each number, every row says on which PDF page and where on the paper it was drawn, and totals are formulas.
 - **When a drawing is issued again.** Read the new issue, then choose the earlier one under **Changes**. The two are laid on each other by their grid letters, and every wall, door and window that is new, gone, moved or resized is listed, drawn on the plan (before dashed, now solid) and given as a spreadsheet with its place on the sheet. Differences under 5 cm are left out. *Try the sample drawing* has a second issue to try it on.
 - **When the building is not as it was drawn.** Under **Changes**, open a scan of one floor (`.ply` or `.xyz`, from a phone or a laser scanner). The page finds which way is up and lays the scan on the plan by itself, then lists every wall that stands more than 5 cm from its place (or 3, or 10), is missing, or was never drawn. Take each one into the model or leave it as drawn. The scan stays in the browser. Walls that the scan did not see well enough are counted, not guessed at; curved walls, doors and windows are not compared, and an outside wall seen from one side only is taken to be as thick as drawn. **No real scan has been tried yet:** the tests use made-up ones, with a scanner's scatter, of buildings with and without walls moved.
 - **For an energy model.** The `.gbxml` download is Green Building XML 7.03, which energy programs open: every room a closed box that shares its walls and floors with its neighbours, outside and inside surfaces told apart, doors and windows with their areas, turned to the north you set on the plan. It says nothing about materials, since a drawing does not give them. OpenStudio opens the demo building without a warning, and EnergyPlus runs a whole year on it (`uv run tools/check_gbxml.py`).
-- **Correct it there too.** Press **Drawing** to see the reading lying over the sheet it came from. Click a wall, door or window to keep it, move it, resize it or delete it; draw a missing one; bring back a pair of lines the reader left out. Undo goes back step by step, and you can always return to what was first read. Corrections are saved with the drawing on your computer, and download as a checked reading (`.json`: the same numbers as everywhere here, with what a person looked at). **Accept this reading** puts your name and the date to exactly these numbers: any later change withdraws it. A one-page report to print says how each part was found, what a person checked and what is still in doubt, and gives no accuracy, since none was measured for your drawing. The name goes into the .ifc too. It is a statement and no digital signature: anyone can type a name. The keyboard works as well: arrows to go from part to part, Enter to keep, Delete to remove.
+
+### Objects (`/objects`)
+
+- **Photo to 3D.** Drop in one JPG, PNG or WebP photo (up to 10 MB) of one object. You get a textured 3D model as a GLB file (a single-file 3D format that most 3D tools open).
+- **Description to 3D.** Describe one object in up to 500 characters. Your words first become a picture, and you check it before any 3D work starts. If the picture does not match, make another. If it does, it goes through the same path as a photo.
+- **Choose the picture model.** Z-Image Turbo (the default, on your own Modal GPU) or FLUX.1 [dev] (hosted by NVIDIA).
+- **Choose the 3D model.** TRELLIS.2 (the default), TRELLIS v1 or Hunyuan3D-2.1, each on its own GPU, so you can compare them on the same picture. A model whose address is not set up answers with an error; it never falls back to TRELLIS.2 quietly, so a comparison never compares TRELLIS.2 with itself.
+- **Draft or High** (TRELLIS.2 only). Draft is the everyday setting. High uses TRELLIS.2's finest pass and Microsoft's example export settings (1,000,000 faces and 4096 px textures, against 300,000 faces and 2048 px for Draft): finer detail, about 3 times the time and file size.
+- **Inspect.** Turn and zoom, turntable (a slow automatic spin), wireframe (shows the triangles the surface is made of), reset view. A line under the view shows the model's proportions (width, depth, height relative to each other: a generated model has no real size), its triangle count and its file size. The source photo stays pinned beside the model.
+- **Keep.** Download any result as `.glb`, open any `.glb` from your computer, and click back through every model made in this browser tab. A ready-made sample mug opens without a GPU.
+- **Honest waiting.** A clock shows the time spent so far. For TRELLIS.2 the page also shows the usual time window, for a cold GPU or a warm one, instead of a made-up progress bar.
 
 ### How it works (`/how-it-works`)
 
@@ -82,7 +82,7 @@ Explains in plain words how a drawing becomes a building and a photo becomes a m
 ```mermaid
 flowchart TB
   subgraph PC["Your computer, 127.0.0.1 only"]
-    B["Browser: the three pages. Buildings from numbers are built here."]
+    B["Browser: the pages. Buildings from numbers are built here."]
     subgraph NX["Next.js server"]
       GI["API route: /api/generate-image"]
       GM["API route: /api/generate-model"]
@@ -579,10 +579,10 @@ app/
   layout.tsx                    Page frame: fonts, tab titles, the shared header, the assistant
   assistant.tsx                 The Ask Model Shop panel, where the browser runtime mounts the chat
   workshop.tsx                  Header and page links; holds the run log and the GPU job across pages
-  page.tsx                      Objects page, with the waiting panel and run log
-  buildings/page.tsx            Buildings page: samples, the numbers editor, the floor summary, the assistant's page object
+  page.tsx, buildings/page.tsx  Buildings page, where the app opens: samples, the numbers editor, the floor summary, the assistant's page object
   buildings/page.test.tsx       Tests the page object the assistant works through
   buildings/layout.tsx          The Buildings tab title
+  objects/page.tsx              Objects page, with the waiting panel and run log
   how-it-works/page.tsx         How it works page
   how-it-works/measured.ts      Its scores and times, which a test compares with this file
   api/generate-image/route.ts   Description to picture (Z-Image Turbo or FLUX.1 [dev])

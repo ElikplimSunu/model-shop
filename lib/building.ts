@@ -544,3 +544,5 @@ export const SAMPLES: Building[] = [
     }],
   },
 ];
+
+export const FIRST = SAMPLES.length - 1; // the one the page opens with: the hipped roof shows more of what it can do than a box

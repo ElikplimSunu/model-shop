@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { WhatItReads } from './Reading';
 
 const API = '/api/read-drawing';
 export type Wrong = { name: string; why: string };
@@ -48,10 +49,13 @@ export default function AddDrawings({ all, sending, stays, setStays, readers, no
         <input type="file" multiple accept="application/pdf,.pdf,.dxf,.dwg" className="sr-only" disabled={!!sending}
           onChange={(e) => { upload([...e.target.files ?? []]); e.target.value = ''; }} />
         <strong>{sending || (all ? 'Choose drawing sets (PDF or DXF)' : 'Choose a drawing set (PDF or DXF)')}</strong>
-        <small>{here ? 'A scan works too, with more to check.' : 'CAD drawings, not scans.'} {all ? 'Choose as many as you like.' : 'Several can wait in line.'}</small>
+        <small>{here ? 'Floor plans from a CAD program. A scan works too, with more to check.' : 'Floor plans from a CAD program, not a scan.'} {all ? 'Choose as many as you like.' : 'Several can wait in line.'}</small>
       </label>
       {here ? (
-        <p className="hint">{noAi && 'No AI is set up in this copy of the app. '}Nothing is sent anywhere, and it is free. Walls, doors and windows are measured from the drawing&apos;s own lines, with no AI. Each plan needs a title, such as First floor plan, and its dimensions. Where the file holds its words as shapes they are recognised first, which takes some 10 seconds a page. Expect more to correct: on real plans it misses about half the doors, takes some desks and stairs for walls, and reads no furniture.</p>
+        <>
+          <p className="hint">{noAi && 'No AI is set up in this copy of the app. '}Nothing is sent anywhere, and it is free.</p>
+          <WhatItReads shapes />
+        </>
       ) : (
         <>
           <p className="hint"><b>What is sent:</b> a picture of each page whose own titles do not say what it is, then a larger one of each floor you choose, with words from the drawing. <b>To:</b> {readers?.join(', and ') ?? 'the AI model this app is set up with'}.{(!readers || readers.some((r) => r.includes('Anthropic'))) && ' Anthropic keeps what it is sent for up to 30 days.'} <b>What stays here:</b> the drawing file itself and the finished building.</p>

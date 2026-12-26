@@ -398,19 +398,19 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
         <button type="button" onClick={() => controls.current?.reset()}>Reset view</button>
         <small>Grid: 1 m squares</small>
         </>}
-        <span className="get">
-          <span aria-hidden="true">Download</span>
-          <button type="button" aria-label="Download .glb" onClick={saveScene}>.glb</button>
-          <button type="button" aria-label="Download .gbxml" onClick={() => { save(toGbXml(b), 'gbxml'); const { doubts } = energyOf(b); setIfc(doubts.length ? `Check in the .gbxml file. ${doubts.join('. ')}.` : null); }}
-            title="For energy programs: closed rooms, their walls, floors and roofs, doors and windows. No materials: a drawing does not give them.">.gbxml</button>
-          <button type="button" aria-label="Download the quantities as .xlsx" onClick={() => save([workbook(tablesOf(b))], 'xlsx')}
-            title="Quantities for a spreadsheet: floors, rooms, walls by type, doors and windows, each with its measuring rule and where it was drawn.">.xlsx</button>
+        <span className="get" role="group" aria-label="Download">
+          <span aria-hidden="true">Download for</span>
           {!STATIC && ( /* the IFC is written by the server; the static copy has none */
-            <button type="button" aria-label="Download .ifc" onClick={downloadIfc} disabled={ifc === 'busy'}
+            <button type="button" onClick={downloadIfc} disabled={ifc === 'busy'}
               title="For Revit and other building programs: storeys, walls with their thickness, doors, windows, floors, roof, rooms and grid lines, and what is ticked under What goes into the .ifc file.">
-              {ifc === 'busy' ? 'Making .ifc…' : '.ifc'}
+              {ifc === 'busy' ? 'Making .ifc…' : <>Revit <small>.ifc</small></>}
             </button>
           )}
+          <button type="button" onClick={() => save([workbook(tablesOf(b))], 'xlsx')}
+            title="Quantities for a spreadsheet: floors, rooms, walls by type, doors and windows, each with its measuring rule and where it was drawn.">Excel <small>.xlsx</small></button>
+          <button type="button" onClick={() => { save(toGbXml(b), 'gbxml'); const { doubts } = energyOf(b); setIfc(doubts.length ? `Check in the .gbxml file. ${doubts.join('. ')}.` : null); }}
+            title="For energy programs: closed rooms, their walls, floors and roofs, doors and windows. No materials: a drawing does not give them.">Energy <small>.gbxml</small></button>
+          <button type="button" onClick={saveScene} title="The building as it looks here, for Blender, PowerPoint and other programs that open 3D models.">3D <small>.glb</small></button>
         </span>
         {ifc && ifc !== 'busy' && <p role="alert">{ifc}</p>}
       </div>
