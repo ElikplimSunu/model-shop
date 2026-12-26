@@ -67,10 +67,13 @@ with tempfile.TemporaryDirectory() as d:
 
     def same(p, q, tol):
         return min(max(math.dist(p[0], q[0]), math.dist(p[1], q[1])), max(math.dist(p[0], q[1]), math.dist(p[1], q[0]))) < tol
+
+    def alike(w, r, tol):
+        return len(w) == len(r) and all(any(same(p, q, tol) for q in r) for p in w)
     for lv, back in zip(b['levels'], got['levels'], strict=True):
         (want_lines, want), (lines, read) = parts(lv), parts(back)
         for what, w, r, tol in (('walls', want_lines, lines, 0.15), ('doors', want['door'], read['door'], 0.06), ('windows', want['window'], read['window'], 0.06)):
-            assert len(w) == len(r) and all(any(same(p, q, tol) for q in r) for p in w), (lv['name'], what, w, r)
+            assert alike(w, r, tol), (lv['name'], what, w, r)
         print(f"ok  {lv['name']} from its lines alone: {len(lines)} walls, {len(read['door'])} doors, {len(read['window'])} windows, none missing or extra")
 
     # the page's saved sample is this reading, not an older one
@@ -79,5 +82,8 @@ with tempfile.TemporaryDirectory() as d:
         saved.mkdir(exist_ok=True)
         for f in ('input.pdf', 'building.json', 'check-0.jpg', 'check-1.jpg'):
             shutil.copy(job.dir / f, saved / f)
-    assert json.loads((saved / 'building.json').read_text()) == got, 'the saved sample is out of date: run this with --save'
+    old = json.loads((saved / 'building.json').read_text())
+    for lv, back in zip(old['levels'], got['levels'], strict=True):  # to 5 mm: another computer may round the last digit otherwise
+        (l0, o0), (l1, o1) = parts(lv), parts(back)
+        assert alike(l0, l1, 0.005) and all(alike(o0[k], o1[k], 0.005) for k in o0), 'the saved sample is out of date: run this with --save'
     print("ok  the page's saved sample is the same reading")
