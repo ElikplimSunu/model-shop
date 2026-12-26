@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12,<3.15"
-# dependencies = ["anthropic==2.4.0", "ezdxf==1.4.5", "pdfplumber==0.11.10", "pillow==13.0.0", "rapidocr==3.10.1", "onnxruntime==1.28.0", "reportlab==5.1.0", "shapely==2.2.0"]
+# dependencies = ["anthropic==2.4.0", "ezdxf==1.4.5", "pdfplumber==0.11.10", "pypdfium2==5.16.1", "pillow==13.0.0", "rapidocr==3.10.1", "onnxruntime==1.28.0", "reportlab==5.1.0", "shapely==2.2.0"]
 # ///
 """Reads an architectural drawing set (a CAD PDF with a text layer, or a DXF) into a Model Shop building, with Claude.
 
@@ -552,7 +552,7 @@ def together(words):
 
 def turned_words(page, there, turn):
     """The words of a turned page: those written along the plan, which are level there, and those that were level on the sheet."""
-    return level_words(there) + [w for g in together(level_words(page)) for w in moved(g, page, there, turn)]
+    return level_words(there) + [w for w in pdf_walls.words_on(there) if not w['upright']] + [w for g in together(level_words(page)) for w in moved(g, page, there, turn)]
 
 
 TURNED, TURNING = {}, threading.Lock()
@@ -792,7 +792,7 @@ def within(words, box):
 
 
 def words_in(pdf, page, plan, box):
-    return within(turned_words(pdf.pages[plan['page'] - 1], page, plan['turn']) if plan.get('turn') else page.extract_words(extra_attrs=['size', 'upright']), box)
+    return within(turned_words(pdf.pages[plan['page'] - 1], page, plan['turn']) if plan.get('turn') else pdf_walls.words_on(page), box)
 
 
 def find_floor(pdf, plan, own=None):
@@ -999,7 +999,7 @@ def clean_walls(d, note):
             else:
                 o['kind'] = 'door'
                 o.update({k: op[k] for k, ok in HOW.items() if op.get(k) in ok})
-            o.update({k: op[k] for k in ('from', 'sure') if k in op})
+            o.update({k: op[k] for k in ('from', 'sure', 'framed') if k in op})
             lv['openings'].append(o)
         except (ValueError, TypeError, IndexError, KeyError):
             dropped += 1
@@ -1558,7 +1558,7 @@ def run(job, a):
 
     keep = ('lines', 'pages', 'seen', 'scan', 'warning', 'left_out', 'floors', 'estimate', 'project')
     saved = {'how': how, 'floors': floors, 'legends': legends, 'project': project, 'dxf': bool(said), 'shared': lx is not None and ly is not None, 's': {k: job.s[k] for k in keep if k in job.s},
-             'openings': [[*key, sorted(sizes)] for key, sizes in said_up['openings'].items()]}
+             'openings': [[*key, sorted(sizes)] for key, sizes in said_up['openings'].items()], 'sides': said_up['sides']}
     job.keep('steps.json', saved)
     run_floors(job, a, pdf, saved)
 
@@ -1626,7 +1626,7 @@ def run_floors(job, a, pdf, saved):
     # 5. stack: one level per chosen floor, in level order; a failed floor keeps its place with the outline below or above it
     slab = 0.2
     import levels as heights, read_lines  # tools/levels.py, tools/read_lines.py
-    drawn_up = {'openings': {(name, kind): sizes for name, kind, sizes in saved.get('openings', [])}}
+    drawn_up = {'openings': {(name, kind): sizes for name, kind, sizes in saved.get('openings', [])}, 'sides': saved.get('sides', [])}
     thick = read_lines.wall_types([lv for lv, _ in results.values()], statistics.median([t for _, t in results.values() if t] or [0.2]))
     levels = []
     for j in chosen:
@@ -1648,7 +1648,8 @@ def run_floors(job, a, pdf, saved):
         lv['openings'] = [{**o, 'height': round(min(o['height'], h - o.get('sill', 0)), 3)} for o in lv['openings'] if h - o.get('sill', 0) > 0.3]
         levels.append({'name': f['name'], 'height': h, **({'assumed': True} if f.get('guessed') else {}), **lv})
     app = json.loads((Path(__file__).resolve().parent.parent / 'package.json').read_text())['version']
-    building = {'name': project or 'Building from a drawing', 'source': {'file': hashlib.sha256((job.dir / ('input.dxf' if saved['dxf'] else 'input.pdf')).read_bytes()).hexdigest(), **({'type': 'DXF'} if saved['dxf'] else {}), 'app': app, 'read': time.strftime('%Y-%m-%d'), 'ai': not a.lines}, 'wallThickness': round(thick, 3), 'slab': slab, 'levels': levels,
+    named = Path((job.dir / 'name.txt').read_text(encoding='utf-8', errors='replace')).stem[:80] if (job.dir / 'name.txt').exists() else ''  # the file, as the person called it
+    building = {'name': project or named or 'Building from a drawing', 'source': {'file': hashlib.sha256((job.dir / ('input.dxf' if saved['dxf'] else 'input.pdf')).read_bytes()).hexdigest(), **({'type': 'DXF'} if saved['dxf'] else {}), 'app': app, 'read': time.strftime('%Y-%m-%d'), 'ai': not a.lines}, 'wallThickness': round(thick, 3), 'slab': slab, 'levels': levels,
                 'grids': grid_lines([floors[j] for j in chosen], saved['shared'] and not job.s.get('warning'))}
     if floors[chosen[0]]['level'] < 0:
         building['base'] = floors[chosen[0]]['level']

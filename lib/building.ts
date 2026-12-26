@@ -1,6 +1,6 @@
 // A building described as numbers (metres), turned into exact pieces for the 3D view.
 // Generative models guess shapes; drawings carry measurements, so buildings are built, not generated.
-import { hipped, shared, square, trim } from './hip.ts';
+import { hipped, shared, square, trim, winged } from './hip.ts';
 
 export type Point = [number, number]; // plan coordinates in metres: x to the right, y up the sheet (north)
 
@@ -39,7 +39,7 @@ export type Level = {
   outline: Point[]; // exterior wall centrelines, as a closed loop
   sides?: number[]; // thickness of each outside wall, in the outline's order, when they are not all the building's
   walls?: [Point, Point, number?, Mark?][]; // interior walls, centrelines; an optional third number is that wall's own thickness
-  maybe?: [Point, Point, number][]; // pairs of lines the reader took for furniture and left out: not built, but a person may want one back
+  maybe?: [Point, Point, number, 'door'?][]; // what the reader left out, not built, but a person may want it back: pairs of lines taken for furniture, and doors with no wall to stand in
   curves?: { wall: number; bow: number }[]; // walls that are arcs, numbered as openings number them; bow: how far the wall's middle stands to the left of the straight line from its start to its end, in metres (to the right when negative)
   openings?: Opening[];
   fixtures?: Fixture[];
@@ -73,7 +73,7 @@ export type Building = {
 };
 
 /** Heights in metres from the ground floor (0). Eaves: where the underside of the roof meets the line of the outside walls. Ridge: the very top. */
-export type Roof = { eaves: number; ridge: number; along?: 'x' | 'y'; hip?: true; overhang?: number }; // hip: it slopes up from every outside wall, equally steep; along: which way the ridge runs on the plan, over the middle of the top floor; overhang: how far it goes past the walls all round
+export type Roof = { eaves: number; ridge: number; along?: 'x' | 'y'; hip?: true; wings?: true; overhang?: number }; // hip: it slopes up from every outside wall, equally steep; wings: each wing of the plan has a ridge of its own and a gable at its end; along: which way the ridge runs on the plan, over the middle of the top floor (with wings: of the widest one); overhang: how far it goes past the walls all round
 
 // Three.js space: x = plan x, y = up, z = -plan y (so north stays up the screen from above).
 export type Piece =
@@ -227,7 +227,7 @@ export function problems(b: Building): string[] {
     (lv.walls ?? []).forEach((w, wi) => {
       if (w.length > 4 || (w.length >= 3 && !(Number.isFinite(w[2]) && w[2]! > 0))) out.push(`${where}, inside wall ${wi + 1}: the third number is its thickness, a positive number of metres.`);
     });
-    if (lv.maybe !== undefined && !(Array.isArray(lv.maybe) && lv.maybe.every((w) => Array.isArray(w) && w.length === 3 && [...(w[0] ?? []), ...(w[1] ?? []), w[2]].every(Number.isFinite)))) out.push(`${where}: maybe must be a list of [[x, y], [x, y], thickness], in metres.`);
+    if (lv.maybe !== undefined && !(Array.isArray(lv.maybe) && lv.maybe.every((w) => Array.isArray(w) && (w.length === 3 || (w.length === 4 && w[3] === 'door')) && [...(w[0] ?? []), ...(w[1] ?? []), w[2]].every(Number.isFinite)))) out.push(`${where}: maybe must be a list of [[x, y], [x, y], thickness], in metres, with 'door' after it for a door in no wall.`);
     if (lv.sheet !== undefined && !(lv.sheet && [...(lv.sheet.size ?? []), ...(lv.sheet.at ?? []), lv.sheet.scale, lv.sheet.picture].filter(Number.isFinite).length === 6 && lv.sheet.scale > 0)) out.push(`${where}: sheet says where the plan is on the drawing; leave it as it was read, or take it out.`);
     if (lv.curves !== undefined && !Array.isArray(lv.curves)) return out.push(`${where}: curves must be a list of { wall, bow }.`);
     const straight = wallsOf({ ...lv, curves: undefined }), bent = new Set<number>();
@@ -265,8 +265,9 @@ export function problems(b: Building): string[] {
   });
   if (b.roof !== undefined && !out.length) {
     const r = b.roof, top = ceilingOf(b);
-    if (!r || ![r.eaves, r.ridge, r.overhang ?? 0].every(Number.isFinite) || !(r.hip === true || ['x', 'y'].includes(r.along!)) || (r.overhang ?? 0) < 0) out.push('roof: needs eaves and ridge, heights in metres from the ground floor, and along, "x" or "y", the way the ridge runs, or hip, true.');
-    else if (r.hip && (b.levels[b.levels.length - 1].curves?.length || !square(b.levels[b.levels.length - 1].outline))) out.push('roof: a hipped roof needs a top floor with straight outside walls and square corners.');
+    if (!r || ![r.eaves, r.ridge, r.overhang ?? 0].every(Number.isFinite) || !(r.hip === true || r.wings === true || ['x', 'y'].includes(r.along!)) || (r.along !== undefined && !['x', 'y'].includes(r.along)) || (r.hip && r.wings) || (r.overhang ?? 0) < 0) out.push('roof: needs eaves and ridge, heights in metres from the ground floor, and along, "x" or "y", the way the ridge runs, or hip, true, or wings, true.');
+    else if ((r.hip || r.wings) && (b.levels[b.levels.length - 1].curves?.length || !square(b.levels[b.levels.length - 1].outline))) out.push(`roof: a ${r.hip ? 'hipped roof' : 'roof with wings'} needs a top floor with straight outside walls and square corners.`);
+    else if (r.wings && !winged(b.levels[b.levels.length - 1].outline, 0, r.along)) out.push('roof: two wings in one line are not equally wide here, so a gable would stand over the inside of the building. Take hip, true, instead.');
     else if (r.eaves < top - 1e-9) out.push(`roof: the eaves are below the top floor's ceiling, which is ${top.toFixed(2)} m from the ground floor.`);
     else if (r.ridge < r.eaves + ROOF + 0.1) out.push(`roof: the ridge must be at least ${(ROOF + 0.1).toFixed(1)} m above the eaves.`);
     else if (b.parapet || b.balustrade) out.push('roof: a pitched roof has no parapet or balustrade. Take one or the other out.');
@@ -296,7 +297,7 @@ type Sloping = { points: P3[]; faces: number[][] };
 /** A pitched roof: its slopes, and what of the outside walls stands between the top floor's ceiling and the roof. */
 export function roofOf(b: Building): { slopes: (Sloping & { outline: Point[]; area: number; low: (p: Point) => number })[]; gables: (Sloping & { wall: number })[]; under: (p: Point) => number } | null {
   if (!b.roof) return null;
-  if (b.roof.hip) return hipOf(b, b.roof);
+  if (b.roof.hip || b.roof.wings) return hipOf(b, b.roof);
   const { eaves, ridge, along, overhang = 0.4 } = b.roof, top = b.levels[b.levels.length - 1], line = outlineOf(top), axis = along === 'x' ? 1 : 0, vs = line.map((p) => p[axis]);
   const [lo, hi] = [Math.min(...vs), Math.max(...vs)], mid = (lo + hi) / 2, half = (hi - lo) / 2, fall = (ridge - ROOF - eaves) / half;
   const under = (p: Point) => ridge - ROOF - fall * Math.abs(p[axis] - mid), over = (p: Point) => under(p) + ROOF;
@@ -314,9 +315,9 @@ export function roofOf(b: Building): { slopes: (Sloping & { outline: Point[]; ar
   return { slopes, gables, under };
 }
 
-/** A roof that slopes up from every outside wall, with a valley where two wings meet. */
-function hipOf(b: Building, { eaves, ridge, overhang = 0.4 }: Roof): NonNullable<ReturnType<typeof roofOf>> {
-  const top = b.levels[b.levels.length - 1], o = overhang + b.wallThickness / 2, ceiling = ceilingOf(b), { faces, half } = hipped(top.outline, o), fall = (ridge - ROOF - eaves) / half;
+/** A roof that slopes up from every outside wall, or one with a gable at the end of each wing: with a valley where two wings meet. */
+function hipOf(b: Building, { eaves, ridge, along, wings, overhang = 0.4 }: Roof): NonNullable<ReturnType<typeof roofOf>> {
+  const top = b.levels[b.levels.length - 1], o = overhang + b.wallThickness / 2, ceiling = ceilingOf(b), { faces, half } = (wings && winged(top.outline, o, along)) || hipped(top.outline, o), fall = (ridge - ROOF - eaves) / half;
   const planes = faces.map((f) => ({ ...f, low: (p: Point) => eaves + fall * (f.inward(p) - o) }));
   const slopes = planes.map(({ outline, low }) => ({ outline, ...between(outline, low, (p) => low(p) + ROOF), area: area(outline) * Math.hypot(1, fall), low }));
   const gables = outsideOf(top).flatMap((w, wall) => {
@@ -331,7 +332,7 @@ const within = (ring: Point[], [x, y]: Point) => ring.reduce((n, p, i) => { cons
  * Cut each wall into solid boxes around its openings. Walls are extended by half their thickness at
  * both ends so corners close; lengths in the spec are centreline lengths, as on most dimension strings.
  */
-export function pieces(b: Building): Piece[] {
+export function pieces(b: Building, covered = false): Piece[] {
   const t = b.wallThickness;
   const slab = b.slab ?? 0.2;
   const F = 0.05; // window frame width
@@ -349,9 +350,12 @@ export function pieces(b: Building): Piece[] {
       center: [w.from[0] + Math.cos(th) * c, at + (y0 + y1) / 2, -(w.from[1] + Math.sin(th) * c)],
     });
   };
+  // covered: the outside walls go on past the edge of each slab, which ends on their centrelines, as they do on a real house. A millimetre short of its faces, so none lies in the plane of another.
+  const cover = (lv: Level, at: number, roof = false) => covered && outsideOf(lv).forEach((w) => { const [r0, r1] = runOf(w, t); box(w, at, -r0, w.length + r1, 0.001 - slab, -0.001, 'wall', w.thickness ?? t, roof); });
   let floor = b.base ?? 0;
   b.levels.forEach((lv) => {
     out.push({ kind: 'slab', outline: outlineOf(lv), y: floor - slab, thickness: slab });
+    cover(lv, floor);
     wallsOf(lv).forEach((w, wi) => {
       const holes = (lv.openings ?? []).filter((o) => o.wall === wi).sort((a, z) => a.at - z.at);
       const run = runOf(w, t);
@@ -397,6 +401,7 @@ export function pieces(b: Building): Piece[] {
     return out;
   }
   out.push({ kind: 'slab', outline: outlineOf(top), y: floor - slab, thickness: slab, roof: true }); // flat roof
+  cover(top, floor, true);
   if (b.parapet) for (const w of outsideOf(top)) { // round the roof edge, on top of the roof slab
     const [r0, r1] = runOf(w, t);
     box(w, floor, -r0, w.length + r1, 0, b.parapet, 'wall', w.thickness ?? t, true);
@@ -543,4 +548,51 @@ export const SAMPLES: Building[] = [
       ],
     }],
   },
+  {
+    name: 'House with two gabled wings',
+    wallThickness: 0.25,
+    roof: { eaves: 5.7, ridge: 8.6, wings: true, overhang: 0.4 },
+    levels: [
+      {
+        name: 'Ground', height: 2.7,
+        outline: [[0, 0], [13, 0], [13, 6.6], [6, 6.6], [6, 11.4], [0, 11.4]],
+        walls: [[[6, 0], [6, 6.6], 0.12], [[0, 6.6], [6, 6.6], 0.12], [[9.2, 0], [9.2, 6.6], 0.12]],
+        rooms: [{ name: 'Living room', at: [3, 3.3] }, { name: 'Kitchen', at: [3, 9] }, { name: 'Hall', at: [6.6, 1] }, { name: 'Dining room', at: [11.1, 3.3] }],
+        fixtures: [{ kind: 'stair', at: [8.6, 3.9], size: [1, 3.4], from: 0, to: 2.9 }],
+        openings: [
+          { wall: 0, at: 6.9, width: 1, height: 2.1, kind: 'door', door: 'single', hinge: 'start', opens: 'left' },
+          { wall: 0, at: 1.8, width: 2.4, height: 1.4, sill: 0.8, kind: 'window' },
+          { wall: 0, at: 10.2, width: 1.8, height: 1.4, sill: 0.8, kind: 'window' },
+          { wall: 1, at: 2.2, width: 2.2, height: 2.1, sill: 0.1, kind: 'window' },
+          { wall: 2, at: 1.2, width: 1.8, height: 1.4, sill: 0.8, kind: 'window' },
+          { wall: 3, at: 1.4, width: 1.8, height: 2.1, kind: 'door', door: 'double', opens: 'right' },
+          { wall: 4, at: 2.1, width: 1.8, height: 1.2, sill: 1, kind: 'window' },
+          { wall: 5, at: 7.2, width: 1.8, height: 1.4, sill: 0.8, kind: 'window' },
+          { wall: 6, at: 1, width: 0.9, height: 2.1, kind: 'door', door: 'single', hinge: 'start', opens: 'left' },
+          { wall: 7, at: 4.4, width: 0.9, height: 2.1, kind: 'door', door: 'single', hinge: 'end', opens: 'left' },
+          { wall: 8, at: 1, width: 0.9, height: 2.1, kind: 'door', door: 'single', hinge: 'start', opens: 'right' },
+        ],
+      },
+      {
+        name: 'First floor', height: 2.6,
+        outline: [[0, 0], [13, 0], [13, 6.6], [6, 6.6], [6, 11.4], [0, 11.4]],
+        walls: [[[6, 0], [6, 6.6], 0.12], [[0, 6.6], [6, 6.6], 0.12], [[9.2, 0], [9.2, 6.6], 0.12]],
+        rooms: [{ name: 'Bedroom 1', at: [3, 3.3] }, { name: 'Bedroom 2', at: [3, 9] }, { name: 'Landing', at: [6.6, 1] }, { name: 'Bedroom 3', at: [11.1, 3.3] }],
+        openings: [
+          { wall: 0, at: 2.1, width: 1.8, height: 1.2, sill: 0.9, kind: 'window' },
+          { wall: 0, at: 6.9, width: 1, height: 1.2, sill: 0.9, kind: 'window' },
+          { wall: 0, at: 10.2, width: 1.8, height: 1.2, sill: 0.9, kind: 'window' },
+          { wall: 1, at: 2.4, width: 1.8, height: 1.2, sill: 0.9, kind: 'window' },
+          { wall: 3, at: 1.6, width: 1.4, height: 1.2, sill: 0.9, kind: 'window' },
+          { wall: 4, at: 2.1, width: 1.8, height: 1.2, sill: 0.9, kind: 'window' },
+          { wall: 5, at: 7.2, width: 1.8, height: 1.2, sill: 0.9, kind: 'window' },
+          { wall: 6, at: 1, width: 0.9, height: 2.1, kind: 'door', door: 'single', hinge: 'start', opens: 'left' },
+          { wall: 7, at: 4.4, width: 0.9, height: 2.1, kind: 'door', door: 'single', hinge: 'end', opens: 'left' },
+          { wall: 8, at: 1, width: 0.9, height: 2.1, kind: 'door', door: 'single', hinge: 'start', opens: 'right' },
+        ],
+      },
+    ],
+  },
 ];
+
+export const FIRST = SAMPLES.length - 1; // the one the page opens with: a house shows more of what it can do than a box

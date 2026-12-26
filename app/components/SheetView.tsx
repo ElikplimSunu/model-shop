@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import Stroke from './Stroke';
 import { wallsOf, type Building, type Point } from '@/lib/building';
-import { accept, addOpening, addWall, along, ends, markOf, moveWall, nameOf, remove, same, setOpening, snap, toCheck, type Part } from '@/lib/edit';
+import { accept, addOpening, addWall, along, ends, loose, markOf, moveWall, nameOf, remove, same, setOpening, snap, toCheck, type Part } from '@/lib/edit';
 
 export type Tool = 'wall' | 'door' | 'window' | null;
 type Grip = 'whole' | 'from' | 'to';
@@ -158,7 +158,7 @@ export default function SheetView({ b, level, src, zoom, part, setPart, tool, se
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={stop} onKeyDown={key}>
         <image href={src} x={ox} y={oy} width={sheet.size[0] * f} height={sheet.size[1] * f} />
         {parts.map((p, n) => {
-          const line = ends(lv, p), m = markOf(lv, p), check = m?.sure === false && !m.checked, w = Math.max(3, thick(p) * k);
+          const line = ends(lv, p), m = markOf(lv, p), check = (m?.sure === false && !m.checked) || loose(lv, p), w = Math.max(3, thick(p) * k);
           const at4 = { of: line, X, Y }, name = nameOf(lv, p);
           const kind = p.kind === 'opening' ? (lv.openings![p.i].kind === 'window' ? 'window' : 'door') : p.kind;
           return (

@@ -1,11 +1,15 @@
 # Model Shop
 
-Turn a photo or a short description into a 3D model you can turn, inspect and download.
-Turn a building's measurements, or its CAD drawings (drawings made in computer-aided design software), into an exact 3D building at true size.
+Turn a building's floor plans (CAD drawings, made in computer-aided design software) into the building: in 3D at true size, with every room, wall, door and window measured, ready for Revit, Excel and energy programs.
+A photo or a short description of an object becomes a 3D model too.
 
 Model Shop is a web app that runs on your own computer and is reachable only from it.
 A smaller public copy, with the Buildings page and the assistant but no AI models, is at https://elikplimsunu.github.io/model-shop/.
 The heavy AI work runs on rented GPUs (graphics cards that do the maths for AI models) on [Modal](https://modal.com), plus two hosted services: NVIDIA's API for one picture model and the Claude API for reading drawings.
+
+**A drawing becomes a building** (read by Claude, or on your own computer with no AI)
+
+![The Buildings page: what was read from a clinic's drawing lies over the plan, the clinic turns in 3D at true size, its roof is lifted, its rooms are measured, and a scan of the floor shows one wall that was built elsewhere](docs/media/buildings.gif)
 
 **A photo becomes a 3D model**
 
@@ -14,10 +18,6 @@ The heavy AI work runs on rented GPUs (graphics cards that do the maths for AI m
 **A description becomes a picture you check, then a 3D model**
 
 ![The Objects page: a typed description becomes a picture, the picture is approved, and it becomes a 3D model](docs/media/words-to-3d.gif)
-
-**A drawing becomes a building** (read by Claude, or on your own computer with no AI)
-
-![The Buildings page: what was read from a clinic's drawing lies over the plan, the clinic turns in 3D at true size, its roof is lifted, its rooms are measured, and a scan of the floor shows one wall that was built elsewhere](docs/media/buildings.gif)
 
 ## Contents
 
@@ -37,22 +37,15 @@ The heavy AI work runs on rented GPUs (graphics cards that do the maths for AI m
 
 ## What it does
 
-The app has three pages, linked from the header. Switching pages never drops a model that is still being made: the run log and the job on the GPU live in the shared page frame.
+The app's pages are linked from the header. Switching pages never drops a model that is still being made: the run log and the job on the GPU live in the shared page frame.
 
-### Objects (`/`)
+### Buildings (`/`)
 
-- **Photo to 3D.** Drop in one JPG, PNG or WebP photo (up to 10 MB) of one object. You get a textured 3D model as a GLB file (a single-file 3D format that most 3D tools open).
-- **Description to 3D.** Describe one object in up to 500 characters. Your words first become a picture, and you check it before any 3D work starts. If the picture does not match, make another. If it does, it goes through the same path as a photo.
-- **Choose the picture model.** Z-Image Turbo (the default, on your own Modal GPU) or FLUX.1 [dev] (hosted by NVIDIA).
-- **Choose the 3D model.** TRELLIS.2 (the default), TRELLIS v1 or Hunyuan3D-2.1, each on its own GPU, so you can compare them on the same picture. A model whose address is not set up answers with an error; it never falls back to TRELLIS.2 quietly, so a comparison never compares TRELLIS.2 with itself.
-- **Draft or High** (TRELLIS.2 only). Draft is the everyday setting. High uses TRELLIS.2's finest pass and Microsoft's example export settings (1,000,000 faces and 4096 px textures, against 300,000 faces and 2048 px for Draft): finer detail, about 3 times the time and file size.
-- **Inspect.** Turn and zoom, turntable (a slow automatic spin), wireframe (shows the triangles the surface is made of), reset view. A line under the view shows the model's proportions (width, depth, height relative to each other: a generated model has no real size), its triangle count and its file size. The source photo stays pinned beside the model.
-- **Keep.** Download any result as `.glb`, open any `.glb` from your computer, and click back through every model made in this browser tab. A ready-made sample mug opens without a GPU.
-- **Honest waiting.** A clock shows the time spent so far. For TRELLIS.2 the page also shows the usual time window, for a cold GPU or a warm one, instead of a made-up progress bar.
-
-### Buildings (`/buildings`)
-
-- **A building typed as measurements.** You describe the building as numbers in metres, in JSON (a plain text format for structured data): the outline of each floor, the inside walls (each may give its own thickness), which walls are curved (`curves`: the wall's number, and how far its middle stands out from the straight line between its ends), a pitched roof (`roof`: the heights of its eaves and its ridge, and either which way the ridge runs, for a gable at each end, or `hip`, for a slope up from every wall), the doors and windows (a door may say how it opens), the floor heights, and optionally the grid lines. Code in `lib/building.ts` turns those numbers into exact walls, glass, window frames and floor slabs. No AI is involved here, so nothing is guessed. Three samples are built in: a studio, a two-bedroom bungalow and a two-storey house.
+- **From a drawing.** Upload a CAD drawing set as a PDF or a DXF (up to 200 MB). Claude Opus 5.5 reads it floor by floor into the same numbers, and the building appears in the viewer. You choose which floors to read, with a price shown before anything costly starts. Each floor gets a check picture: the reading drawn in colour over the original plan (blue walls, orange doors, purple windows, red furniture), so you can see at a glance what was read right and what was missed.
+- **A sample drawing, in one click.** No drawing set to hand? This opens our own made-up clinic, read from its PDF drawings with no AI and no key, with its check pictures beside it. It works in the static copy too.
+- **Check it on the drawing.** Every wall, door and window that was read says where it came from and whether a second sign in the drawing confirms it. **Check** lists the ones to look at, floor by floor, the longest walls first. Pick one and it is marked on the drawing itself, on the plan and in 3D.
+- **Correct it there too.** Press **Drawing** to see the reading lying over the sheet it came from. Click a wall, door or window to keep it, move it, resize it or delete it; draw a missing one; bring back a pair of lines the reader left out. Undo goes back step by step, and you can always return to what was first read. Corrections are saved with the drawing on your computer, and download as a checked reading (`.json`: the same numbers as everywhere here, with what a person looked at). **Accept this reading** puts your name and the date to exactly these numbers: any later change withdraws it. A one-page report to print says how each part was found, what a person checked and what is still in doubt, and gives no accuracy, since none was measured for your drawing. The name goes into the .ifc too. It is a statement and no digital signature: anyone can type a name. The keyboard works as well: arrows to go from part to part, Enter to keep, Delete to remove.
+- **A building typed as measurements.** You describe the building as numbers in metres, in JSON (a plain text format for structured data): the outline of each floor, the inside walls (each may give its own thickness), which walls are curved (`curves`: the wall's number, and how far its middle stands out from the straight line between its ends), a pitched roof (`roof`: the heights of its eaves and its ridge, and either which way the ridge runs, for a gable at each end, or `hip`, for a slope up from every wall, or `wings`, for a ridge along each wing with a gable at its end), the doors and windows (a door may say how it opens), the floor heights, and optionally the grid lines. Code in `lib/building.ts` turns those numbers into exact walls, glass, window frames and floor slabs. No AI is involved here, so nothing is guessed. Six samples are built in, from a studio to a two-storey house with two gabled wings.
 - **Rooms.** Every space closed by walls is a room, listed with its area under its floor, and named from the labels in the numbers. A drawing's own room names and numbers are picked up from its text, with no AI. A room is measured to the inside faces of its walls, doorways closed; the floor's own area is measured inside the wall centrelines, so it is larger. Areas are exact for the numbers on the page. For a drawing they are only as good as the walls that were read: a missed wall turns two rooms into one, which then shows both names, and short notes inside a room can pass for its name.
 - **A floor plan with the rooms on it.** Switch the view from 3D to Plan to see one floor from above, to scale: walls at their thickness, windows, door openings, fittings, grid lines, and each room's number, name and area. Pick a room on the plan or in the list and it is marked in both. A room to check is highlighted in both. The plan can be made larger, and works with the arrow keys. A door is drawn with its swing when that is known, and as a gap when it is not.
 - **Room outlines as files.** Each floor's rooms download as `.dxf` (for CAD and space software) and `.geojson`, in metres from the building's own corner. The `.dxf` keeps fixed layers: `ROOM-OUTLINE`, `ROOM-HOLE`, `ROOM-NUMBER`, `ROOM-NAME` and `ROOM-AREA`. You choose whether rooms are measured to the inside faces of the walls or to their middle. Above each list, the page says what to check first and where: a space with two names or none, a room without a number, a label outside every room. Those rooms are marked in the list too, as with a highlighter. The two files are made in the browser, so they work in the static copy too.
@@ -64,14 +57,21 @@ The app has three pages, linked from the header. Switching pages never drops a m
 - **For Revit.** The `.ifc` download is IFC2X3, the open building-model format Revit links and opens. It carries what a Revit user sets out from: storeys at their levels, walls along their centrelines with a wall type per thickness, doors and windows sitting in holes in their walls (with the drawing's tag, and for a door its hinge side and swing), floor slabs, the flat roof, the rooms (number, name and area) and the grid lines. Stairs, furniture, the parapet, the ground and colours go in too, each as its own kind of IFC element, and each can be switched off under *What goes into the .ifc file* (the ground is off until you ask for it). Furniture is plain boxes, and its materials are the app's choice, not the drawing's. `tools/to_ifc.py` writes it with IfcOpenShell, on this machine, for free. Tested in Revit 2026.5 on 21 and 22 Nov 2026 with four buildings, up to twelve storeys: each opens as real Revit walls with their doors and windows in them and levels at the right heights. With the current grid, the house over a basement and the twelve-storey building each show one grid per line through every floor, and the house, linked into another project, gives its levels and grids to Copy/Monitor, which keeps watching them. Those tests were made before stairs, furniture, the parapet, the ground and colours were added; `tools/check_ifc.py` measures these in the file, and no Revit has opened them yet. Not yet tried in anyone else's Revit.
 - **For other building programs.** Under *What goes into the .ifc file* you can pick IFC4 in its Reference View, the kind made to be looked at, measured and checked rather than built on. Its walls have their doors and windows already cut out, and carry their length, width and height as quantities. Every file is checked here against that version's own rules and against the parts buildingSMART's definition of the view allows. It has not been through buildingSMART's own validation service, which needs an account.
 - **For the owner's handover.** Under *Codes and handover* you pick Uniclass or OmniClass, and every wall, door, window, slab and room gets a code in the `.ifc` file: one for each kind of part, and one by room name where you want it. The usual Uniclass codes are filled in, except for rooms; OmniClass codes you type yourself. **COBie tables** gives floors, rooms, door and window types and every door and window as an `.xlsx`, in COBie 2.4's sheets and columns, with n/a where the drawing says nothing (maker, warranty, serial number). **Choose an IDS file** checks the building's `.ifc` file against a buyer's own requirements and names each part that misses one. Not tried yet: the COBie file in an owner's own system, and an IDS file from a real buyer.
-- **A sample drawing, in one click.** No drawing set to hand? This opens our own made-up clinic, read from its PDF drawings with no AI and no key, with its check pictures beside it. It works in the static copy too.
-- **From a drawing.** Upload a CAD drawing set as a PDF or a DXF (up to 200 MB). Claude Opus 5.5 reads it floor by floor into the same numbers, and the building appears in the viewer. You choose which floors to read, with a price shown before anything costly starts. Each floor gets a check picture: the reading drawn in colour over the original plan (blue walls, orange doors, purple windows, red furniture), so you can see at a glance what was read right and what was missed.
-- **Check it on the drawing.** Every wall, door and window that was read says where it came from and whether a second sign in the drawing confirms it. **Check** lists the ones to look at, floor by floor, the longest walls first. Pick one and it is marked on the drawing itself, on the plan and in 3D.
 - **For a cost plan.** The `.xlsx` download lists floors, rooms, wall types, walls, doors and windows with their lengths, areas and volumes. The first sheet states the measuring rule for each number, every row says on which PDF page and where on the paper it was drawn, and totals are formulas.
 - **When a drawing is issued again.** Read the new issue, then choose the earlier one under **Changes**. The two are laid on each other by their grid letters, and every wall, door and window that is new, gone, moved or resized is listed, drawn on the plan (before dashed, now solid) and given as a spreadsheet with its place on the sheet. Differences under 5 cm are left out. *Try the sample drawing* has a second issue to try it on.
 - **When the building is not as it was drawn.** Under **Changes**, open a scan of one floor (`.ply` or `.xyz`, from a phone or a laser scanner). The page finds which way is up and lays the scan on the plan by itself, then lists every wall that stands more than 5 cm from its place (or 3, or 10), is missing, or was never drawn. Take each one into the model or leave it as drawn. The scan stays in the browser. Walls that the scan did not see well enough are counted, not guessed at; curved walls, doors and windows are not compared, and an outside wall seen from one side only is taken to be as thick as drawn. **No real scan has been tried yet:** the tests use made-up ones, with a scanner's scatter, of buildings with and without walls moved.
 - **For an energy model.** The `.gbxml` download is Green Building XML 7.03, which energy programs open: every room a closed box that shares its walls and floors with its neighbours, outside and inside surfaces told apart, doors and windows with their areas, turned to the north you set on the plan. It says nothing about materials, since a drawing does not give them. OpenStudio opens the demo building without a warning, and EnergyPlus runs a whole year on it (`uv run tools/check_gbxml.py`).
-- **Correct it there too.** Press **Drawing** to see the reading lying over the sheet it came from. Click a wall, door or window to keep it, move it, resize it or delete it; draw a missing one; bring back a pair of lines the reader left out. Undo goes back step by step, and you can always return to what was first read. Corrections are saved with the drawing on your computer, and download as a checked reading (`.json`: the same numbers as everywhere here, with what a person looked at). **Accept this reading** puts your name and the date to exactly these numbers: any later change withdraws it. A one-page report to print says how each part was found, what a person checked and what is still in doubt, and gives no accuracy, since none was measured for your drawing. The name goes into the .ifc too. It is a statement and no digital signature: anyone can type a name. The keyboard works as well: arrows to go from part to part, Enter to keep, Delete to remove.
+
+### Objects (`/objects`)
+
+- **Photo to 3D.** Drop in one JPG, PNG or WebP photo (up to 10 MB) of one object. You get a textured 3D model as a GLB file (a single-file 3D format that most 3D tools open).
+- **Description to 3D.** Describe one object in up to 500 characters. Your words first become a picture, and you check it before any 3D work starts. If the picture does not match, make another. If it does, it goes through the same path as a photo.
+- **Choose the picture model.** Z-Image Turbo (the default, on your own Modal GPU) or FLUX.1 [dev] (hosted by NVIDIA).
+- **Choose the 3D model.** TRELLIS.2 (the default), TRELLIS v1 or Hunyuan3D-2.1, each on its own GPU, so you can compare them on the same picture. A model whose address is not set up answers with an error; it never falls back to TRELLIS.2 quietly, so a comparison never compares TRELLIS.2 with itself.
+- **Draft or High** (TRELLIS.2 only). Draft is the everyday setting. High uses TRELLIS.2's finest pass and Microsoft's example export settings (1,000,000 faces and 4096 px textures, against 300,000 faces and 2048 px for Draft): finer detail, about 3 times the time and file size.
+- **Inspect.** Turn and zoom, turntable (a slow automatic spin), wireframe (shows the triangles the surface is made of), reset view. A line under the view shows the model's proportions (width, depth, height relative to each other: a generated model has no real size), its triangle count and its file size. The source photo stays pinned beside the model.
+- **Keep.** Download any result as `.glb`, open any `.glb` from your computer, and click back through every model made in this browser tab. A ready-made sample mug opens without a GPU.
+- **Honest waiting.** A clock shows the time spent so far. For TRELLIS.2 the page also shows the usual time window, for a cold GPU or a warm one, instead of a made-up progress bar.
 
 ### How it works (`/how-it-works`)
 
@@ -82,7 +82,7 @@ Explains in plain words how a drawing becomes a building and a photo becomes a m
 ```mermaid
 flowchart TB
   subgraph PC["Your computer, 127.0.0.1 only"]
-    B["Browser: the three pages. Buildings from numbers are built here."]
+    B["Browser: the pages. Buildings from numbers are built here."]
     subgraph NX["Next.js server"]
       GI["API route: /api/generate-image"]
       GM["API route: /api/generate-model"]
@@ -139,12 +139,12 @@ A DXF is first laid out as PDF pages (`tools/dxf_sheets.py`): each paper sheet t
 
 1. **Sort the pages.** The sheets' own titles and grid bubbles say what most pages are, on this computer and for free. Claude, or the model you give the `sort` job, sees a small picture of only those pages that their words do not settle, and of every page when no plan was found that way. Before you choose floors, the page lists what each other page was taken for, and you can say that one of them has a floor plan. On the office set used for the scores, this finds the same 12 plans as Claude did, and 4 of its 14 pages are still shown to the model.
 2. **Find each floor (no AI).** From the PDF's text layer (the real, selectable text inside a PDF, as opposed to a picture of text) it finds the grid bubbles (the lettered and numbered circles at the ends of the structural grid lines) and the dimension numbers written between them, and measures the scale from those. The scale written on the sheet is never trusted. Lines put in between later (B.1, A') are read too. A plan drawn at an angle on its sheet is turned until its grid is straight. A building with no grid at all is measured from its dimension lines and placed by the outer faces of its left and bottom walls; with several floors, that is listed as something to check. It also reads each floor's level mark, such as +2.80.
-   - **Heights.** Sections and elevations mark the level of each storey (`5.100 (1F)`, `+3.20 FIRST FLOOR`). `tools/levels.py` reads those marks and gives each floor its level and its height, up to the roof. Two drawings that disagree are listed, and the plan's own mark is kept. On an elevation the marks also give the scale upwards, so a window or a door found there by its width gets its real sill and head, if the schedule does not already give them.
+   - **Heights.** Sections and elevations mark the level of each storey (`5.100 (1F)`, `+3.20 FIRST FLOOR`). `tools/levels.py` reads those marks and gives each floor its level and its height, up to the roof. Two drawings that disagree are listed, and the plan's own mark is kept. On an elevation the marks also give the scale upwards, so a window or a door found there gets its real sill and head, if the schedule does not already give them. It is found by its place along the wall, so two windows of one width may have two heights, or else by its width when all of that width are alike.
    - **Words that are shapes.** Many programs export text as outlines, so the file holds no text at all. A small text recogniser (PP-OCRv6, about 30 MB, installed with the reader) then reads every page on this computer, in 5 to 20 seconds a page (`tools/see_text.py`). A misread digit would make a building of the wrong size, so the numbers are believed only when a row of dimensions adds up to the total written beside it, at the scale measured. Otherwise the floor is left out and the page says which sum failed. Room names and tags have no such check, and are listed as something to look at.
    - **Scans.** A page that is one big picture is levelled first: turned straight, its folds and shadows evened out, its specks taken off. Then its lines are traced (`tools/scans.py`), its words are recognised as above, and from there on it is read like any other drawing. A scan too coarse to read is refused. Every wall, door and window from a scan is marked to be checked.
 3. **Wait for you.** The page lists the floors found, with an estimated price, and waits for you to choose, for as long as you like. Nothing costly starts unseen.
 4. **Walls, doors and windows.** One Claude reading per floor, given the floor's picture plus the measured grid and scale.
-5. **How doors open, and their sizes (no AI).** The hinge and the side a door opens to come from its swing, the quarter circle drawn beside it. A tag next to a door or window, such as D4, is looked up in the door or window schedule (a ruled table of tags and sizes), and the schedule's sizes win. The page lists where the two disagree, and tags with no door or window beside them. A door with no swing drawn is marked as not known, never guessed.
+5. **How doors open, and their sizes (no AI).** The hinge and the side a door opens to come from its swing, the quarter circle drawn beside it. A tag next to a door or window, such as D4, is looked up in the door or window schedule (a ruled table of tags and sizes, or each door and window drawn with its size written along it), and the schedule's sizes win. The page lists where the two disagree, and tags with no door or window beside them. A door with no swing drawn is marked as not known, never guessed.
 5. **Furniture and fittings.** A second Claude reading per floor, given the walls already read, the drawing's tags and the legend pages.
 6. **Stack and check.** The floors are stacked by their levels into one building, with the grid lines measured in step 2, and each reading is drawn over its plan as a check picture.
 
@@ -405,23 +405,23 @@ uv run --quiet tools/draw_building.py public/samples/clinic.json <job folder>/in
 uv run tools/read_drawing.py <job folder> --lines --yes
 ```
 
-A second sign is needed before a part counts as sure: a wall is closely hatched, or holds a door, or (on a drawing that does not hatch its walls) meets others at both ends; a door has its swing; a window has its tag. A plain gap in a wall counts as a door in doubt, and where the other doors have swings only if a door tag stands by it. Two bare lines on a drawing that hatches its walls are more often a desk or a stair, so they are left out and kept in a list. Where the windows carry tags, glass without one is left out too, and a tag with no window beside it gets one, of the size its fellows were measured at. What it could not place is listed as doubtful, never guessed. How good it is, as the mean F1 score of inside walls, doors and windows (1 is perfect):
+A second sign is needed before a part counts as sure: a wall is closely hatched, or holds a door, or (on a drawing that does not hatch its walls) meets others at both ends; a door has its swing; a window has its tag. A plain gap in a wall counts as a door in doubt, and where the other doors have swings only if a door tag stands by it. Two bare lines on a drawing that hatches its walls are more often a desk or a stair, so they are left out and kept in a list. Where the windows carry tags, glass without one is left out too, unless lines across the wall close it at both ends as a window is drawn, and then it is to be checked. A tag with no window beside it gets one, of the size its fellows were measured at. A door whose swing stands in no wall that was found is not built, but listed with its place, and one press puts it in. What it could not place is listed as doubtful, never guessed. How good it is, as the mean F1 score of inside walls, doors and windows (1 is perfect):
 
 | Drawings | No AI | Claude pipeline |
 |---|---|---|
 | The demo clinic, 2 floors, drawn by our own script | 1.00 | not run |
-| A real office set, the 2 floors its rules were tuned on | 0.86 | 0.95 |
+| A real office set, the 2 floors its rules were tuned on | 0.95 | 0.95 |
 | The same set, 10 floors it had never seen, scored once | 0.61 | not run |
 
-The 0.61 is from the first version of the rules, the only one those ten floors were unseen for. They have been looked at since; with today's rules they score 0.70, which is not a clean test.
+The 0.61 is from the first version of the rules, the only one those ten floors were unseen for. Since then the rules have been worked on with all twelve floors in view, and today those ten score 0.94. That shows what the rules can do on this building. It is not a clean test, and one building is all it covers.
 
-**How far to trust "sure".** On all 12 of those floors, 293 of the 313 parts marked sure were right (94%), against 69 of the 136 walls marked in doubt (51%). Of 199 pairs of lines left out, 35 were walls after all. The rules were written with these floors in view, so expect less on another office's drawings.
+**How far to trust "sure".** On all 12 of those floors, 438 of the 454 parts marked sure were right (96%), against 49 of the 67 walls marked in doubt (73%). Of 181 pairs of lines left out, 34 were walls after all. The rules were written with these floors in view, so expect less on another office's drawings.
 
 **Printed in layer colours.** Some offices print each layer in its own colour, all in one line weight, so the walls may be pale grey or yellow. When the dark lines make no walls, the reader looks for the colour whose pairs of lines have one thickness over the most metres and have door swings standing in them. On the first real set of this kind it found a first draft of three floors, with most rooms named, but only part of the walls and few doors.
 
-**A benchmark anyone can check.** The office drawings are private, so [benchmark/](benchmark/README.md) holds 64 made-up ones in eight drawing styles, with exact answers and one command that scores any reader. They are easier than real drawings: ours scores 0.97 there.
+**A benchmark anyone can check.** The office drawings are private, so [benchmark/](benchmark/README.md) holds 72 made-up ones in nine drawing styles, with exact answers and one command that scores any reader. They are easier than real drawings: ours scores 1.00 there, so it no longer tells a good reader from a better one.
 
-On real plans it finds most walls, but misses about a third of the doors, and still takes some ramps, desks and wall finishes for walls. Use it for clean drawings or as a first draft, and check it. The answers it is scored against were checked by hand, but first drafted with Claude's help.
+On the twelve floors it was worked on with, it now finds 96 of the 101 doors and every window but one. On floors it had never seen it first missed about a third of the doors, and it still takes some ramps, desks and wall finishes for walls. Use it for clean drawings or as a first draft, and check it. The answers it is scored against were checked by hand, but first drafted with Claude's help.
 
 ### Reading a DXF
 
@@ -529,12 +529,13 @@ uv run --quiet tools/test_curves.py
 uv run --quiet tools/test_seen.py
 uv run --quiet tools/test_scans.py
 uv run --quiet tools/test_levels.py
+uv run --quiet tools/test_office.py
 uv run --quiet tools/test_dxf.py
 uv run --quiet tools/test_models.py
 uv run --quiet tools/test_hostile.py
 ```
 
-These check the drawing reader's free steps: pairing lines into walls, stopping a PDF whose numbers are not text, and, on the demo clinic's own drawings, finding the grid lines, scale and levels and measuring every inside wall to within 5 mm of its place and of its thickness. Then the whole clinic is read from its lines alone and every wall, door, window, room name and room number must come back, with none extra. `test_scans.py` turns drawings into scans (askew, folded, grainy, unevenly lit), reads them, and checks that every part comes back marked to be looked at. `test_grids.py` does the same as the clinic's test with odd grid names, with the plan at three angles on its sheet, and with no grid. The last one runs the whole reader with a stand-in for the AI model, so everything around the model is tested. No key, no cost.
+These check the drawing reader's free steps: pairing lines into walls, stopping a PDF whose numbers are not text, and, on the demo clinic's own drawings, finding the grid lines, scale and levels and measuring every inside wall to within 5 mm of its place and of its thickness. Then the whole clinic is read from its lines alone and every wall, door, window, room name and room number must come back, with none extra. `test_scans.py` turns drawings into scans (askew, folded, grainy, unevenly lit), reads them, and checks that every part comes back marked to be looked at. `test_grids.py` does the same as the clinic's test with odd grid names, with the plan at three angles on its sheet, and with no grid. `test_office.py` reads a floor drawn with a working office's habits: a door schedule in pictures, toilet cubicles, a glass screen, grey outside walls, and a door in no wall. The last one runs the whole reader with a stand-in for the AI model, so everything around the model is tested. No key, no cost.
 
 ```bash
 pnpm exec vitest run
@@ -578,10 +579,10 @@ app/
   layout.tsx                    Page frame: fonts, tab titles, the shared header, the assistant
   assistant.tsx                 The Ask Model Shop panel, where the browser runtime mounts the chat
   workshop.tsx                  Header and page links; holds the run log and the GPU job across pages
-  page.tsx                      Objects page, with the waiting panel and run log
-  buildings/page.tsx            Buildings page: samples, the numbers editor, the floor summary, the assistant's page object
+  page.tsx, buildings/page.tsx  Buildings page, where the app opens: samples, the numbers editor, the floor summary, the assistant's page object
   buildings/page.test.tsx       Tests the page object the assistant works through
   buildings/layout.tsx          The Buildings tab title
+  objects/page.tsx              Objects page, with the waiting panel and run log
   how-it-works/page.tsx         How it works page
   how-it-works/measured.ts      Its scores and times, which a test compares with this file
   api/generate-image/route.ts   Description to picture (Z-Image Turbo or FLUX.1 [dev])
@@ -636,9 +637,9 @@ tools/dxf_sheets.py             A DXF laid out as PDF pages, with its wall layer
 tools/schedules.py              Door and window tags on a plan, and the schedules with their sizes
 tools/scans.py                  Lines traced from a scanned drawing; tools/pretend_scan.py makes a scan of a drawing to test it on
 tools/pdf_walls.py              Walls measured from the drawing's own lines, with a self-check
-benchmark/                      Made-up drawings in eight styles with exact answers, and our reader's results
+benchmark/                      Made-up drawings in nine styles with exact answers, and our reader's results
 lib/quantities.ts               The building counted and measured, as tables; lib/xlsx.ts writes them as a spreadsheet
-lib/hip.ts                      The slopes, hips and valleys of a hipped roof
+lib/hip.ts                      The slopes, ridges and valleys of a hipped roof and of gabled wings
 lib/compare.ts                  What changed between two issues of a drawing set
 lib/as-built.ts                 A scan of the real floor laid on its drawing, and what differs; lib/pretend-cloud.ts makes a scan of a model to try it on
 lib/walk.ts                     Walking through a building: what stops a person, stairs, and the open floor above them
@@ -770,12 +771,12 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 
 **Buildings**
 
-- A roof is flat, pitched with one ridge over the whole top floor, or hipped: every wall has a slope, all equally steep, with a valley where two wings meet. A hipped roof needs a top floor with straight walls and square corners. Two gabled wings that meet are not possible yet. In the energy file the space under a pitched roof is an unheated room of its own. Curved walls are parts of circles, and are read from a drawing only without AI, from its lines; a round end that stands out past the outermost grid line is read whole, and flagged to be looked at. The pitch of a roof is never read from a drawing. Both were checked on made-up drawings only. A door whose swing is not known is an opening without a leaf, and sliding and folding doors have no leaf either. Furniture and fittings are simple boxes.
+- A roof is flat, pitched with one ridge over the whole top floor, hipped (every wall has a slope), or gabled over each wing (the narrower wing's ridge runs into the wider one's slope). With wings all slopes are equally steep, with a valley where two meet. The last two need a top floor with straight walls and square corners, and two wings in one line must be equally wide to have gables. In the energy file the space under a pitched roof is an unheated room of its own. Curved walls are parts of circles, and are read from a drawing only without AI, from its lines; a round end that stands out past the outermost grid line is read whole, and flagged to be looked at. The pitch of a roof is never read from a drawing. Both were checked on made-up drawings only. A door whose swing is not known is an opening without a leaf, and sliding and folding doors have no leaf either. Furniture and fittings are simple boxes.
 - The ground around a building is cut out by its bounding box (the smallest rectangle that holds the whole plan), so an L-shaped plan leaves bare ground in its inner corner.
 
 **Drawings**
 
-- DXF files, PDFs exported from CAD, and scans. In a PDF whose text was turned into shapes the words are recognised first (up to 40 pages), and a floor is left out when no row of its dimensions adds up. A scan can be read without AI (step 2 of the drawing reader), but only made-up scans have been tried: 0.82 on the 64 benchmark drawings against 0.97 for the same drawings as CAD files. Many doors drawn without a swing are missed, and so are thin or pale walls. The sheet has to be flat and the right way up or on its side: no phone photo, no sheet upside down, and 200 dots per inch or more. With AI, no real scan has been tried either.
+- DXF files, PDFs exported from CAD, and scans. In a PDF whose text was turned into shapes the words are recognised first (up to 40 pages), and a floor is left out when no row of its dimensions adds up. A scan can be read without AI (step 2 of the drawing reader), but only made-up scans have been tried: 0.82 on 64 of the benchmark drawings against 1.00 for the same drawings as CAD files. Many doors drawn without a swing are missed, and so are thin or pale walls. The sheet has to be flat and the right way up or on its side: no phone photo, no sheet upside down, and 200 dots per inch or more. With AI, no real scan has been tried either.
 - The scale comes from the dimensions written on the plan, in millimetres, centimetres, metres, or feet and inches: from the numbers between grid lines and, separately, from the numbers on the dimension lines. When the two disagree the page says so and the floor is left unticked. A plan with neither gets a warning and is left unticked too.
 - A floor whose level neither its plan nor a section or elevation gives is placed between its neighbours: a guess, and the page says so. So is a door or window height that no schedule and no elevation gives: the usual one stands in, marked as assumed in the app, the spreadsheet and the `.ifc`. Heights inside the building are never taken from an elevation, which does not show them.
 - Readings must be checked against the check pictures. Doors are the weakest part.

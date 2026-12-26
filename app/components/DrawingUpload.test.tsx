@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { GET } from '@/app/api/read-drawing/route';
 import DrawingUpload from './DrawingUpload';
+import { WhatItReads, Doubts } from './Reading';
+import { SCORES } from '../how-it-works/measured';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
@@ -102,4 +104,15 @@ test('a reading that failed or lost a floor can be carried on with, and one that
   render(<DrawingUpload onBuilding={() => {}} onDeleted={() => {}} />);
   await screen.findByText('not read');
   expect(screen.queryByRole('button', { name: /again|Carry on/ })).toBeNull();
+});
+
+test('one doubt about five doors is one line, and what is said of the reader is what was measured', () => {
+  const d3 = 'door D3: the plan shows it 0.90 m wide and the schedule says 1.50 m, which was used';
+  const { container, unmount } = render(<Doubts of={[d3, d3, 'the heights of 8 of 33 doors and windows: the usual ones stand in', d3]} />);
+  expect([...container.querySelectorAll('li')].map((li) => li.textContent)).toEqual([d3.replace('D3', 'D3, 3 times'), 'the heights of 8 of 33 doors and windows: the usual ones stand in']);
+  expect(container.querySelector('summary')?.textContent).toBe('2 things it was not sure of');
+  unmount();
+  render(<WhatItReads />);
+  expect(document.body.textContent).toMatch(/about 19 in 20 right.*On the first try it was 6 in 10/);
+  expect([SCORES[1].lines, SCORES[2].lines].map((x) => Math.round(x * 20) / 20)).toEqual([0.95, 0.6]);
 });

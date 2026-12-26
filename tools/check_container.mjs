@@ -16,9 +16,8 @@ const keys = Object.keys(process.env).filter((k) => /ANTHROPIC|MODAL|NVIDIA|HF_|
 assert.deepEqual(keys, []);
 console.log('ok  started with no network, no keys and no root rights');
 
-const home = await get('/');
-assert.equal(home.headers.get('location'), '/buildings');
-const page = await (await get('/buildings')).text();
+assert.equal((await get('/objects')).headers.get('location'), '/');
+const page = await (await get('/')).text();
 assert.ok(!page.includes('>Objects</a>') && page.includes('>How it works</a>'));
 assert.deepEqual(await (await get('/api/read-drawing')).json(), { readers: [] });
 for (const route of ['generate-image', 'generate-model']) assert.equal((await get(`/api/${route}`, { method: 'POST', body: '{}' })).status, 404, `${route} is still there`);

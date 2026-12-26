@@ -74,28 +74,28 @@
    },
    "extra": {
     "doors": 0,
-    "windows": 1
+    "windows": 0
    },
    "doors": 1.0,
-   "windows": 0.947,
+   "windows": 1.0,
    "rooms": 1.0,
-   "score": 0.982
+   "score": 1.0
   },
   "01-patchy": {
    "walls": 1.0,
    "read": true,
    "missed": {
     "doors": 0,
-    "windows": 3
+    "windows": 0
    },
    "extra": {
     "doors": 0,
     "windows": 0
    },
    "doors": 1.0,
-   "windows": 0.8,
+   "windows": 1.0,
    "rooms": 1.0,
-   "score": 0.933
+   "score": 1.0
   },
   "01-coloured": {
    "walls": 1.0,
@@ -114,6 +114,22 @@
    "score": 1.0
   },
   "01-outlined": {
+   "walls": 1.0,
+   "read": true,
+   "missed": {
+    "doors": 0,
+    "windows": 0
+   },
+   "extra": {
+    "doors": 0,
+    "windows": 0
+   },
+   "doors": 1.0,
+   "windows": 1.0,
+   "rooms": 1.0,
+   "score": 1.0
+  },
+  "01-office": {
    "walls": 1.0,
    "read": true,
    "missed": {
@@ -214,16 +230,16 @@
    "read": true,
    "missed": {
     "doors": 0,
-    "windows": 4
+    "windows": 0
    },
    "extra": {
     "doors": 0,
     "windows": 0
    },
    "doors": 1.0,
-   "windows": 0.818,
+   "windows": 1.0,
    "rooms": 1.0,
-   "score": 0.939
+   "score": 1.0
   },
   "02-coloured": {
    "walls": 1.0,
@@ -242,6 +258,22 @@
    "score": 1.0
   },
   "02-outlined": {
+   "walls": 1.0,
+   "read": true,
+   "missed": {
+    "doors": 0,
+    "windows": 0
+   },
+   "extra": {
+    "doors": 0,
+    "windows": 0
+   },
+   "doors": 1.0,
+   "windows": 1.0,
+   "rooms": 1.0,
+   "score": 1.0
+  },
+  "02-office": {
    "walls": 1.0,
    "read": true,
    "missed": {
@@ -322,36 +354,36 @@
    "score": 1.0
   },
   "03-bare": {
-   "walls": 0.47,
-   "read": true,
-   "missed": {
-    "doors": 16,
-    "windows": 15
-   },
-   "extra": {
-    "doors": 0,
-    "windows": 0
-   },
-   "doors": 0.0,
-   "windows": 0.0,
-   "rooms": 0.0,
-   "score": 0.157
-  },
-  "03-patchy": {
    "walls": 1.0,
    "read": true,
    "missed": {
     "doors": 0,
-    "windows": 5
+    "windows": 0
    },
    "extra": {
     "doors": 0,
     "windows": 0
    },
    "doors": 1.0,
-   "windows": 0.8,
+   "windows": 1.0,
    "rooms": 1.0,
-   "score": 0.933
+   "score": 1.0
+  },
+  "03-patchy": {
+   "walls": 1.0,
+   "read": true,
+   "missed": {
+    "doors": 0,
+    "windows": 0
+   },
+   "extra": {
+    "doors": 0,
+    "windows": 0
+   },
+   "doors": 1.0,
+   "windows": 1.0,
+   "rooms": 1.0,
+   "score": 1.0
   },
   "03-coloured": {
    "walls": 1.0,
@@ -370,6 +402,22 @@
    "score": 1.0
   },
   "03-outlined": {
+   "walls": 1.0,
+   "read": true,
+   "missed": {
+    "doors": 0,
+    "windows": 0
+   },
+   "extra": {
+    "doors": 0,
+    "windows": 0
+   },
+   "doors": 1.0,
+   "windows": 1.0,
+   "rooms": 1.0,
+   "score": 1.0
+  },
+  "03-office": {
    "walls": 1.0,
    "read": true,
    "missed": {
@@ -450,20 +498,20 @@
    "score": 1.0
   },
   "04-bare": {
-   "walls": 0.856,
+   "walls": 1.0,
    "read": true,
    "missed": {
-    "doors": 1,
-    "windows": 1
+    "doors": 0,
+    "windows": 0
    },
    "extra": {
     "doors": 0,
-    "windows": 2
+    "windows": 0
    },
-   "doors": 0.857,
-   "windows": 0.571,
-   "rooms": 0.75,
-   "score": 0.761
+   "doors": 1.0,
+   "windows": 1.0,
+   "rooms": 1.0,
+   "score": 1.0
   },
   "04-patchy": {
    "walls": 1.0,
@@ -498,6 +546,22 @@
    "score": 1.0
   },
   "04-outlined": {
+   "walls": 1.0,
+   "read": true,
+   "missed": {
+    "doors": 0,
+    "windows": 0
+   },
+   "extra": {
+    "doors": 0,
+    "windows": 0
+   },
+   "doors": 1.0,
+   "windows": 1.0,
+   "rooms": 1.0,
+   "score": 1.0
+  },
+  "04-office": {
    "walls": 1.0,
    "read": true,
    "missed": {
@@ -598,16 +662,16 @@
    "read": true,
    "missed": {
     "doors": 0,
-    "windows": 3
+    "windows": 0
    },
    "extra": {
     "doors": 0,
     "windows": 0
    },
    "doors": 1.0,
-   "windows": 0.842,
+   "windows": 1.0,
    "rooms": 1.0,
-   "score": 0.947
+   "score": 1.0
   },
   "05-coloured": {
    "walls": 1.0,
@@ -626,6 +690,22 @@
    "score": 1.0
   },
   "05-outlined": {
+   "walls": 1.0,
+   "read": true,
+   "missed": {
+    "doors": 0,
+    "windows": 0
+   },
+   "extra": {
+    "doors": 0,
+    "windows": 0
+   },
+   "doors": 1.0,
+   "windows": 1.0,
+   "rooms": 1.0,
+   "score": 1.0
+  },
+  "05-office": {
    "walls": 1.0,
    "read": true,
    "missed": {
@@ -714,12 +794,12 @@
    },
    "extra": {
     "doors": 0,
-    "windows": 8
+    "windows": 0
    },
    "doors": 1.0,
-   "windows": 0.765,
+   "windows": 1.0,
    "rooms": 1.0,
-   "score": 0.922
+   "score": 1.0
   },
   "06-patchy": {
    "walls": 1.0,
@@ -730,12 +810,12 @@
    },
    "extra": {
     "doors": 0,
-    "windows": 9
+    "windows": 0
    },
    "doors": 1.0,
-   "windows": 0.743,
+   "windows": 1.0,
    "rooms": 1.0,
-   "score": 0.914
+   "score": 1.0
   },
   "06-coloured": {
    "walls": 1.0,
@@ -769,8 +849,8 @@
    "rooms": 1.0,
    "score": 1.0
   },
-  "07-plain": {
-   "walls": 0.974,
+  "06-office": {
+   "walls": 1.0,
    "read": true,
    "missed": {
     "doors": 0,
@@ -783,10 +863,26 @@
    "doors": 1.0,
    "windows": 1.0,
    "rooms": 1.0,
-   "score": 0.991
+   "score": 1.0
+  },
+  "07-plain": {
+   "walls": 1.0,
+   "read": true,
+   "missed": {
+    "doors": 0,
+    "windows": 0
+   },
+   "extra": {
+    "doors": 0,
+    "windows": 0
+   },
+   "doors": 1.0,
+   "windows": 1.0,
+   "rooms": 1.0,
+   "score": 1.0
   },
   "07-hatched": {
-   "walls": 0.974,
+   "walls": 1.0,
    "read": true,
    "missed": {
     "doors": 0,
@@ -799,10 +895,10 @@
    "doors": 1.0,
    "windows": 1.0,
    "rooms": 1.0,
-   "score": 0.991
+   "score": 1.0
   },
   "07-solid": {
-   "walls": 0.974,
+   "walls": 1.0,
    "read": true,
    "missed": {
     "doors": 0,
@@ -815,10 +911,10 @@
    "doors": 1.0,
    "windows": 1.0,
    "rooms": 1.0,
-   "score": 0.991
+   "score": 1.0
   },
   "07-busy": {
-   "walls": 0.974,
+   "walls": 1.0,
    "read": true,
    "missed": {
     "doors": 0,
@@ -831,10 +927,10 @@
    "doors": 1.0,
    "windows": 1.0,
    "rooms": 1.0,
-   "score": 0.991
+   "score": 1.0
   },
   "07-bare": {
-   "walls": 0.974,
+   "walls": 1.0,
    "read": true,
    "missed": {
     "doors": 0,
@@ -847,26 +943,26 @@
    "doors": 1.0,
    "windows": 1.0,
    "rooms": 1.0,
-   "score": 0.991
+   "score": 1.0
   },
   "07-patchy": {
-   "walls": 0.974,
+   "walls": 1.0,
    "read": true,
    "missed": {
     "doors": 0,
-    "windows": 4
+    "windows": 0
    },
    "extra": {
     "doors": 0,
     "windows": 0
    },
    "doors": 1.0,
-   "windows": 0.833,
+   "windows": 1.0,
    "rooms": 1.0,
-   "score": 0.936
+   "score": 1.0
   },
   "07-coloured": {
-   "walls": 0.974,
+   "walls": 1.0,
    "read": true,
    "missed": {
     "doors": 0,
@@ -879,10 +975,10 @@
    "doors": 1.0,
    "windows": 1.0,
    "rooms": 1.0,
-   "score": 0.991
+   "score": 1.0
   },
   "07-outlined": {
-   "walls": 0.974,
+   "walls": 1.0,
    "read": true,
    "missed": {
     "doors": 0,
@@ -895,7 +991,23 @@
    "doors": 1.0,
    "windows": 1.0,
    "rooms": 1.0,
-   "score": 0.991
+   "score": 1.0
+  },
+  "07-office": {
+   "walls": 1.0,
+   "read": true,
+   "missed": {
+    "doors": 0,
+    "windows": 0
+   },
+   "extra": {
+    "doors": 0,
+    "windows": 0
+   },
+   "doors": 1.0,
+   "windows": 1.0,
+   "rooms": 1.0,
+   "score": 1.0
   },
   "08-plain": {
    "walls": 1.0,
@@ -962,36 +1074,36 @@
    "score": 1.0
   },
   "08-bare": {
-   "walls": 0.906,
-   "read": true,
-   "missed": {
-    "doors": 0,
-    "windows": 2
-   },
-   "extra": {
-    "doors": 0,
-    "windows": 2
-   },
-   "doors": 1.0,
-   "windows": 0.75,
-   "rooms": 0.75,
-   "score": 0.885
-  },
-  "08-patchy": {
    "walls": 1.0,
    "read": true,
    "missed": {
     "doors": 0,
-    "windows": 2
+    "windows": 0
    },
    "extra": {
     "doors": 0,
     "windows": 0
    },
    "doors": 1.0,
-   "windows": 0.857,
+   "windows": 1.0,
    "rooms": 1.0,
-   "score": 0.952
+   "score": 1.0
+  },
+  "08-patchy": {
+   "walls": 1.0,
+   "read": true,
+   "missed": {
+    "doors": 0,
+    "windows": 0
+   },
+   "extra": {
+    "doors": 0,
+    "windows": 0
+   },
+   "doors": 1.0,
+   "windows": 1.0,
+   "rooms": 1.0,
+   "score": 1.0
   },
   "08-coloured": {
    "walls": 1.0,
@@ -1010,6 +1122,22 @@
    "score": 1.0
   },
   "08-outlined": {
+   "walls": 1.0,
+   "read": true,
+   "missed": {
+    "doors": 0,
+    "windows": 0
+   },
+   "extra": {
+    "doors": 0,
+    "windows": 0
+   },
+   "doors": 1.0,
+   "windows": 1.0,
+   "rooms": 1.0,
+   "score": 1.0
+  },
+  "08-office": {
    "walls": 1.0,
    "read": true,
    "missed": {

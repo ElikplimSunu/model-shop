@@ -69,15 +69,15 @@ export default function HowItWorks() {
           </table>
         </div>
         <p>
-          The last row is the fair test of the no-AI way, and it is not good enough to use unchecked. (It is from the first
-          version of the rules. Those floors have been looked at since, so today&apos;s 0.70 on them is not a fair test.) On real plans it finds
-          most walls, but it also takes some desks, stairs and wall finishes for walls. Claude has been scored on two floors only, of
-          one office building, and the answers were first drafted with Claude&apos;s help, which may flatter it. We have not scored
-          drawings from any other office yet.
+          The last row is the fair test of the no-AI way, and it is not good enough to use unchecked. It is from the first
+          version of the rules. We have worked on them since with all 12 floors in view, and today those ten score 0.94, which
+          says little about another building. The no-AI way still takes some desks, ramps and wall finishes for walls. Claude
+          has been scored on two floors only, of one office building, and the answers were first drafted with Claude&apos;s
+          help, which may flatter it. We have not scored drawings from any other office yet.
         </p>
         <p>
-          Every part of a reading is marked sure or to check. On those 12 floors, read with no AI, 94% of the parts marked sure
-          were right, against 51% of the walls marked to check.
+          Every part of a reading is marked sure or to check. On those 12 floors, read with no AI, 96% of the parts marked sure
+          were right, against 73% of the walls marked to check.
         </p>
         <p>
           Reading with Claude costs about $0.50 a floor. One whole set of 12 floors took 11 minutes and cost $5.91.
@@ -87,9 +87,9 @@ export default function HowItWorks() {
       <section>
         <h2>What it cannot do yet</h2>
         <ul>
-          <li>Scans as well as CAD files. Without AI, the lines are traced from the picture first, and more is missed: 0.82 against 0.97 on our own made-up drawings, and no real scan has been tried. A flat sheet at 200 dots per inch or more works best. A DWG has to be saved as a DXF first.</li>
-          <li>Curved walls read by AI: without AI they are read from the drawing’s lines, tried on made-up drawings only. A pitched roof is not read from a drawing at all, and can only be typed in, with a single ridge or hipped.</li>
-          <li>Doors with no swing drawn, such as sliding and folding ones, are often missed without AI. Doors are the weakest part of a reading, so check them first.</li>
+          <li>Scans as well as CAD files. Without AI, the lines are traced from the picture first, and more is missed: 0.82 against 1.00 on our own made-up drawings, and no real scan has been tried. A flat sheet at 200 dots per inch or more works best. A DWG has to be saved as a DXF first.</li>
+          <li>Curved walls read by AI: without AI they are read from the drawing’s lines, tried on made-up drawings only. A pitched roof is not read from a drawing at all, and can only be typed in, with a single ridge, hipped, or with a gable on each wing.</li>
+          <li>Doors with no swing drawn, such as sliding and folding ones, are often missed without AI, so check the doors first.</li>
           <li>Heights. They come from the level marks on the plans, sections and elevations, and from the door and window schedules. What none of them gives is a usual height, and is marked as assumed.</li>
         </ul>
       </section>

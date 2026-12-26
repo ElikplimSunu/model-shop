@@ -12,7 +12,7 @@ import { Studio, useDark } from './ModelViewer';
 import { Pad, Rooms, startAt, useStill, Walker, Where, type Way } from './Walk';
 import SheetView, { nextAfter, type Tool } from './SheetView';
 import { extents, grounds, outlineOf, pointOn, wallsOf, type Building, type Piece, type Point } from '@/lib/building';
-import { accept, ends, exists, floorsOf, heightOf, markOf, nameOf, partAt, remove, setBow, setOpening, setThickness, why, type Part } from '@/lib/edit';
+import { accept, ends, exists, floorsOf, heightOf, loose, markOf, nameOf, partAt, remove, setBow, setOpening, setThickness, why, type Part } from '@/lib/edit';
 import Metres from './Metres';
 import { energyOf, toGbXml } from '@/lib/gbxml';
 import { doubtOf } from '@/lib/outlines';
@@ -181,6 +181,21 @@ function Fit({ b }: { b: Building }) {
   return null;
 }
 
+/** The lengths of the outside walls, on the ground in front of each. One that the building stands before is left out: it would lie over another wall and read as that one's. */
+function Sizes({ labels, edge, top }: { labels: { pos: [number, number, number]; text: string }[]; edge: Point[]; top: number }) {
+  const spans = useRef<(HTMLSpanElement | null)[]>([]);
+  useFrame(({ camera: { position: eye } }) => labels.forEach(({ pos: [x, y, z] }, i) => {
+    const [dx, dy] = [eye.x - x, z - eye.z]; // on the plan, from the label to the eye
+    const behind = edge.some(([ax, ay], j) => {
+      const [bx, by] = edge[(j + 1) % edge.length], [sx, sy, px, py] = [bx - ax, by - ay, ax - x, ay + z], den = dx * sy - dy * sx;
+      const t = (px * sy - py * sx) / den, u = (px * dy - py * dx) / den; // how far along that line, and along this wall, they cross
+      return t > 0 && t < 1 && u >= 0 && u <= 1 && y + t * (eye.y - y) < top;
+    });
+    if (spans.current[i]) spans.current[i]!.style.visibility = behind ? 'hidden' : 'visible';
+  }));
+  return labels.map((l, i) => <Html key={i} position={l.pos} center zIndexRange={[10, 0]}><span ref={(el) => { spans.current[i] = el; }} className="dim-label num">{l.text}</span></Html>);
+}
+
 /** Roof and floors live in the page, so the assistant can change them too; hidden counts top floors, so a taller pasted building shows every floor. */
 type Look = { roof: boolean; setRoof: (on: boolean) => void; hidden: number; setHidden: (n: number) => void };
 /** The plan: which floor is shown from above (null: the 3D view), and the room picked on it. */
@@ -238,7 +253,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
     if (!start) { setIfc('There is no closed room to stand in.'); return; }
     way.current = startAt(start); setSpot(way.current.spot); setIfc(null); setTool(null); setWalking(true); setPlan(null);
   };
-  const parts = useMemo(() => (walk ? openPieces(b) : openPieces(shown).filter((p) => roof || !p.roof)), [b, walk, shown, roof]);
+  const parts = useMemo(() => (walk ? openPieces(b, true) : openPieces(shown, true).filter((p) => roof || !p.roof)), [b, walk, shown, roof]);
   // a default look (light render outside, white inside, tinted glass, dark aluminium frames), with the building's own colours where its drawings name them
   const colors = JSON.stringify(b.colors ?? {});
   const mats = useMemo(() => {
@@ -321,9 +336,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
         </group>
         {walk && inside && <Walker wayRef={way} place={inside.place} still={still} onMove={setSpot} />}
         {part && part.level < shownLevels && <Picked3D b={b} part={part} />}
-        {!walk && labels.map((l, i) => (
-          <Html key={i} position={l.pos} center zIndexRange={[10, 0]}><span className="dim-label num">{l.text}</span></Html>
-        ))}
+        {!walk && <Sizes labels={labels} edge={edge} top={Math.min(e.height, shown.roof?.eaves ?? Infinity)} />}
         <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={Math.PI / 2 - 0.02} />
         <Fit b={b} />{/* after the controls: its effect needs them registered (effects run in tree order) */}
       </Canvas>
@@ -332,7 +345,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
       </div>
 
       {walk && inside && spot ? <Where b={b} all={inside.all} spot={spot} still={still} /> : here && size ? (
-        <p className="sizes" role="status"><b>{nameOf(b.levels[here.level], here)}, <span className="num">{size.length.toFixed(2)} m</span></b>{plan === null && ` on ${b.levels[here.level].name}`}. {mark?.sure === false && !mark.checked && <><mark>To check</mark> </>}{why(b.levels[here.level], here)}{here.kind === 'opening' && ` ${heightOf(b.levels[here.level].openings![here.i]).replace(/^./, (c) => c.toUpperCase())}`}</p>
+        <p className="sizes" role="status"><b>{nameOf(b.levels[here.level], here)}, <span className="num">{size.length.toFixed(2)} m</span></b>{plan === null && ` on ${b.levels[here.level].name}`}. {((mark?.sure === false && !mark.checked) || loose(b.levels[here.level], here)) && <><mark>To check</mark> </>}{why(b.levels[here.level], here)}{here.kind === 'opening' && ` ${heightOf(b.levels[here.level].openings![here.i]).replace(/^./, (c) => c.toUpperCase())}`}</p>
       ) : onSheet && tool ? (
         <p className="sizes" role="status">{TOOLS[tool]}</p>
       ) : onSheet ? (
@@ -346,7 +359,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
       {!walk && (here || onSheet) && (
         <div className="viewbar fixbar">
           {here ? <>
-            {(here.kind === 'maybe' || !mark?.checked) && <button type="button" onClick={() => settle(accept(b, here))}>{here.kind === 'maybe' ? 'It is a wall' : 'It is right'}</button>}
+            {(here.kind === 'maybe' || !mark?.checked) && <button type="button" onClick={() => settle(accept(b, here))}>{here.kind !== 'maybe' ? 'It is right' : loose(b.levels[here.level], here) ? 'Put it in' : 'It is a wall'}</button>}
             {!outer && <button type="button" onClick={() => settle(remove(b, here))}>Delete</button>}
             {here.kind === 'opening' && <Metres label="Width" value={b.levels[here.level].openings![here.i].width} onSet={(width) => reading!.onEdit(setOpening(b, here, { width }))} />}
             {here.kind === 'opening' && <Metres label="Height" value={b.levels[here.level].openings![here.i].height} onSet={(height) => reading!.onEdit(setOpening(b, here, { height }))} />}
@@ -398,19 +411,19 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
         <button type="button" onClick={() => controls.current?.reset()}>Reset view</button>
         <small>Grid: 1 m squares</small>
         </>}
-        <span className="get">
-          <span aria-hidden="true">Download</span>
-          <button type="button" aria-label="Download .glb" onClick={saveScene}>.glb</button>
-          <button type="button" aria-label="Download .gbxml" onClick={() => { save(toGbXml(b), 'gbxml'); const { doubts } = energyOf(b); setIfc(doubts.length ? `Check in the .gbxml file. ${doubts.join('. ')}.` : null); }}
-            title="For energy programs: closed rooms, their walls, floors and roofs, doors and windows. No materials: a drawing does not give them.">.gbxml</button>
-          <button type="button" aria-label="Download the quantities as .xlsx" onClick={() => save([workbook(tablesOf(b))], 'xlsx')}
-            title="Quantities for a spreadsheet: floors, rooms, walls by type, doors and windows, each with its measuring rule and where it was drawn.">.xlsx</button>
+        <span className="get" role="group" aria-label="Download">
+          <span aria-hidden="true">Download for</span>
           {!STATIC && ( /* the IFC is written by the server; the static copy has none */
-            <button type="button" aria-label="Download .ifc" onClick={downloadIfc} disabled={ifc === 'busy'}
+            <button type="button" onClick={downloadIfc} disabled={ifc === 'busy'}
               title="For Revit and other building programs: storeys, walls with their thickness, doors, windows, floors, roof, rooms and grid lines, and what is ticked under What goes into the .ifc file.">
-              {ifc === 'busy' ? 'Making .ifc…' : '.ifc'}
+              {ifc === 'busy' ? 'Making .ifc…' : <>Revit <small>.ifc</small></>}
             </button>
           )}
+          <button type="button" onClick={() => save([workbook(tablesOf(b))], 'xlsx')}
+            title="Quantities for a spreadsheet: floors, rooms, walls by type, doors and windows, each with its measuring rule and where it was drawn.">Excel <small>.xlsx</small></button>
+          <button type="button" onClick={() => { save(toGbXml(b), 'gbxml'); const { doubts } = energyOf(b); setIfc(doubts.length ? `Check in the .gbxml file. ${doubts.join('. ')}.` : null); }}
+            title="For energy programs: closed rooms, their walls, floors and roofs, doors and windows. No materials: a drawing does not give them.">Energy <small>.gbxml</small></button>
+          <button type="button" onClick={saveScene} title="The building as it looks here, for Blender, PowerPoint and other programs that open 3D models.">3D <small>.glb</small></button>
         </span>
         {ifc && ifc !== 'busy' && <p role="alert">{ifc}</p>}
       </div>

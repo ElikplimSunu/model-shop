@@ -75,6 +75,15 @@ describe('building from numbers', () => {
     near(Math.max(...run(-4)), 6.1);
   });
 
+  it('carries the outside walls on past the edge of each slab, when asked', () => {
+    const house = SAMPLES[2], slab = house.slab ?? 0.2, bands = pieces(house, true).filter((p): p is Box => p.kind === 'wall' && Math.abs(p.size[1] - slab) < 0.01);
+    expect(bands).toHaveLength(3 * 4); // under each of the two floors, and round the roof
+    expect(bands.filter((p) => p.roof)).toHaveLength(4);
+    expect(pieces(house, true).length - pieces(house).length).toBe(bands.length);
+    const [walls, all] = [pieces(house), pieces(house, true)].map((ps) => bounds(ps.filter((p): p is Box => p.kind === 'wall')).size);
+    [0, 2].forEach((k) => near(walls[k], all[k])); // no wider than the walls
+  });
+
   it('stacks levels with a slab between them', () => {
     const house = SAMPLES[2];
     const { size } = bounds(pieces(house).filter((p): p is Box => p.kind === 'wall'));

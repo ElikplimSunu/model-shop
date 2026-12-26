@@ -10,6 +10,7 @@ x = (px - X0) / ppm, y = (Y0 - top) / ppm.
 
     python3 tools/pdf_walls.py      # self-check
 """
+import bisect
 import math
 
 MIN_T, MAX_T, MIN_OVER, ANG, GAP, MIN_W = 0.05, 0.45, 0.25, math.radians(1.5), 1.1, 0.3
@@ -52,6 +53,25 @@ def strokes(page, box, X0, Y0, ppm, min_w=0.0, colours=dark, tag=None):
     return out
 
 
+def words_on(page):
+    """The words of a page, those written up or down it too. pdfplumber gives the letters of such a word one by one."""
+    from pdfplumber.utils import extract_words
+    W, H = page.width, page.height
+    # each way turned to read level, and its words turned back again
+    ways = {1: (lambda x0, x1, top, bottom: (H - bottom, H - top, x0, x1), lambda x0, x1, top, bottom: (top, bottom, H - x1, H - x0)),
+            -1: (lambda x0, x1, top, bottom: (top, bottom, W - x1, W - x0), lambda x0, x1, top, bottom: (W - bottom, W - top, x0, x1))}
+    level, aside, sides = [], {1: [], -1: []}, ('x0', 'x1', 'top', 'bottom')
+    for c in page.chars:
+        a, b = c['matrix'][:2]
+        way = (b > 0) - (b < 0) if abs(a) < 0.02 * abs(b) else 0
+        (aside[way] if way else level).append({**c, **dict(zip(sides, ways[way][0](*(c[k] for k in sides)))), 'size': c['x1'] - c['x0'], 'upright': True} if way else c)
+    out = extract_words(level, extra_attrs=['size', 'upright'])
+    for way, chars in aside.items():
+        for w in extract_words(chars, extra_attrs=['upright']):
+            out.append({**w, 'size': w['bottom'] - w['top'], **dict(zip(sides, ways[way][1](*(w[k] for k in sides)))), 'upright': len(w['text']) == 1})  # one letter in a bubble is a grid line's name either way
+    return out
+
+
 def _line(a, b):
     """Direction angle in [0, pi), unit vector, normal offset and the along-line interval."""
     th = math.atan2(b[1] - a[1], b[0] - a[0]) % math.pi
@@ -72,10 +92,21 @@ def pair_walls(segs, min_len=0.4, min_w=MIN_W):
     bins = {}
     for i, l in enumerate(L):
         bins.setdefault(round(math.degrees(l[0])) % 180, []).append(i)
+    # hatching puts thousands of lines in one bin: each bin is also kept in order of offset, so that only the lines close by are looked at.
+    # Two lines that are ANG apart at most, seen from each other, differ in offset by their distance and by ANG times how far out they lie
+    lined = {k: sorted((L[i][3], i) for i in b) for k, b in bins.items()}
+    reach = MAX_T + ANG * max((math.hypot(max(abs(l[4]), abs(l[5])), l[3]) for l in L), default=0) + 0.01
+
+    def beside(th, r):
+        k = round(math.degrees(th)) % 180
+        for q in (k, (k + 1) % 180, (k - 1) % 180):
+            b, found = lined.get(q, []), set()
+            for v in ((r, -r) if min(k, 180 - k) <= 5 else (r,)):  # about level, the offset may be counted from the other side
+                found.update(i for _, i in b[bisect.bisect_left(b, (v - reach,)):bisect.bisect_right(b, (v + reach, len(L)))])
+            yield from sorted(found)
     cand = []
     for i, (th, u, n, r, s0, s1, oid, _) in enumerate(L):
-        k = round(math.degrees(th)) % 180
-        for j in bins.get(k, []) + bins.get((k + 1) % 180, []) + bins.get((k - 1) % 180, []):
+        for j in beside(th, r):
             if j <= i:
                 continue
             th2, u2, n2, r2, t0, t1, oid2, _ = L[j]
@@ -96,7 +127,7 @@ def pair_walls(segs, min_len=0.4, min_w=MIN_W):
     for i, j, d, lo, hi in cand:
         th, u, n, r, s0, s1, _, _ = L[i]
         blocked = False
-        for k in bins.get(round(math.degrees(th)) % 180, []) + bins.get((round(math.degrees(th)) + 1) % 180, []) + bins.get((round(math.degrees(th)) - 1) % 180, []):
+        for k in beside(th, r):
             if k in (i, j):
                 continue
             th3, u3, n3, r3, t0, t1, _, _ = L[k]
@@ -112,11 +143,12 @@ def pair_walls(segs, min_len=0.4, min_w=MIN_W):
                 blocked = True; break
         if not blocked:
             keep.append((i, j, d, lo, hi))
-    # ladders: a line with partners on both sides at the same spacing
+    # ladders: a line with partners on both sides at the same spacing.
     sides = {}
     for i, j, d, lo, hi in keep:
-        sides.setdefault(i, []).append(d); sides.setdefault(j, []).append(-d)
-    ladder = {i for i, ds in sides.items() if any(a >= 0.2 and b < 0 and abs(a + b) < 0.03 for a in ds for b in ds)}  # treads 0.2 m and up
+        sides.setdefault(i, []).append((d, hi - lo)); sides.setdefault(j, []).append((-d, hi - lo))
+    # treads are 0.2 m and up, and about as long as each other: a shelf that stands a wall's thickness from the wall makes no ladder of it
+    ladder = {i for i, ds in sides.items() if any(a >= 0.2 and b < 0 and abs(a + b) < 0.03 and min(l, m) > 0.3 * max(l, m) for a, l in ds for b, m in ds)}
     keep = [p for p in keep if p[0] not in ladder and p[1] not in ladder]
     # each pair's band: along [lo, hi], across [r + min(0, d), r + max(0, d)] in line i's frame; merge touching bands
     bands = []

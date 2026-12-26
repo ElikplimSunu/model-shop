@@ -1,5 +1,5 @@
-// A hipped roof: every outside wall has its own slope, all equally steep, over any plan whose corners are square. Where two wings
-// meet, the slopes meet in a valley. Its own file, because it cuts shapes with the same library as lib/rooms.ts.
+// Roofs over any plan whose corners are square, all their slopes equally steep, with a valley where two wings meet. Hipped: every outside
+// wall has a slope. Winged: each wing has a ridge of its own and a gable at its end. Its own file, because it cuts shapes with the same library as lib/rooms.ts.
 import { ClipType, FillRule } from 'clipper2-ts';
 import { area, type Point } from './building.ts';
 import { shapes } from './rooms.ts';
@@ -52,17 +52,49 @@ export function hipped(plan: Point[], over: number): { faces: Face[]; half: numb
   // distances, and of all the rectangles the most. A slope is where one edge is the one that decides.
   const inner = boxes(plan), half = Math.max(...inner.map(([x0, y0, x1, y1]) => Math.min(x1 - x0, y1 - y0) / 2));
   const wide = shapes(inner.map(([x0, y0, x1, y1]) => corners([x0 - over, y0 - over, x1 + over, y1 + over])), [], FillRule.NonZero)[0][0], all = boxes(wide);
-  type Side = { k: 0 | 1; at: number; s: 1 | -1 }; // the edge line where p[k] = at; s: which way is in
-  const sides = ([x0, y0, x1, y1]: Box): Side[] => [{ k: 0, at: x0, s: 1 }, { k: 1, at: y0, s: 1 }, { k: 0, at: x1, s: -1 }, { k: 1, at: y1, s: -1 }];
+  return { faces: slopes(all.map((box) => ({ box, sides: edges(box) }))), half };
+}
+
+type Side = { k: 0 | 1; at: number; s: 1 | -1 }; // the edge line where p[k] = at; s: which way is in
+type Part = { box: Box; sides: Side[] }; // what one rectangle carries, and the edges its slopes rise from
+const edges = ([x0, y0, x1, y1]: Box): Side[] => [{ k: 0, at: x0, s: 1 }, { k: 1, at: y0, s: 1 }, { k: 0, at: x1, s: -1 }, { k: 1, at: y1, s: -1 }];
+
+/** The slopes over some rectangles: over each, the roof is as high as the nearest of its edges allows, and where they lie over each other the highest counts. */
+function slopes(parts: Part[]): Face[] {
   const same = (p: Side, q: Side) => p.k === q.k && p.s === q.s && Math.abs(p.at - q.at) < 1e-6, from = (d: Side) => (p: Point) => d.s * (p[d.k] - d.at);
-  const lines = all.flatMap(sides).filter((d, i, list) => list.findIndex((q) => same(d, q)) === i);
-  const faces = lines.flatMap((d) => {
-    const f = from(d), mine = all.filter((b) => sides(b).some((q) => same(q, d))), rest = all.filter((b) => !mine.includes(b));
-    const keep = mine.map((b) => sides(b).reduce((ring, q) => (same(q, d) ? ring : trim(ring, (r) => from(q)(r) - f(r))), corners(b)));
-    const higher = rest.map((b) => sides(b).reduce((ring, q) => trim(ring, (r) => from(q)(r) - f(r)), corners(b))).filter((r) => r.length > 2 && Math.abs(area(r)) > 1e-6);
+  const lines = parts.flatMap((b) => b.sides).filter((d, i, list) => list.findIndex((q) => same(d, q)) === i);
+  return lines.flatMap((d) => {
+    const f = from(d), mine = parts.filter((b) => b.sides.some((q) => same(q, d))), rest = parts.filter((b) => !mine.includes(b));
+    const keep = mine.map((b) => b.sides.reduce((ring, q) => (same(q, d) ? ring : trim(ring, (r) => from(q)(r) - f(r))), corners(b.box)));
+    const higher = rest.map((b) => b.sides.reduce((ring, q) => trim(ring, (r) => from(q)(r) - f(r)), corners(b.box))).filter((r) => r.length > 2 && Math.abs(area(r)) > 1e-6);
     return shapes(keep, higher, FillRule.NonZero).flatMap(([outline]) => apart(outline)).map(tidy).filter((r) => r.length > 2 && area(r) > 1e-4).map((outline): Face => ({ outline, inward: f }));
   });
-  return { faces, half };
+}
+
+/** The slopes of a roof with a ridge along each wing and a gable at its end, as in `hipped`. The widest wing goes right through, and each narrower
+ *  one runs into it as far as its ridge. `along`: which way the widest one's ridge runs, when it is not its longer side. Null: somewhere a gable
+ *  would stand over the inside of the building, which takes a wall that is not there. */
+export function winged(plan: Point[], over: number, along?: 'x' | 'y'): { faces: Face[]; half: number } | null {
+  type Wing = { box: Box; k: 0 | 1; lo: number; hi: number; from: number; to: number }; // k: the way its ridge runs; lo to hi: across it; from, to: along it
+  const inside = (p: Point) => plan.reduce((n, a, i) => { const q = plan[(i + 1) % plan.length]; return a[1] > p[1] !== q[1] > p[1] && p[0] < a[0] + ((p[1] - a[1]) / (q[1] - a[1])) * (q[0] - a[0]) ? !n : n; }, false);
+  const wings = boxes(plan).sort((a, z) => Math.min(z[2] - z[0], z[3] - z[1]) - Math.min(a[2] - a[0], a[3] - a[1]) || area(corners(z)) - area(corners(a))).map((box, i): Wing => {
+    const k = i === 0 && along ? (along === 'x' ? 0 : 1) : box[2] - box[0] >= box[3] - box[1] ? 0 : 1;
+    return { box, k, lo: box[1 - k], hi: box[3 - k], from: box[k], to: box[k + 2] };
+  });
+  const half = Math.max(...wings.map((w) => (w.hi - w.lo) / 2)), parts: Part[] = [];
+  for (const [i, w] of wings.entries()) {
+    const ends = ([['from', 1], ['to', -1]] as const).map(([end, s]) => {
+      const into = wings.slice(0, i).find((m) => m.k !== w.k && w.lo > m.from - 1e-6 && w.hi < m.to + 1e-6 && w[end] > m.lo - 1e-6 && w[end] < m.hi + 1e-6);
+      if (into) return (into.lo + into.hi) / 2;
+      for (let j = 0; j < 40; j++) { const across = w.lo + ((w.hi - w.lo) * (j + 0.5)) / 40, past = w[end] - s * 0.01; if (inside(w.k ? [across, past] : [past, across])) return null; }
+      return w[end] - s * over;
+    });
+    if (ends[0] === null || ends[1] === null) return null;
+    if (ends[1] - ends[0] < 1e-6) continue; // all of it lies under a wider one
+    const [lo, hi] = [w.lo - over, w.hi + over];
+    parts.push({ box: w.k ? [lo, ends[0], hi, ends[1]] : [ends[0], lo, ends[1], hi], sides: [{ k: (1 - w.k) as 0 | 1, at: lo, s: 1 }, { k: (1 - w.k) as 0 | 1, at: hi, s: -1 }] });
+  }
+  return { faces: slopes(parts), half };
 }
 
 /** What two shapes share. */

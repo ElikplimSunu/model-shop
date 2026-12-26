@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12,<3.15"
-# dependencies = ["pdfplumber==0.11.10", "pillow==13.0.0", "rapidocr==3.10.1", "onnxruntime==1.28.0", "reportlab==5.1.0", "shapely==2.2.0", "fonttools==4.63.0"]
+# dependencies = ["pdfplumber==0.11.10", "pypdfium2==5.16.1", "pillow==13.0.0", "rapidocr==3.10.1", "onnxruntime==1.28.0", "reportlab==5.1.0", "shapely==2.2.0", "fonttools==4.63.0"]
 # ///
 """The floor plan benchmark: made-up floors drawn in several styles, with exact answers, and one command that scores a reader.
 
@@ -35,13 +35,18 @@ STYLES = {  # what a drawing office may do differently; the first is how tools/d
     'patchy': {'every': 3, 'columns': 0.4, 'crowd': True},  # drawn by several hands: every third door has no swing, every third tag is missing
     'coloured': {'pens': PENS},  # printed in the colours of its layers, all lines of one weight
     'outlined': {'outlined': True},  # words exported as shapes, so there is no text in the file
+    # a working office's set: posts in the windows, tags turned along the walls, two outside walls in grey, cubicles of thin panels, a glass screen that is one
+    # line, beams overhead, a striped floor, a door schedule in pictures, and window heights that only the elevations show
+    'office': {'hatch': 0.12, 'glass': 3, 'posts': 0.1, 'tags': 'along', 'panels': True, 'pale': (1, 3), 'beams': 0.1, 'bands': 0.15, 'pictured': True, 'views': 'long'},
 }
+OWN = {'office'}  # styles whose floors have more in them than the others', so with answers of their own
 
 
 # ---------- the floors ----------
 
-def floor(seed):
-    """One made-up storey: rooms on both sides of a corridor, on a grid. The same seed gives the same floor on every computer."""
+def floor(seed, office=False):
+    """One made-up storey: rooms on both sides of a corridor, on a grid. The same seed gives the same floor on every computer.
+    office: the same with toilets, a glass screen, and windows of one width that are not of one height."""
     r = random.Random(seed)
     pick = lambda a, z, step=0.05: round(a + step * int(r.random() * ((z - a) / step + 1)), 3)  # random() alone is promised to be the same everywhere
     nb = 2 + seed % 4
@@ -55,7 +60,7 @@ def floor(seed):
     n = len(outline)
     top = W if cut is None else cut
     walls = [[[0, y1], [W, y1], thick], [[0, y2], [top, y2], thick]]
-    openings, rooms, fixtures, number = [], [], [], 1
+    openings, rooms, fixtures, number, areas = [], [], [], 1, []
     lower, upper = 0, n - 2  # which outside wall carries the windows of each row of rooms
     names = ['Office', 'Meeting', 'Archive', 'Studio', 'Workshop', 'Library', 'Clinic', 'Kitchen', 'Print room', 'Lab']
     tags = {}
@@ -77,6 +82,7 @@ def floor(seed):
             stops.append(x)
         stops.append(z)
         for i, (x0, x1) in enumerate(zip(stops, stops[1:])):
+            areas.append((x0, x1, *y, row, len(rooms)))
             if i:
                 walls.append([[x0, y[0]], [x0, y[1]], thin])
             wide, room_wall = x1 - x0, n + row
@@ -100,22 +106,62 @@ def floor(seed):
     door(n - 1, H - (y1 + y2) / 2 - 0.5, 1.0, 'left')  # the way in, at the left end of the corridor
     if hall >= 1.8:
         window(1, (y1 + y2) / 2 - 0.45, 0.9)
+    if office:
+        fit_out(seed, areas, walls, openings, rooms, fixtures, n)
     grids = [{'name': chr(65 + i), 'x': x} for i, x in enumerate(gx)] + [{'name': str(i + 1), 'y': y} for i, y in enumerate((H, y2, y1, 0))]
     return {'name': f'Benchmark floor {seed}', 'wallThickness': outer, 'slab': 0.2, 'grids': grids,
             'levels': [{'name': 'Ground floor', 'height': 3, 'outline': outline, 'walls': walls, 'openings': openings, 'rooms': rooms, 'fixtures': fixtures}]}
 
 
+def fit_out(seed, areas, walls, openings, rooms, fixtures, n):
+    """What an office's floor has besides rooms: a row of toilet cubicles in the widest room, a glass screen with a door in the next, and windows of several heights."""
+    r = random.Random(1000 + seed)
+    tags = {}
+    for o in openings:
+        if o['kind'] == 'window':
+            o['height'] = (1.2, 1.5, 1.8)[int(r.random() * 3)]
+            o['sill'] = round(2.4 - o['height'], 2)
+            o['tag'] = tags.setdefault((o['width'], o['height']), f'W{len(tags) + 1}')
+        elif o['width'] > 1.2:
+            o['height'] = 2.4
+    wide = sorted(areas, key=lambda a: (-(a[1] - a[0]), a))
+    x0, x1, y0, y1, row, k = wide[0]
+    gone = lambda x0, x1, y0, y1: [fixtures.remove(f) for f in fixtures[:] if x0 < f['at'][0] < x1 and y0 < f['at'][1] < y1]
+    gone(x0, x1, y0, y1)
+    front, back = (y0 + 1.7, y0) if row == 0 else (y1 - 1.7, y1)
+    count = int((x1 - x0) / 0.95)
+    pitch = (x1 - x0) / count
+    at = n + len(walls)
+    walls.append([[x0, round(front, 3)], [x1, round(front, 3)], 0.05])
+    for i in range(count):
+        openings.append({'wall': at, 'at': round((i + 0.5) * pitch - 0.32, 3), 'width': 0.65, 'height': 2.1, 'kind': 'door', 'door': 'single', 'hinge': 'start' if i % 2 else 'end', 'opens': 'right' if row == 0 else 'left'})
+        fixtures.append({'kind': 'wc', 'at': [round(x0 + (i + 0.5) * pitch, 2), round(back + (0.5 if row == 0 else -0.5), 2)], 'size': [0.4, 0.65], 'rot': 180 if row == 0 else 0})
+        if i:
+            walls.append([[round(x0 + i * pitch, 3), round(front, 3)], [round(x0 + i * pitch, 3), back], 0.05])
+    rooms[k]['name'] = 'Toilets'
+    for x0, x1, y0, y1, row, k in wide[1:]:
+        for share in (0.62, 0.38, 0.7, 0.3):
+            x = round(x0 + (x1 - x0) * share, 3)
+            if all(not (o['at'] - 0.15 < x < o['at'] + o['width'] + 0.15) for o in openings if o['wall'] == n + row and x0 < o['at'] < x1):
+                gone(x0, x1, y0, y1)
+                walls.append([[x, y0], [x, y1], 0.02])
+                openings.append({'wall': n + len(walls) - 1, 'at': round((y1 - y0) / 2 - 0.45, 3), 'width': 0.9, 'height': 2.1, 'kind': 'door', 'door': 'single', 'hinge': 'start', 'opens': 'left'})
+                rooms[k]['at'][0] = round((x0 + x) / 2 if share > 0.5 else (x + x1) / 2, 2)
+                return
+
+
 SEEDS = range(1, 9)
 names = lambda: [f'{s:02d}-{style}' for s in SEEDS for style in STYLES]
+answer = lambda name: HOME / 'answers' / f"{name if name.split('-')[1] in OWN else name.split('-')[0]}.json"
 
 
 def draw():
     import draw_building
     (HOME / 'drawings').mkdir(parents=True, exist_ok=True); (HOME / 'answers').mkdir(exist_ok=True)
     for s in SEEDS:
-        b = floor(s)
-        (HOME / 'answers' / f'{s:02d}.json').write_text(json.dumps(b, separators=(',', ':')) + '\n')
         for style, how in STYLES.items():
+            b = floor(s, style in OWN)
+            answer(f'{s:02d}-{style}').write_text(json.dumps(b, separators=(',', ':')) + '\n')
             out = HOME / 'drawings' / f'{s:02d}-{style}.pdf'
             draw_building.draw(b, out, None if how.get('tags', True) else [], how)
             out.with_suffix('.boxes.json').unlink()
@@ -245,7 +291,7 @@ def score_floor(ref, got):
 def score(folder, show=None):
     results, pictures, both = {}, [], []
     for name in names():
-        ref = json.loads((HOME / 'answers' / f"{name.split('-')[0]}.json").read_text())
+        ref = json.loads(answer(name).read_text())
         try:
             got = json.loads((Path(folder) / f'{name}.json').read_text())
             results[name], wrong = score_floor(ref, got)
@@ -302,7 +348,7 @@ def ours(keep=None, dpi=None):
             job = Path(tmp) / f'job-{name}'; job.mkdir()
             if dpi:
                 import pretend_scan
-                k = sorted(names()).index(name)
+                k = [f'{s:02d}-{y}' for s in SEEDS for y in sorted(STYLES) if (y in OWN) == (name.split('-')[1] in OWN)].index(name)  # a new style turns no old sheet
                 with one_at_a_time:  # the PDF library takes no two threads
                     pretend_scan.scan(HOME / 'drawings' / f'{name}.pdf', job / 'input.pdf', dpi, turn=(1.2, -0.7, 0.4, -1.6)[k % 4], seed=k, colour='-coloured' in name)
             else:

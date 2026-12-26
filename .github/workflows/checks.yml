@@ -65,6 +65,7 @@ jobs:
       - run: uv run --quiet tools/test_curves.py # curved walls, from a PDF and a DXF
       - run: uv run --quiet tools/test_scans.py # scanned drawings, scored against exact answers
       - run: uv run --quiet tools/test_seen.py # words that are shapes and not text
+      - run: uv run --quiet tools/test_office.py # an office's habits: pictured schedules, cubicles, glass screens, grey walls
       - run: uv run --quiet tools/test_levels.py # storeys, sills and heads from elevations and a section
       - run: uv run --quiet tools/test_dxf.py # the same building from a DXF as from a PDF
       - run: uv run --quiet tools/test_models.py

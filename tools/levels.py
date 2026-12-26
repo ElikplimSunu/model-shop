@@ -4,6 +4,7 @@ and doors stand and reach.
 A level mark is a number beside a storey's name: +3.20 FIRST FLOOR, 5.100 (1F), 10'-6" LEVEL 2. The marks of one drawing also give its scale
 up and down, and with it any line on it has a height. A window or door is found again on an elevation by its width.
 """
+import math
 import re
 import statistics
 
@@ -176,8 +177,8 @@ def shapes(page, view):
 
 
 def openings(page, view, floors):
-    """{(storey, 'window' or 'door'): [(width, bottom over the floor, top over the floor)]}, floors being {storey: level}."""
-    out, order, every = {}, sorted((v, n) for n, v in floors.items()), shapes(page, view)
+    """[(storey, 'window' or 'door', middle along the page in metres, width, bottom over the floor, top over the floor)], floors being {storey: level}."""
+    out, order, every = [], sorted((v, n) for n, v in floors.items()), shapes(page, view)
     # a sash inside its frame, or one light of several: only the whole of it is the opening
     part = lambda a, b: a is not b and abs(a[0] - b[0]) / view[0] + a[1] / 2 < b[1] / 2 + 0.02 and a[1] < b[1] - 0.02 and all(-0.02 <= d < 0.25 for d in (a[2][0] - b[2][0], b[2][-1] - a[2][-1]))
     for x, w, heights in [a for a in every if not any(part(a, b) for b in every)]:
@@ -186,7 +187,49 @@ def openings(page, view, floors):
             if len(here) > 1 and 0.4 <= here[-1] - here[0] <= 5:
                 kind = 'door' if abs(here[0]) < 0.06 else 'window'
                 if kind == 'window' and here[0] > 0.06 or here[-1] >= 1.8:
-                    out.setdefault((name, kind), set()).add((round(w, 2), round(here[0], 2) if kind == 'window' else 0.0, round(here[-1], 2)))
+                    out.append((name, kind, round(x / view[0], 3), round(w, 2), round(here[0], 2) if kind == 'window' else 0.0, round(here[-1], 2)))
+    return out
+
+
+def by_place(level, key, sides):
+    """{which opening: (bottom, top)} for the outside walls whose doors and windows stand in the same places on an elevation. The elevation of a side is found by
+    them: the one, slid along, on which the most of them fit, and at least two. Where another fits as well and says something else, nothing is taken.
+    One that is alone on its side takes the only one of its width that the other sides leave over."""
+    P = level['outline']
+    ccw = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(P, P[1:] + P[:1])) > 0
+    ways = {}  # seen from outside, a wall of an outline that runs anticlockwise goes from left to right
+    for i, o in enumerate(level['openings']):
+        if o['wall'] < len(P):
+            a, b = P[o['wall']], P[(o['wall'] + 1) % len(P)]
+            L = math.dist(a, b)
+            u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+            s = a[0] * u[0] + a[1] * u[1] + o['at'] + o['width'] / 2
+            ways.setdefault(round(math.degrees(math.atan2(u[1], u[0])) / 5) % 72, []).append((s if ccw else -s, o['width'], o['kind'], i))
+    shown = [(n, *v[1:]) for n, side in enumerate(sides) for v in side if v[0] == key]
+    out, taken = {}, set()
+    for here in ways.values():
+        best, fits = 1, []
+        for n in range(len(sides)):
+            seen = [v for v in shown if v[0] == n]
+            for by in {round(v[2] - s, 2) for s, w, kind, _ in here for v in seen if v[1] == kind and abs(v[3] - w) < 0.06}:
+                got = {i: v for s, w, kind, i in here for v in seen if v[1] == kind and abs(v[3] - w) < 0.06 and abs(v[2] - s - by) < 0.1}
+                if len(got) > best:
+                    best, fits = len(got), []
+                if len(got) == best and got not in fits:
+                    fits.append(got)
+        for i in {i for got in fits for i in got}:
+            said = [got[i] for got in fits if i in got]
+            if all(max(abs(p - q) for p, q in zip(v[4:], said[0][4:])) < 0.04 for v in said):
+                out[i] = said[0][4:]
+        if len(fits) == 1:
+            taken |= set(fits[0].values())
+    for here in ways.values():
+        if len(here) == 1 and here[0][3] not in out:
+            _, w, kind, i = here[0]
+            left = [v for v in shown if v not in taken and v[1] == kind and abs(v[3] - w) < 0.06]
+            others = [k for ones in ways.values() if ones is not here for _, x, q, k in ones if q == kind and abs(x - w) < 0.06]
+            if len(left) == 1 and all(k in out for k in others):
+                out[i] = left[0][4:]
     return out
 
 
@@ -200,7 +243,7 @@ def fit(found, width):
 
 
 def read(pdf, path, plans=(), least=1):
-    """What the sections and elevations of a set say: {'levels': {storey: metres}, 'pages': [their numbers], 'openings': {(storey, kind): {...}}}.
+    """What the sections and elevations of a set say: {'levels': {storey: metres}, 'pages': [their numbers], 'openings': {(storey, kind): {...}}, 'sides': [what openings() says of each elevation]}.
     plans: [(page number, box)] of the floor plans, whose own marks are not looked at."""
     import pypdfium2
     doc = pypdfium2.PdfDocument(path)
@@ -213,15 +256,16 @@ def read(pdf, path, plans=(), least=1):
         ms = [m for m in marks(pdf.pages[i].extract_words(extra_attrs=['size', 'upright'])) if not any(b[0] <= m[2] <= b[2] and b[1] <= m[3] <= b[3] for b in held.get(i, []))]
         if ms:
             found[i] = ms
-    levels, shown = agreed([m for ms in found.values() for m in ms], least), {}
+    levels, shown, sides = agreed([m for ms in found.values() for m in ms], least), {}, []
     if levels:
         for i, ms in found.items():
             if i in held or not re.search('elevation', re.sub(r'\s', '', pdf.pages[i].extract_text() or ''), re.I):
                 continue  # a plan's own lines, or a section's cut walls, would pass for windows
             for v in views(pdf.pages[i], [m for m in ms if abs(levels.get(m[0], 1e9) - m[1]) <= NEAR]):
-                for key, s in openings(pdf.pages[i], v, levels).items():
-                    shown.setdefault(key, set()).update(s)
-    return {'levels': levels, 'pages': sorted(i + 1 for i in found), 'openings': shown}
+                sides.append(openings(pdf.pages[i], v, levels))
+                for name, kind, _, w, low, high in sides[-1]:
+                    shown.setdefault((name, kind), set()).add((w, low, high))
+    return {'levels': levels, 'pages': sorted(i + 1 for i in found), 'openings': shown, 'sides': sides}
 
 
 def place(floors, said):
@@ -252,15 +296,15 @@ def place(floors, said):
 
 
 def heights(level, name, said, rows):
-    """How high each door and window of a floor stands and reaches: from its schedule row, or else as an elevation shows those of its width. The rest keep
-    a usual height, and are marked as assumed. Returns how many came from an elevation, and how many are assumed.
-    ponytail: matched by width on a storey, not by place on a side, so where one width has two heights neither is taken."""
+    """How high each door and window of a floor stands and reaches: from its schedule row, or else as an elevation shows it in its place along the wall, or
+    failing that those of its width, when they are all alike. The rest keep a usual height, and are marked as assumed. Returns how many came from an elevation, and how many are assumed."""
     drawn, left, key = 0, 0, storey(name)
-    for o in level['openings']:
+    here = by_place(level, key, said.get('sides', ()))
+    for i, o in enumerate(level['openings']):
         row, window = rows.get(o.get('tag')) or {}, o['kind'] == 'window'
         if row and (not window or 'sill' in row):
             continue
-        found = fit(said['openings'].get((key, o['kind']), ()), o['width']) if o['wall'] < len(level['outline']) else None
+        found = here.get(i) or fit(said['openings'].get((key, o['kind']), ()), o['width']) if o['wall'] < len(level['outline']) else None
         if found and (not row or abs(found[1] - found[0] - row['height']) < 0.05):  # a row without a sill still says how tall
             o['height'] = row.get('height') or round(found[1] - found[0], 3)
             if window:

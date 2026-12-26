@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { act, render, screen } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
-import { pretty, SAMPLES } from '@/lib/building';
+import { FIRST, pretty, SAMPLES } from '@/lib/building';
 import { registerActions } from '../../public/site-actions.js';
 import Buildings from './page';
 
@@ -23,7 +23,7 @@ const view = () => screen.getByTestId('view').textContent;
 
 test('the assistant works the Buildings page through its own rules, and can undo', () => {
   const { unmount } = render(<Buildings />);
-  expect(page().getState()).toMatchObject({ sample: SAMPLES[0].name, view: { roof_on: true, floors_shown: 1, floors: 1 } });
+  expect(page().getState()).toMatchObject({ sample: SAMPLES[FIRST].name, view: { roof_on: true, floors_shown: 2, floors: 2 } });
 
   // a sample by its exact name; an unknown name changes nothing
   expect(run('showSample', SAMPLES[2].name)).toMatchObject({ sample: SAMPLES[2].name, view: { floors: 2 } });
@@ -50,8 +50,8 @@ test('the assistant works the Buildings page through its own rules, and can undo
   expect(numbers()).toBe(pretty(SAMPLES[2]));
   expect(view()).toBe(`${SAMPLES[2].name}|roof false|hidden 1`);
   run('undo');
-  expect(numbers()).toBe(pretty(SAMPLES[0]));
-  expect(view()).toBe(`${SAMPLES[0].name}|roof true|hidden 0`);
+  expect(numbers()).toBe(pretty(SAMPLES[FIRST]));
+  expect(view()).toBe(`${SAMPLES[FIRST].name}|roof true|hidden 0`);
   expect(page().undo()).toMatchObject({ ok: false });
 
   // a model can send several calls in one reply, with no redraw between them: each sees the one before
@@ -70,12 +70,12 @@ test('the sample drawing opens its saved reading, and the page says how it was r
   const fetched = vi.fn(async (url: string) => (url.endsWith('/samples/clinic-drawing/building.json') ? Response.json(saved) : new Response('', { status: 404 })));
   vi.stubGlobal('fetch', fetched);
   render(<Buildings />);
-  expect(screen.getByText('Built from measurements · no AI')).toBeTruthy();
+  expect(screen.getByText('An example, built from measurements · no AI')).toBeTruthy();
   await act(async () => { screen.getByRole('button', { name: /Try the sample drawing/ }).click(); });
   expect(numbers()).toBe(pretty(saved));
   expect(view()).toBe(`${saved.name}|roof true|hidden 0`);
   expect(screen.getByText(/lines · no AI · check it/)).toBeTruthy();
-  expect(screen.getByText(/No AI took part/)).toBeTruthy();
+  expect(screen.getByText(/on 26 December 2026 with no AI/)).toBeTruthy();
   const rooms = screen.getAllByText(/^9 rooms, /); // one list for each floor
   expect(rooms).toHaveLength(2);
   expect(rooms[1].parentElement!.textContent).toMatch(/201 Open office39\.\d m².*209 WC5\.\d m²/);
@@ -83,7 +83,7 @@ test('the sample drawing opens its saved reading, and the page says how it was r
 
   // choosing a sample building again leaves nothing of the drawing on the page
   run('showSample', SAMPLES[0].name);
-  expect(screen.queryByText(/No AI took part/)).toBeNull();
+  expect(screen.queryByText(/on 26 December 2026 with no AI/)).toBeNull();
   vi.unstubAllGlobals();
 });
 
@@ -156,7 +156,7 @@ test('a deleted drawing leaves the screen, and undo cannot bring it back', () =>
 
   act(() => read({ ...SAMPLES[2], name: 'Gone house' }, 'mabc1234-00000001'));
   act(() => deleted('mabc1234-00000001')); // it is on screen
-  expect(view()).toMatch(new RegExp(`^${SAMPLES[0].name}`));
+  expect(view()).toMatch(new RegExp(`^${SAMPLES[FIRST].name}`));
   expect(numbers()).not.toMatch(/Gone house/);
   unmount();
 });

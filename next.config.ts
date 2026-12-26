@@ -7,7 +7,7 @@ const nextConfig: NextConfig = process.env.NEXT_PUBLIC_STATIC === "1"
   // Files a packaged build must never carry: the routes read folders by name, so the build tool lists everything it can see.
   : {
     ...(process.env.MODEL_SHOP_IMAGE && { output: "standalone" as const }), // for the container (Dockerfile)
-    ...(process.env.NEXT_PUBLIC_OBJECTS === "off" && { redirects: async () => [{ source: "/", destination: "/buildings", permanent: false }] }),
+    ...(process.env.NEXT_PUBLIC_OBJECTS === "off" && { redirects: async () => [{ source: "/objects", destination: "/", permanent: false }] }),
     outputFileTracingExcludes: { '/*': ['.drawings/**/*', '.env*', 'demo/**/*', 'handoff/**/*', 'WORKLOG*.md'] },
   };
 

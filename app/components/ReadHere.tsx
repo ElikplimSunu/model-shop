@@ -5,6 +5,7 @@ import type { Reading } from '@/lib/agent';
 import { problems, type Building } from '@/lib/building';
 import { kindOf } from '@/lib/kind';
 import { BASE } from '@/lib/site';
+import { Doubts, LookOver, WhatItReads } from './Reading';
 
 // Open a drawing in the public copy of the site, which has no server: the same reader (tools/read_drawing.py --lines) runs in a
 // worker in this tab (tools/in_browser). The file never leaves the browser, and once the reader is here the internet can go off.
@@ -53,7 +54,7 @@ export default function ReadHere({ onBuilding }: { onBuilding: (b: Building, id:
       if (d.ready) { setPart(null); setReady(true); setBusy(''); }
       if (d.done) {
         setBusy(''); setS(d.status ?? null); setErr(d.status?.error ?? '');
-        if (d.building && !problems(d.building).length) onBuilding(d.building, `${Date.now().toString(36)}-${++count.current}`, Object.fromEntries(Object.entries(d.sheets ?? {}).map(([n, b]) => [n, URL.createObjectURL(b)])));
+        if (d.building && !problems(d.building).length) onBuilding({ ...d.building, name: d.building.name.replace(/^Building from a drawing$/, file!.name.replace(/\.\w+$/, '')) }, `${Date.now().toString(36)}-${++count.current}`, Object.fromEntries(Object.entries(d.sheets ?? {}).map(([n, b]) => [n, URL.createObjectURL(b)])));
         else if (d.building) setErr('The reading came back with problems, so it is not shown. Model Shop on your own computer lets you mend them.');
       }
     };
@@ -77,7 +78,7 @@ export default function ReadHere({ onBuilding }: { onBuilding: (b: Building, id:
           onDrop={(e) => { e.preventDefault(); setOver(false); open(e.dataTransfer.files[0]); }}>
           <input type="file" accept="application/pdf,.pdf,.dxf,.dwg" className="sr-only" onChange={(e) => { open(e.target.files?.[0]); e.target.value = ''; }} />
           <strong>{name ? 'Choose another drawing set' : 'Choose a drawing set (PDF or DXF)'}</strong>
-          <small>From a CAD program, not a scan.</small>
+          <small>Floor plans from a CAD program, not a scan.</small>
         </label>
       )}
 
@@ -91,13 +92,13 @@ export default function ReadHere({ onBuilding }: { onBuilding: (b: Building, id:
               <li key={f.name} data-state={f.state}>
                 <span>{f.name}</span><span className="num">{STATE[f.state] ?? f.state}</span>
                 {f.state !== 'done' && f.note && <small>{f.note}</small>}
-                {f.doubts && f.doubts.length > 0 && <small>Not sure of: {f.doubts.join('; ')}.</small>}
+                <Doubts of={f.doubts} />
               </li>
             ))}
           </ul>
         )}
         {s?.warning && <div className="err" role="alert"><p>{s.warning}</p></div>}
-        {!busy && s && !err && <p className="hint">In the viewer now. Check it: <b>Check</b> on the right lists what the reader was least sure of, and <b>Drawing</b> under the view shows it all over the plan, where you can correct it. It is gone when you leave this page, so download what you need.</p>}
+        {!busy && s && !err && <><LookOver /><p className="hint">It is gone when you leave this page, so download what you need.</p></>}
         {err && <div className="err" role="alert"><p>{err}</p></div>}
         {busy && <p className="hint"><button type="button" className="linkish" onClick={() => { stop(); setName(''); setS(null); }}>Stop</button></p>}
       </div>
@@ -107,7 +108,7 @@ export default function ReadHere({ onBuilding }: { onBuilding: (b: Building, id:
       ) : !busy && (
         <p className="hint">Your drawing is read in this tab and is not uploaded. The reader itself comes first, about 30 MB, once for this browser. <button type="button" className="linkish" onClick={() => { setErr(''); ask(); }}>Fetch it now</button> and you can turn off your internet before you choose a file.</p>
       )}
-      {!s && <p className="hint">Walls, doors and windows are measured from the drawing&apos;s own lines. Each plan needs a title, such as First floor plan, and its dimensions. Expect to correct some: on real plans it misses about half the doors, takes some desks and stairs for walls, and reads no furniture.</p>}
+      {!s && <WhatItReads />}
     </div>
   );
 }

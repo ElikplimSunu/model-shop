@@ -116,7 +116,7 @@ def in_pens(c, pens):
 
 
 def draw_level(c, b, lv, level, sheet, scale, how={}):
-    # how: another office's habits (tools/benchmark.py): hatch, fill, weight, finish, swings, tags, every, columns, units (mm, cm, ft, ft spaced, ft signs), dims (walls: from wall to wall, not grid to grid; both), inner_dims, crowd, outlined, pens (a colour for each layer), views (elevations and a section), marks (False: no level mark on the plans), turn (degrees the plan stands at on its sheet, its words level unless words is 'along')
+    # how: another office's habits (tools/benchmark.py): hatch, fill, weight, finish, swings, tags, every, columns, units (mm, cm, ft, ft spaced, ft signs), dims (walls: from wall to wall, not grid to grid; both), inner_dims, crowd, outlined, pens (a colour for each layer), views (elevations and a section), marks (False: no level mark on the plans), turn (degrees the plan stands at on its sheet, its words level unless words is 'along'), glass (3: a window is three lines), posts (metres: two posts in every wide window), tags 'along' (turned to run along their wall), panels (walls of 6 cm or less stand as closed panels between their doors, those of 3 cm or less as one line), pale (the outside walls drawn in grey), beams, bands (a floor pattern in the first room), pictured (the door schedule drawn, not a table)
     heavy = how.get('weight', WALL)
     if how.get('pens') and type(c) is Canvas:
         in_pens(c, how['pens'])
@@ -139,7 +139,8 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
 
     c.layer = 'A-DOOR'
     # walls: the union of their bodies less the openings, each edge its own line, as CAD programs export them
-    body = unary_union([Polygon(curves[i].strip(-t / 2, curves[i].length + t / 2, t / 2)) if i in curves else strip(a, *along(a, z)[:2], -t / 2, along(a, z)[2] + t / 2, t / 2) for i, (a, z, t) in enumerate(walls)])
+    loose = {i for i, w in enumerate(walls) if how.get('panels') and w[2] <= 0.06}
+    body = unary_union([Polygon(curves[i].strip(-t / 2, curves[i].length + t / 2, t / 2)) if i in curves else strip(a, *along(a, z)[:2], -t / 2, along(a, z)[2] + t / 2, t / 2) for i, (a, z, t) in enumerate(walls) if i not in loose])
     def arc(w, s0, s1, d, wide):  # along a curved wall, d to its left
         (x, y), q = P(*w.c), (w.r + w.side * d) * k
         c.setLineWidth(wide); c.setDash([]); c.arc(x - q, y - q, x + q, y + q, math.degrees(w.angle(s0)), math.degrees(w.angle(s1) - w.angle(s0)))
@@ -186,8 +187,13 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
                 c.setLineWidth(THIN); c.setDash([]); c.arc(centre[0] - r * k, centre[1] - r * k, centre[0] + r * k, centre[1] + r * k, ang(shut), turn)
         else:
             c.layer = 'A-GLAZ'
-            for d in (-t / 2, -0.02, 0.02, t / 2):
+            for d in (-t / 2, 0, t / 2) if how.get('glass') == 3 else (-t / 2, -0.02, 0.02, t / 2):
                 arc(bent, s0, s1, d, THIN) if bent else line(Q(s0, d), Q(s1, d), THIN)
+            if how.get('posts') and o['width'] >= 1.2 and not bent:
+                for m in (s0 + o['width'] / 3, s0 + o['width'] * 2 / 3):
+                    e, h = how['posts'] / 2, t / 2
+                    for p, q in (((m - e, -h), (m + e, -h)), ((m - e, h), (m + e, h)), ((m - e, -h), (m - e, h)), ((m + e, -h), (m + e, h)), ((m - e, -h), (m + e, 0)), ((m - e, 0), (m + e, h))):
+                        line(Q(*p), Q(*q), THIN)
             c.layer = 'A-DOOR'
     c.layer = 'A-WALL'
     cut = body.difference(unary_union(holes)) if holes else body
@@ -204,9 +210,28 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
                     runs.append([f, p, r, math.dist(p, r)])
             for f, p, r, _ in runs:
                 if not f:
-                    line(p, r, heavy); continue
+                    m = ((p[0] + r[0]) / 2, (p[1] + r[1]) / 2)
+                    if any(abs(LineString(walls[i][:2]).distance(Point(m)) - walls[i][2] / 2) < 0.01 for i in how.get('pale', ())):
+                        c.setStrokeColorRGB(0.6, 0.6, 0.6)
+                    line(p, r, heavy); c.setStrokeColorRGB(0, 0, 0) if how.get('pale') else None; continue
                 w, d = f
                 arc(w, w.along(p)[0], w.along(r)[0], d, heavy)
+
+    for i in sorted(loose):  # each panel between two doors is a shape of its own; glass is one line
+        a, z, t = walls[i]
+        u, v, n = along(a, z)
+        stops = sorted((o['at'], o['at'] + o['width']) for o in lv.get('openings') or [] if o['wall'] == i)
+        free = LineString([a, z]).difference(unary_union([body, *(strip(q[0], *along(*q[:2])[:2], 0, along(*q[:2])[2], q[2] / 2) for j, q in enumerate(walls) if j in loose and j != i)]))
+        for g in getattr(free, 'geoms', [free]):
+            s0, s1 = sorted((e[0] - a[0]) * u[0] + (e[1] - a[1]) * u[1] for e in (g.coords[0], g.coords[-1]))
+            for lo, hi in zip([s0, *(e for _, e in stops)], [*(e for e, _ in stops), s1]):
+                lo, hi = max(lo, s0), min(hi, s1)
+                if hi - lo > 0.02:
+                    Q = lambda s, d: P(a[0] + u[0] * s + v[0] * d, a[1] + u[1] * s + v[1] * d)
+                    c.setLineWidth(THIN); c.setDash([])
+                    if t <= 0.03:
+                        c.line(*Q(lo, 0), *Q(hi, 0)); continue
+                    path = c.beginPath(); path.moveTo(*Q(lo, -t / 2)); [path.lineTo(*Q(*q)) for q in ((hi, -t / 2), (hi, t / 2), (lo, t / 2))]; path.close(); c.drawPath(path)
 
     def lines_in(area, w):
         for g in getattr(area, 'geoms', [area]):
@@ -242,6 +267,25 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
         elif f['kind'] in ('basin', 'sink'):
             c.ellipse(*P(f['at'][0] - 0.15, f['at'][1] - 0.12), *P(f['at'][0] + 0.15, f['at'][1] + 0.12))
 
+    rooms = lv.get('rooms') or []
+    if how.get('beams'):  # overhead, from wall to wall over every third room: its two lines are broken by what stands under it
+        for room in rooms[1::3]:
+            x, y = room['at']
+            free = LineString([(x - 60, y - 0.7), (x + 60, y - 0.7)]).difference(body)
+            g = next((g for g in getattr(free, 'geoms', [free]) if g.bounds[0] < x < g.bounds[2]), None)
+            if g is not None and g.length < 30 and all(g.distance(LineString(walls[i][:2])) > 0.3 for i in loose):  # not over the front of the cubicles
+                (s, _), (e, _) = sorted((g.coords[0], g.coords[-1]))
+                for d in (0, how['beams']):
+                    for lo, hi in ((0, 0.38), (0.42, 0.8), (0.84, 1)):
+                        line((s + (e - s) * lo, y - 0.7 + d), (s + (e - s) * hi, y - 0.7 + d), THIN)
+    if how.get('bands') and rooms:  # slanted stripes on the floor of the first room, each as thick as a wall
+        x, y = rooms[0]['at']
+        mat = Polygon([(x - 1.2, y - 1.2), (x + 1.2, y - 1.2), (x + 1.2, y + 1.2), (x - 1.2, y + 1.2)])
+        for i in range(-3, 4):
+            for d in (0, how['bands']):
+                e = (i * 0.4 + d) * math.sqrt(2)
+                lines_in(mat.intersection(LineString([(x - 3 + e, y - 3), (x + 3 + e, y + 3)])), THIN)
+
     c.layer, up = 'A-ANNO-TEXT', (math.sin(math.radians(lean)), math.cos(math.radians(lean))) if how.get('words') != 'along' else (0, 1)  # up on the sheet
     for r in lv.get('rooms') or []:  # the name over the number, centred together on the label's point
         x, y = P(*r['at'])
@@ -263,7 +307,7 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
             s, d = o['at'] + o['width'] / 2, -sides.get(i, 1) * (t / 2 + 0.28)
             if o.get('kind') != 'door' and Polygon(lv['outline']).contains(Point(a[0] + u[0] * s + v[0] * d, a[1] + u[1] * s + v[1] * d)):
                 d = -d
-            text(*P(a[0] + u[0] * s + v[0] * d, a[1] + u[1] * s + v[1] * d), o['tag'], 6)
+            text(*P(a[0] + u[0] * s + v[0] * d, a[1] + u[1] * s + v[1] * d), o['tag'], 6, *([90] if how.get('tags') == 'along' and abs(u[1]) > 0.7 else []))
 
     c.layer = 'A-GRID'
     # grid lines in their bubbles, and the dimensions between them
@@ -383,6 +427,22 @@ def draw_schedules(c, tables):
             for j, t in enumerate(cells):
                 c.setFont('Helvetica-Bold' if i == 0 else 'Helvetica', 9); c.drawString(LEFT + j * wide + 2 * mm, y - i * row - 6 * mm, t)
         y -= len(rows) * row + 20 * mm
+
+
+def draw_pictures(c, tables, how):
+    """The door schedule as an office draws it: each door as it looks, its mark over it and its size written along it."""
+    title, _, *rows = tables[0]
+    c.setFont('Helvetica-Bold', 12); c.drawString(LEFT, H - 40 * mm, title)
+    k, step = 1000 * mm / 25, 90 * mm  # 1:25
+    for i, (tag, w, h, *_) in enumerate(rows):
+        x, y, wide, tall = LEFT + 15 * mm + i % 5 * step, H - 160 * mm - i // 5 * 130 * mm, int(w) / 1000 * k, int(h) / 1000 * k
+        c.setFont('Helvetica', 9); c.drawString(x, y + tall + 12 * mm, tag)
+        c.setLineWidth(WALL); c.rect(x, y, wide, tall); c.setLineWidth(THIN); c.rect(x + 4, y + 4, wide - 8, tall - 8)
+        c.line(x, y - 6 * mm, x + wide, y - 6 * mm); c.line(x - 6 * mm, y, x - 6 * mm, y + tall)
+        for p, q in ((x, y - 6 * mm), (x + wide, y - 6 * mm), (x - 6 * mm, y), (x - 6 * mm, y + tall)):
+            c.line(p - 3, q - 3, p + 3, q + 3)
+        c.setFont('Helvetica', 7); c.drawCentredString(x + wide / 2, y - 6 * mm + 3, written(int(w) / 1000, how))
+        c.saveState(); c.translate(x - 6 * mm - 3, y + tall / 2); c.rotate(90); c.drawCentredString(0, 0, written(int(h) / 1000, how)); c.restoreState()
 
 
 def draw_views(c, b, how):
@@ -560,7 +620,7 @@ def draw(b, out: Path, schedules=None, how={}):
     if how.get('views'):
         draw_views(c, b, how)
     if schedules := [] if how.get('outlined') else schedule_of(b) if schedules is None else schedules:
-        draw_schedules(c, schedules)
+        draw_pictures(c, schedules, how) if how.get('pictured') else draw_schedules(c, schedules)
         c.showPage()
     c.save()
     out.with_suffix('.boxes.json').write_text(json.dumps(boxes, indent=1) + '\n')

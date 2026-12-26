@@ -61,8 +61,12 @@ def same_file(ifc):  # each writing has its own ids and its own time
     return re.sub(r"'[0-9A-Za-z_$]{22}'", "'id'", re.sub(r"'\d{4}-\d\d-\d\dT[^']*'", "'time'", re.sub(r'(?<=[(,])\d{10}(?=[,)])', 'time', ifc)))
 
 
+def named(file):  # a building is called after its file, so all three send it under one name
+    return f'{MARK} {file.name}'
+
+
 def by_page(file):
-    _, got, _ = call('POST', '/api/read-drawing', form={'file': (f'{MARK} {file.name}', file.read_bytes()), 'here': '1'})
+    _, got, _ = call('POST', '/api/read-drawing', form={'file': (named(file), file.read_bytes()), 'here': '1'})
     path = f"/api/read-drawing?id={got['id']}"
     s = until(lambda: call('GET', path)[1], lambda s: s['stage'] == 'confirm' or s['done'], file.name)
     call('POST', path + '&action=go', {'floors': list(range(len(s['floors'])))})
@@ -73,8 +77,8 @@ def by_page(file):
 
 
 def by_api(file, key):
-    status, s, _ = call('POST', '/api/v1/drawings', key=key, form={'file': (file.name, file.read_bytes())})
-    assert status == 201 and s['name'] == file.name and not s['ai'], (status, s)
+    status, s, _ = call('POST', '/api/v1/drawings', key=key, form={'file': (named(file), file.read_bytes())})
+    assert status == 201 and s['name'] == named(file) and not s['ai'], (status, s)
     path = f"/api/v1/drawings/{s['id']}"
     assert call('GET', path + '/building', key=key)[0] == 409  # not read yet
     until(lambda: call('GET', path, key=key)[1], lambda s: s['state'] in ('choose_floors', 'failed'), file.name)
@@ -93,7 +97,7 @@ async def by_mcp(file, key, mode):
             return r.structured_content or r.content[0].resource.text
         tools = {t.name for t in (await c.list_tools()).tools}
         assert tools == {'send_drawing', 'drawing_progress', 'read_floors', 'get_building', 'get_doubts', 'get_ifc', 'list_drawings', 'delete_drawing'}, tools
-        s = await use('send_drawing', name=file.name, content_base64=base64.b64encode(file.read_bytes()).decode())
+        s = await use('send_drawing', name=named(file), content_base64=base64.b64encode(file.read_bytes()).decode())
         while s['state'] not in ('read', 'failed'):
             s = await use('read_floors' if s['state'] == 'choose_floors' else 'drawing_progress', id=s['id'])
             await asyncio.sleep(0.3)
@@ -133,6 +137,7 @@ try:
         ids.append(one)
         spoke, mb, mifc, mdoubts = asyncio.run(by_mcp(file, key, mode))
         assert same(b, page['building']) and same(mb, page['building']), file.name
+        assert b['name'] == Path(named(file)).stem, b['name']
         assert same_file(ifc) == same_file(page_ifc) == same_file(mifc) and ifc.startswith('ISO-10303-21;'), file.name
         unsure = sum(len(w) > 3 and w[3].get('sure') is False for lv in b['levels'] for w in lv['walls']) + sum(o.get('sure') is False for lv in b['levels'] for o in lv.get('openings', []))
         assert doubts == mdoubts and len(doubts['parts']) == unsure, (file.name, unsure, len(doubts['parts']))

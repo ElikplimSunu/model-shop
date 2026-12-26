@@ -6,6 +6,7 @@ import type { Building } from '@/lib/building';
 import type { Kept } from '@/lib/drawings';
 import type { Role } from '@/lib/roles';
 import type { Version } from '@/lib/projects';
+import { Doubts, LookOver } from './Reading';
 import AddDrawings, { useAdding } from './AddDrawings';
 
 // Upload a CAD drawing set (PDF or DXF); Claude reads it into a building, or the drawing's own lines do and nothing is sent anywhere
@@ -236,9 +237,9 @@ export default function DrawingUpload({ onBuilding, onDeleted, onStatus }: { onB
               {floors.map((f, i) => (
                 <li key={f.name} data-state={f.state}>
                   <span>{f.name}</span><span className="num">{STATE[f.state] ?? f.state}</span>
-                  {f.state === 'done' && <a href={`${API}?id=${id}&file=check-${i}.jpg`} target="_blank" rel="noreferrer">check</a>}
+                  {f.state === 'done' && !s.lines && <a href={`${API}?id=${id}&file=check-${i}.jpg`} target="_blank" rel="noreferrer">picture</a>}
                   {f.state === 'failed' && f.note && <small>{f.note}</small>}
-                  {f.doubts && f.doubts.length > 0 && <small>Not sure of: {f.doubts.join('; ')}.</small>}
+                  <Doubts of={f.doubts} />
                 </li>
               ))}
             </ul>
@@ -254,7 +255,9 @@ export default function DrawingUpload({ onBuilding, onDeleted, onStatus }: { onB
           )}
           {s.done && s.issues && s.issues.length > 0 && <div className="err" role="alert"><p>The reading came back with problems; it is in Numbers to fix.</p></div>}
           {s.done && s.building && !s.issues?.length && (
-            <p className="hint">In the viewer now. Read from the drawing, so check it: <b>Check</b> on the right lists what the reader was least sure of, and <b>Drawing</b> under the view shows everything over the plan, where you can move, delete and draw. The check links above also show the furniture. Plainer than the hand-built examples: no site, colours or facade. A floor that failed keeps its place with the outline of its neighbour and no walls inside.</p>
+            <><LookOver />
+              {!s.lines && <p className="hint">Each floor&apos;s picture above shows its furniture over the plan too.</p>}
+              {lost > 0 && <p className="hint">A floor that failed keeps its place, with the outline of the floor next to it and no walls inside.</p>}</>
           )}
 
           <p className="hint">

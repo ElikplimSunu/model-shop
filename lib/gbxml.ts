@@ -77,8 +77,8 @@ function loftOver(b: Building, outline: Point[], under: { id: string; shape: Sha
   for (const { low, rings } of parts) for (const ring of rings) own.push({ type: 'Roof', rooms: [id], holes: [], points: ring.map((p): P3 => [...p, low(p)]) });
   const corners = parts.flatMap((s) => s.rings.flat());
   outline.forEach((p, i) => { // each wall up to the roof: its top edge bends where the slope over it changes
-    const q = outline[(i + 1) % outline.length], L = gap(p, q);
-    const stops = [p, ...edges([p, q], corners).slice(0, -1).filter(([a]) => gap(a, p) < L).map(([, c]) => c).filter((c) => gap(c, p) > SNAP && gap(c, q) > SNAP), q].filter((c, k, all) => !k || gap(c, all[k - 1]) > SNAP);
+    const q = outline[(i + 1) % outline.length], ways = edges([p, q], corners); // there and back again: the first half is the way there
+    const stops = [p, ...ways.slice(0, ways.length / 2).map(([, c]) => c).filter((c) => gap(c, p) > SNAP && gap(c, q) > SNAP), q].filter((c, k, all) => !k || gap(c, all[k - 1]) > SNAP);
     const up = stops.map((c, k): P3 => { const m = k ? stops[k - 1] : stops[1], at: Point = [(c[0] + m[0]) / 2, (c[1] + m[1]) / 2]; return [...c, (parts.find((s) => s.rings.some((r) => touches(r, at))) ?? parts[0]).low(c)]; });
     const points: P3[] = [[...p, z], [...q, z], ...up.reverse()].filter((c, k, all) => !k || Math.hypot(...c.map((v, m) => v - all[k - 1][m])) > SNAP) as P3[];
     while (points.length > 2 && Math.hypot(...points[0].map((v, m) => v - points.at(-1)![m])) < SNAP) points.pop();

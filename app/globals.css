@@ -92,10 +92,12 @@ b, strong { font-weight: 600; }
 .rail { background: var(--sheet); min-width: 0; }
 .rail > .block + .block { border-top: 1px solid var(--rule); }
 .block { padding: 20px; }
-.bench.builds { grid-template-areas: "view" "facts" "open"; }
-.builds > .left { grid-area: open; } .builds > .view { grid-area: view; } .builds > .right { grid-area: facts; }
+.bench.builds { grid-template-areas: "intro" "view" "facts" "open"; }
+.intro { grid-area: intro; padding: 16px 20px; background: var(--sheet); font-size: 14px; line-height: 1.45; color: var(--ink-2); text-wrap: pretty; }
+@media (min-width: 900px) { .intro > a { display: none; } } /* there the panel to open one is on the screen */
+.builds > .left { grid-area: open; scroll-margin-top: calc(var(--bar) + 44px); } .builds > .view { grid-area: view; } .builds > .right { grid-area: facts; }
 @media (min-width: 900px) and (max-width: 1199px) {
-  .bench.builds { grid-template-columns: minmax(0, 1fr) 370px; grid-template-rows: auto 1fr; grid-template-areas: "view facts" "open facts"; }
+  .bench.builds { grid-template-columns: minmax(0, 1fr) 370px; grid-template-rows: auto auto 1fr; grid-template-areas: "intro intro" "view facts" "open facts"; }
   .bench:not(.builds) { grid-template-columns: 330px minmax(0, 1fr); }
   .bench:not(.builds) > .right { grid-column: 1 / -1; }
 }
@@ -103,7 +105,7 @@ b, strong { font-weight: 600; }
   .frame:has(> .shop) { height: 100dvh; min-height: 600px; }
   .shop { flex: 1 1 auto; min-height: 0; display: grid; }
   .bench { min-height: 0; grid-template-columns: 340px minmax(0, 1fr) 280px; }
-  .bench.builds { grid-template-columns: 300px minmax(0, 1fr) 390px; grid-template-areas: "open view facts"; }
+  .bench.builds { grid-template-columns: 300px minmax(0, 1fr) 390px; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "intro view facts" "open view facts"; }
   .bench > * { min-height: 0; }
   .rail { overflow-y: auto; scrollbar-width: thin; }
 }
@@ -115,6 +117,7 @@ h1 { font-size: 22px; line-height: 1.2; font-weight: 650; letter-spacing: -0.015
 .block > h2 > span { font-size: 13px; font-weight: 400; color: var(--ink-3); }
 .hint { margin-top: 10px; font-size: 13px; line-height: 1.5; color: var(--ink-3); text-wrap: pretty; }
 .hint b { color: var(--ink-2); }
+.hint > p + p { margin-top: 8px; }
 .lede-s { font-size: 14px; color: var(--ink-2); }
 .linkish { padding: 0; text-align: left; background: none; border: 0; color: inherit; font-size: inherit; font-weight: 500; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 3px; }
 .linkish:hover { color: var(--accent); text-decoration-color: currentColor; }
@@ -221,6 +224,8 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .floors a { text-decoration: underline; text-underline-offset: 3px; }
 .floors small { width: 100%; font-size: 13px; color: var(--ink-3); }
 .hint ul { margin: 4px 0 0; padding-left: 18px; list-style: disc; }
+.floors .hint { width: 100%; margin-top: 0; }
+.floors .hint li { display: list-item; padding: 2px 0; border: 0; }
 
 /* ---------- the clock while a model is made ---------- */
 .job .clock { margin: 0 0 8px; font-size: 44px; font-weight: 600; line-height: 1; letter-spacing: -0.03em; }
@@ -249,6 +254,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .pad [data-go="back"] { grid-column: 2; }
 .viewbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px 14px; }
 .viewbar small { font-size: 13px; color: var(--ink-3); }
+.viewbar button > small { font-weight: 400; }
 .viewbar .field select { max-width: 190px; }
 .viewbar .get { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; color: var(--ink-2); }
 .viewbar p { width: 100%; font-size: 14px; color: var(--bad); }
