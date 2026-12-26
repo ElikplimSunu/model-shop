@@ -73,14 +73,15 @@ def turn(a, b, c, d):
 
 
 def find_doors(sw, walls, segs):
-    """[(jamb, jamb)]: each swing shut against the wall it stands in; two swings that meet are one double door. And the
-    hinges of the swings that stand in no wall."""
+    """[(jamb, jamb, tip, double)]: each swing shut against the wall it stands in; two swings that meet are one double door.
+    A single door's first jamb is its hinge; the tip is where an open leaf ends. And the hinges of the swings that stand in no wall."""
     doors, used, lost = [], set(), []
     for i, (C, e1, e2, r) in enumerate(sw):
         for j in range(i + 1, len(sw)):
             D, f1, f2, q = sw[j]
-            if abs(math.dist(C, D) - r - q) < 0.15 and any(math.dist(e, f) < 0.15 for e in (e1, e2) for f in (f1, f2)):
-                doors.append((C, D)); used |= {i, j}
+            meet = min((e1, e2), key=lambda e: min(math.dist(e, f1), math.dist(e, f2)))
+            if abs(math.dist(C, D) - r - q) < 0.15 and min(math.dist(meet, f1), math.dist(meet, f2)) < 0.15:
+                doors.append((C, D, e2 if meet == e1 else e1, True)); used |= {i, j}
     for i, (C, e1, e2, r) in enumerate(sw):
         if i in used:
             continue
@@ -91,12 +92,33 @@ def find_doors(sw, walls, segs):
             for w in walls:
                 off = in_line(mid, w)
                 if off <= 0.35 and turn(C, shut, w[0], w[1]) < 0.17 and (best is None or (not leaf, off) < best[0]):
-                    best = ((not leaf, off), shut)
+                    best = ((not leaf, off), shut, tip)
         if best:
-            doors.append((C, best[1]))
+            doors.append((C, best[1], best[2], False))
         else:
             lost.append(C)
     return doors, lost
+
+
+def hang(openings, lines, doors):
+    """Write on each door how it opens, from the swing that stands in it: single or double, the jamb it hangs on and the side
+    of its wall it opens to, seen along the wall from its start. A door with no swing drawn keeps none of these: not known."""
+    for o in openings:
+        if o['kind'] != 'door':
+            continue
+        a, b = lines[o['wall']][:2]
+        L = math.dist(a, b)
+        u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+        along = lambda p: (p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1]
+        left = lambda p: (p[1] - a[1]) * u[0] - (p[0] - a[0]) * u[1]
+        at = o['at'] + o['width'] / 2
+        fits = [(abs((along(h) + along(j)) / 2 - at), h, j, tip, double) for h, j, tip, double in doors
+                if turn(h, j, a, b) < 0.17 and max(abs(left(h)), abs(left(j))) < 0.6 and abs((along(h) + along(j)) / 2 - at) < 0.3 * o['width'] + 0.1]
+        if fits:
+            _, h, j, tip, double = min(fits)
+            o.update(door='double' if double else 'single', opens='left' if left(tip) > left(h) else 'right')
+            if not double:
+                o['hinge'] = 'start' if along(h) < along(j) else 'end'
 
 
 def bridges(walls, doors, segs):
@@ -113,7 +135,7 @@ def bridges(walls, doors, segs):
             continue
         s, w = min(ahead, key=lambda x: x[0])
         gap, t = s - L, max(v[2], w[2])
-        shut = any(off(d[0]) < 0.35 and off(d[1]) < 0.35 and min(map(along, d)) > L - 0.3 and max(map(along, d)) < s + 0.3 and math.dist(*d) > 0.5 * gap for d in doors)
+        shut = any(off(d[0]) < 0.35 and off(d[1]) < 0.35 and min(map(along, d[:2])) > L - 0.3 and max(map(along, d[:2])) < s + 0.3 and math.dist(*d[:2]) > 0.5 * gap for d in doors)
         drawn = sum(max(0, min(max(along(p), along(q)), s) - max(min(along(p), along(q)), L)) >= 0.8 * gap for p, q, *_ in segs if max(off(p), off(q)) <= t / 2 + 0.03)
         if shut or drawn:
             at = lambda x: (v[0][0] + u[0] * x, v[0][1] + u[1] * x)
@@ -150,7 +172,7 @@ def connected(walls, fixed, doors):
         keep = []
         for w in walls:
             met = sum(any(v is not w and seg_dist(e, v[0], v[1]) <= (v[2] + w[2]) / 2 + 0.12 and turn(*w[:2], *v[:2]) > 0.5 for v in walls + fixed)
-                      or any(math.dist(e, p) < 0.3 for d in doors for p in d) for e in w[:2])
+                      or any(math.dist(e, p) < 0.3 for d in doors for p in d[:2]) for e in w[:2])
             if met == 2 or (met == 1 and math.dist(w[0], w[1]) >= LONG):
                 keep.append(w)
         if len(keep) == len(walls):
@@ -233,10 +255,11 @@ def read(page, box, X0, Y0, ppm, span=None):
         lo, hi = max(0, s - wide / 2), min(L, s + wide / 2)
         if hi - lo >= 0.3:
             openings.append({'wall': min(at)[1], 'at': round(lo, 3), 'width': round(hi - lo, 3), 'kind': kind, **size})
-    for a, b in doors:
+    for a, b, *_ in doors:
         opening(a, b, 'door', height=2.1)
     for i, (a, b, _) in enumerate(sides):
         for s0, s1 in glazing(a, b, t, glass):
             if not any(o['wall'] == i and o['at'] < s1 - 0.1 and o['at'] + o['width'] > s0 + 0.1 for o in openings):
                 openings.append({'wall': i, 'at': round(max(0, s0), 3), 'width': round(min(math.dist(a, b), s1) - max(0, s0), 3), 'height': 1.5, 'sill': 0.9, 'kind': 'window'})
+    hang(openings, lines, doors)
     return {'outline': outline, 'walls': [[list(w[0]), list(w[1]), w[2]] for w in walls], 'openings': openings}, round(t, 3), doubts

@@ -166,7 +166,7 @@ export default function Buildings() {
               <summary>What each part means</summary>
               <p id="spec-help">
                 <b>outline</b>: wall centrelines, corner by corner. <b>walls</b>: inside walls, each with an optional third number for its own thickness. <b>openings</b>: wall number (outline sides from 0, then inside walls),
-                distance along it, width, height, and sill for windows. <b>rooms</b> (optional): a name, a number, and a point inside the room. <b>grids</b> (optional): grid lines, like {'{ "name": "A", "x": 0 }'}.
+                distance along it, width, height, and sill for windows. A door can also say how it opens: <b>door</b> (single, double, sliding or folding), <b>hinge</b> (the jamb nearer the wall&apos;s start or end) and <b>opens</b> (to the left or right of the wall, seen from its start); <b>tag</b> is its mark on the drawing. <b>rooms</b> (optional): a name, a number, and a point inside the room. <b>grids</b> (optional): grid lines, like {'{ "name": "A", "x": 0 }'}.
               </p>
             </details>
           </div>

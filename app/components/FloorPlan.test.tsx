@@ -71,3 +71,16 @@ test('a room to check stands out on the plan and in the list, and no other does'
   expect([...document.querySelectorAll('.rooms [data-check]')].map((r) => r.textContent)).toEqual([expect.stringMatching(/Store/)]);
   expect(screen.getByText('1 to check')).toBeTruthy();
 });
+
+test('a door is drawn with its swing when it is known, and as a dashed gap when it is not', () => {
+  const b = structuredClone(clinic), door = b.levels[0].openings!.find((o) => o.door === 'single')!;
+  const count = () => {
+    const { container, unmount } = render(<FloorPlan b={b} level={0} rule="faces" picked={null} onPick={() => {}} zoom={2} />);
+    const n = [container.querySelector('.leaf')!.getAttribute('d')!.split('A').length - 1, container.querySelector('.door')!.getAttribute('d')!.split('M').length - 1];
+    unmount();
+    return n;
+  };
+  expect(count()).toEqual([11, 0]); // nine single doors and a double one
+  delete door.hinge;
+  expect(count()).toEqual([10, 2]);
+});
