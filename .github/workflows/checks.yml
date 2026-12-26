@@ -62,6 +62,7 @@ jobs:
       - run: uv run --quiet tools/test_text_check.py
       - run: uv run --quiet tools/test_drawings.py
       - run: uv run --quiet tools/test_grids.py # odd grid names, a grid at an angle, and none
+      - run: uv run --quiet tools/test_seen.py # words that are shapes and not text
       - run: uv run --quiet tools/test_dxf.py # the same building from a DXF as from a PDF
       - run: uv run --quiet tools/test_models.py
       - run: uv run --quiet tools/test_hostile.py

@@ -22,7 +22,8 @@ What it comes to:
 | Part | What it does here | Licence | Paid use |
 |---|---|---|---|
 | npm packages (`package.json`) | The app: [Next.js](https://nextjs.org), [React](https://react.dev), [three.js](https://threejs.org) and what they need | MIT, Apache 2.0, ISC, BSD, Boost, CC BY 4.0, and LGPL 3 for libvips, which Next.js uses to resize pictures | Yes |
-| Python packages of `tools/read_drawing.py` | The drawing reader: [pdfplumber](https://github.com/jsvine/pdfplumber), [ezdxf](https://github.com/mozman/ezdxf), ReportLab, Pillow, Shapely, Anthropic's SDK and what they need | MIT, BSD, Apache 2.0, PSF | Yes |
+| Python packages of `tools/read_drawing.py` | The drawing reader: [pdfplumber](https://github.com/jsvine/pdfplumber), [ezdxf](https://github.com/mozman/ezdxf), ReportLab, Pillow, Shapely, [RapidOCR](https://github.com/RapidAI/RapidOCR) with ONNX Runtime and OpenCV, Anthropic's SDK and what they need | MIT, BSD, Apache 2.0, PSF | Yes |
+| PP-OCRv6 models, small ([PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)), inside the RapidOCR package | Recognise the words of a drawing whose text is shapes | Apache 2.0, by the package's own licence; PaddleOCR's repository says the same | Yes |
 | [IfcOpenShell](https://ifcopenshell.org) (`tools/to_ifc.py`) | Writes the `.ifc` file | LGPL 3 | Yes, if anyone you give it to can swap that library for their own version |
 | [IfcTester](https://docs.ifcopenshell.org/ifctester.html) (`tools/check_ids.py`) | Checks an `.ifc` file against a buyer's IDS file | LGPL 3 | Yes, if anyone you give it to can swap that library for their own version |
 | CGAL, inside IfcOpenShell's package | Nothing: three geometry add-ons that `tools/to_ifc.py` never loads | GPL 3 for the parts used there | Yes, if you leave it out of what you hand to others. The container leaves it out |

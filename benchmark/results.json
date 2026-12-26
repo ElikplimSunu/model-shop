@@ -98,16 +98,20 @@
    "score": 0.933
   },
   "01-outlined": {
-   "score": 0.0,
-   "walls": 0.0,
-   "doors": 0.0,
-   "windows": 0.0,
-   "rooms": 0.0,
-   "read": false,
+   "walls": 1.0,
+   "read": true,
    "missed": {
-    "doors": 9,
-    "windows": 9
-   }
+    "doors": 0,
+    "windows": 0
+   },
+   "extra": {
+    "doors": 0,
+    "windows": 0
+   },
+   "doors": 1.0,
+   "windows": 1.0,
+   "rooms": 1.0,
+   "score": 1.0
   },
   "02-plain": {
    "walls": 1.0,
@@ -206,16 +210,20 @@
    "score": 0.939
   },
   "02-outlined": {
-   "score": 0.0,
-   "walls": 0.0,
-   "doors": 0.0,
-   "windows": 0.0,
-   "rooms": 0.0,
-   "read": false,
+   "walls": 1.0,
+   "read": true,
    "missed": {
-    "doors": 13,
-    "windows": 13
-   }
+    "doors": 0,
+    "windows": 0
+   },
+   "extra": {
+    "doors": 0,
+    "windows": 0
+   },
+   "doors": 1.0,
+   "windows": 1.0,
+   "rooms": 1.0,
+   "score": 1.0
   },
   "03-plain": {
    "walls": 1.0,
@@ -314,16 +322,20 @@
    "score": 0.933
   },
   "03-outlined": {
-   "score": 0.0,
-   "walls": 0.0,
-   "doors": 0.0,
-   "windows": 0.0,
-   "rooms": 0.0,
-   "read": false,
+   "walls": 1.0,
+   "read": true,
    "missed": {
-    "doors": 16,
-    "windows": 15
-   }
+    "doors": 0,
+    "windows": 0
+   },
+   "extra": {
+    "doors": 0,
+    "windows": 0
+   },
+   "doors": 1.0,
+   "windows": 1.0,
+   "rooms": 1.0,
+   "score": 1.0
   },
   "04-plain": {
    "walls": 1.0,
@@ -422,16 +434,20 @@
    "score": 1.0
   },
   "04-outlined": {
-   "score": 0.0,
-   "walls": 0.0,
-   "doors": 0.0,
-   "windows": 0.0,
-   "rooms": 0.0,
-   "read": false,
+   "walls": 1.0,
+   "read": true,
    "missed": {
-    "doors": 4,
-    "windows": 3
-   }
+    "doors": 0,
+    "windows": 0
+   },
+   "extra": {
+    "doors": 0,
+    "windows": 0
+   },
+   "doors": 1.0,
+   "windows": 1.0,
+   "rooms": 1.0,
+   "score": 1.0
   },
   "05-plain": {
    "walls": 1.0,
@@ -530,16 +546,20 @@
    "score": 0.947
   },
   "05-outlined": {
-   "score": 0.0,
-   "walls": 0.0,
-   "doors": 0.0,
-   "windows": 0.0,
-   "rooms": 0.0,
-   "read": false,
+   "walls": 1.0,
+   "read": true,
    "missed": {
-    "doors": 11,
-    "windows": 11
-   }
+    "doors": 0,
+    "windows": 0
+   },
+   "extra": {
+    "doors": 0,
+    "windows": 0
+   },
+   "doors": 1.0,
+   "windows": 1.0,
+   "rooms": 1.0,
+   "score": 1.0
   },
   "06-plain": {
    "walls": 0.997,
@@ -638,16 +658,20 @@
    "score": 0.913
   },
   "06-outlined": {
-   "score": 0.0,
-   "walls": 0.0,
-   "doors": 0.0,
-   "windows": 0.0,
-   "rooms": 0.0,
-   "read": false,
+   "walls": 0.997,
+   "read": true,
    "missed": {
-    "doors": 13,
-    "windows": 13
-   }
+    "doors": 0,
+    "windows": 0
+   },
+   "extra": {
+    "doors": 0,
+    "windows": 0
+   },
+   "doors": 1.0,
+   "windows": 1.0,
+   "rooms": 1.0,
+   "score": 0.999
   },
   "07-plain": {
    "walls": 0.974,
@@ -746,16 +770,20 @@
    "score": 0.936
   },
   "07-outlined": {
-   "score": 0.0,
-   "walls": 0.0,
-   "doors": 0.0,
-   "windows": 0.0,
-   "rooms": 0.0,
-   "read": false,
+   "walls": 0.974,
+   "read": true,
    "missed": {
-    "doors": 15,
-    "windows": 14
-   }
+    "doors": 0,
+    "windows": 0
+   },
+   "extra": {
+    "doors": 0,
+    "windows": 0
+   },
+   "doors": 1.0,
+   "windows": 1.0,
+   "rooms": 1.0,
+   "score": 0.991
   },
   "08-plain": {
    "walls": 1.0,
@@ -854,16 +882,20 @@
    "score": 0.952
   },
   "08-outlined": {
-   "score": 0.0,
-   "walls": 0.0,
-   "doors": 0.0,
-   "windows": 0.0,
-   "rooms": 0.0,
-   "read": false,
+   "walls": 1.0,
+   "read": true,
    "missed": {
-    "doors": 8,
-    "windows": 8
-   }
+    "doors": 0,
+    "windows": 0
+   },
+   "extra": {
+    "doors": 0,
+    "windows": 0
+   },
+   "doors": 1.0,
+   "windows": 1.0,
+   "rooms": 1.0,
+   "score": 1.0
   }
  }
 }

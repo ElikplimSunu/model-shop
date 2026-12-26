@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["pdfplumber==0.11.10", "pillow==13.0.0", "reportlab==5.1.0", "shapely==2.2.0"]
+# dependencies = ["pdfplumber==0.11.10", "pillow==13.0.0", "rapidocr==3.10.1", "onnxruntime==1.28.0", "reportlab==5.1.0", "shapely==2.2.0"]
 # ///
 """Unusual grids, and none:  uv run --quiet tools/test_grids.py
 

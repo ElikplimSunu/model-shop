@@ -196,10 +196,10 @@ export default function DrawingUpload({ onBuilding, onDeleted, onStatus }: { onB
             <input type="file" multiple accept="application/pdf,.pdf,.dxf,.dwg" className="sr-only" disabled={!!sending}
               onChange={(e) => { upload([...e.target.files ?? []]); e.target.value = ''; }} />
             <strong>{sending || 'Choose a drawing set (PDF or DXF)'}</strong>
-            <small>CAD drawings with their text, not scans. Several can wait in line.</small>
+            <small>CAD drawings, not scans. Several can wait in line.</small>
           </label>
           {here ? (
-            <p className="hint">{noAi && 'No AI is set up in this copy of the app. '}Nothing is sent anywhere, and it is free. Walls, doors and windows are measured from the drawing&apos;s own lines, with no AI. It works only on drawings whose floor plan titles, grid bubbles (A, B, C and 1, 2, 3) and dimensions are stored as text; most of the sets we tried are not, and it then stops and says so. Expect more to correct: on real plans it misses about half the doors, takes some desks and stairs for walls, and reads no furniture.</p>
+            <p className="hint">{noAi && 'No AI is set up in this copy of the app. '}Nothing is sent anywhere, and it is free. Walls, doors and windows are measured from the drawing&apos;s own lines, with no AI. Each plan needs a title, such as First floor plan, and its dimensions. Where the file holds its words as shapes they are recognised first, which takes some 10 seconds a page. Expect more to correct: on real plans it misses about half the doors, takes some desks and stairs for walls, and reads no furniture.</p>
           ) : (
             <>
               <p className="hint"><b>What is sent:</b> a picture of every page, then a larger one of each floor you choose, with words from the drawing. <b>To:</b> {readers?.join(', and ') ?? 'the AI model this app is set up with'}.{(!readers || readers.some((r) => r.includes('Anthropic'))) && ' Anthropic keeps what it is sent for up to 30 days.'} <b>What stays here:</b> the drawing file itself and the finished building.</p>

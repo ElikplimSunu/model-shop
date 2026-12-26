@@ -135,6 +135,7 @@ A DXF is first laid out as PDF pages (`tools/dxf_sheets.py`): each paper sheet t
 
 1. **Sort the pages.** Claude looks at small pictures of every sheet, 20 at a time, and lists the whole-floor plans and where each sits on its sheet.
 2. **Find each floor (no AI).** From the PDF's text layer (the real, selectable text inside a PDF, as opposed to a picture of text) it finds the grid bubbles (the lettered and numbered circles at the ends of the structural grid lines) and the dimension numbers written between them, and measures the scale from those. The scale written on the sheet is never trusted. Lines put in between later (B.1, A') are read too. A plan drawn at an angle on its sheet is turned until its grid is straight. A building with no grid at all is measured from its dimension lines and placed by the outer faces of its left and bottom walls; with several floors, that is listed as something to check. It also reads each floor's level mark, such as +2.80.
+   - **Words that are shapes.** Many programs export text as outlines, so the file holds no text at all. A small text recogniser (PP-OCRv6, about 30 MB, installed with the reader) then reads every page on this computer, in 5 to 20 seconds a page (`tools/see_text.py`). A misread digit would make a building of the wrong size, so the numbers are believed only when a row of dimensions adds up to the total written beside it, at the scale measured. Otherwise the floor is left out and the page says which sum failed. Room names and tags have no such check, and are listed as something to look at.
 3. **Wait for you.** The page lists the floors found, with an estimated price, and waits for you to choose, for as long as you like. Nothing costly starts unseen.
 4. **Walls, doors and windows.** One Claude reading per floor, given the floor's picture plus the measured grid and scale.
 5. **How doors open, and their sizes (no AI).** The hinge and the side a door opens to come from its swing, the quarter circle drawn beside it. A tag next to a door or window, such as D4, is looked up in the door or window schedule (a ruled table of tags and sizes), and the schedule's sizes win. The page lists where the two disagree, and tags with no door or window beside them. A door with no swing drawn is marked as not known, never guessed.
@@ -382,7 +383,7 @@ The 0.61 is from the first version of the rules, the only one those ten floors w
 
 **How far to trust "sure".** On all 12 of those floors, 293 of the 313 parts marked sure were right (94%), against 69 of the 136 walls marked in doubt (51%). Of 199 pairs of lines left out, 35 were walls after all. The rules were written with these floors in view, so expect less on another office's drawings.
 
-**A benchmark anyone can check.** The office drawings are private, so [benchmark/](benchmark/README.md) holds 56 made-up ones in seven drawing styles, with exact answers and one command that scores any reader. They are easier than real drawings: ours scores 0.83 there, with 0 on the style whose words are shapes.
+**A benchmark anyone can check.** The office drawings are private, so [benchmark/](benchmark/README.md) holds 56 made-up ones in seven drawing styles, with exact answers and one command that scores any reader. They are easier than real drawings: ours scores 0.97 there.
 
 On real plans it finds most walls, but misses about a third of the doors, and still takes some ramps, desks and wall finishes for walls. Use it for clean drawings or as a first draft, and check it. The answers it is scored against were checked by hand, but first drafted with Claude's help.
 
@@ -478,6 +479,7 @@ python3 tools/pdf_walls.py
 uv run --quiet tools/test_text_check.py
 uv run --quiet tools/test_drawings.py
 uv run --quiet tools/test_grids.py
+uv run --quiet tools/test_seen.py
 uv run --quiet tools/test_dxf.py
 uv run --quiet tools/test_models.py
 uv run --quiet tools/test_hostile.py
@@ -711,7 +713,7 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 
 **Drawings**
 
-- Only DXF files, and CAD PDFs with a text layer. Scans, and PDFs whose text was turned into shapes, cannot be measured.
+- Only DXF files and PDFs exported from CAD. In a PDF whose text was turned into shapes the words are recognised first (up to 40 pages), and a floor is left out when no row of its dimensions adds up. A scan is refused without AI, because it has no lines to measure walls from; with AI it has not been tried on a real one.
 - The scale comes from the dimensions written on the plan, in millimetres, centimetres, metres, or feet and inches: from the numbers between grid lines and, separately, from the numbers on the dimension lines. When the two disagree the page says so and the floor is left unticked. A plan with neither gets a warning and is left unticked too.
 - A floor without a level mark is placed between its neighbours: a guess, and the page says so.
 - Readings must be checked against the check pictures. Doors are the weakest part.
