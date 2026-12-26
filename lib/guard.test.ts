@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { readdirSync } from 'node:fs';
+import path from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 
 const URL_ = 'http://127.0.0.1:3000';
@@ -11,7 +12,7 @@ test('every route refuses another web page, and a name that is not this computer
   const routes = readdirSync('app/api', { recursive: true }).map(String).filter((f) => f.endsWith('route.ts')).map((f) => f.slice(0, -'/route.ts'.length));
   let tried = 0;
   for (const route of routes) {
-    const api = await import(`../app/api/${route}/route.ts`) as Record<string, (r: Request) => Promise<Response>>;
+    const api = await import(/* @vite-ignore */ path.resolve('app/api', route, 'route.ts')) as Record<string, (r: Request) => Promise<Response>>;
     for (const method of METHODS.filter((m) => api[m])) {
       for (const headers of [{ origin: 'https://evil.example' }, { origin: 'null' }, { origin: 'http://127.0.0.1:8080' }, { host: 'evil.example', origin: 'http://evil.example' }, { host: 'evil.example:3000' }, { 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'same-site' }] as Record<string, string>[]) {
         const res = await api[method](ask(route, method, headers));

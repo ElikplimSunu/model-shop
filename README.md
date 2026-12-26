@@ -324,6 +324,16 @@ Building the image needs the internet; running it does not. Without a Claude key
 
 `tools/check_container.mjs` starts it with the network shut off and reads the demo set; the checks on every change do the same.
 
+### From another program, or an agent
+
+Other programs can send a drawing, follow its reading and fetch the building, its `.ifc` file and the list of what to check. Agents get the same through MCP. Each needs an access key with limits of its own, and no key can spend money on AI unless you allow it an amount:
+
+```bash
+node tools/keys.mjs add "Site office"
+```
+
+[docs/API.md](docs/API.md) is the manual.
+
 ### Running the GPU apps from the command line
 
 Each app can also run a batch of files directly, in one warm GPU container (a short-lived machine Modal starts for the job), with the results saved under `demo/` (ignored by git). These use GPU time.
@@ -487,6 +497,12 @@ pnpm run build && node tools/check_pages.mjs
 This uses every page in a real browser (Chromium, installed once with `pnpm exec playwright install chromium`), at desktop, laptop and phone width, light and dark. It opens the examples and the sample drawing, changes numbers, corrects and accepts a reading, takes every download, uploads the demo drawing set and corrects it, makes an object from a photo and from a description, and fails on any error in the page, text that is too small or faint, or a button that is too small or covered. Small servers on your own machine stand in for the AI model and the GPU, and your keys are not used, so it is free. `node tools/check_pages.mjs static` does the same on the copy for static hosting, after `pnpm run build:static`.
 
 ```bash
+pnpm run build && uv run --quiet tools/test_api.py
+```
+
+This reads three demo sets as the page does, through the API and through MCP (with the protocol's own Python client, in its newest version and an older one), and compares the building, the `.ifc` file and the list of doubts. Then it checks that a wrong key, another key's drawing and anything over a key's limits are refused. It makes its own keys and deletes them and its drawings afterwards.
+
+```bash
 node --test tools/test_agent.mjs
 ```
 
@@ -520,6 +536,7 @@ app/
   api/generate-model/route.ts   Picture to GLB (Modal, or the Hugging Face Space fallback)
   api/read-drawing/route.ts     Upload a PDF, start the reader, report progress, serve its pictures, save corrections, list and delete drawings
   api/building-ifc/route.ts     Building numbers to an .ifc file, with tools/to_ifc.py
+  api/v1/[[...path]]/route.ts   The app for other programs, with an access key (docs/API.md)
   components/InputHandler.tsx   Photo or description input, picture model, 3D model, Draft or High
   components/ModelViewer.tsx    3D view for objects (React Three Fiber)
   components/BuildingViewer.tsx 3D view for buildings: true scale, labels, sun, GLB and IFC downloads
@@ -541,6 +558,10 @@ lib/
   plan.ts                       A floor from above as flat shapes: walls cut at their openings
   codes.ts                      Classification codes: the systems, the usual codes, the person's own
   cobie.ts                      The COBie tables
+  api.ts                        What another program may do: send, follow, read, fetch, delete
+  mcp.ts                        The same for agents, over the Model Context Protocol
+  keys.ts                       Access keys, their limits and what each has used
+  intake.ts                     Takes a drawing file in, for the page and the API
   ifc-file.ts                   Runs tools/to_ifc.py for the routes
   agent.ts                      What the assistant reads about a building; the Numbers box's check
   drawings.ts                   The drawings kept on disk: their state, stopping a reader, deleting, the time limit
@@ -571,6 +592,8 @@ tools/test_models.py            Runs the whole reader with a stand-in for the AI
 tools/check_pages.mjs           Uses every page in a real browser, with stand-ins for the AI model and the GPU
 tools/test_text_check.py        Checks the stop for PDFs whose numbers are not text
 tools/to_ifc.py                 A building to IFC2X3 for Revit (IfcOpenShell, run with uv); lib/ifc.ts gives it the stairs, furniture and colours
+tools/keys.mjs                 Makes, lists and removes access keys for other programs
+tools/test_api.py              Checks that the API and MCP give what the page gives, and what a key may not do
 tools/check_ids.py              Checks an .ifc file against a buyer's IDS file (IfcTester)
 tools/test_ids.py               Checks the codes in the .ifc file and that check
 tools/check_ifc.py              Checks to_ifc.py on seven buildings: validator rules, sizes, walls, holes, rooms, grids
@@ -585,6 +608,7 @@ public/samples/                 The sample mug (its photo and a ready-made TRELL
 public/samples/clinic-drawing/  The demo clinic's drawing set, its reading and check pictures (tools/test_drawings.py --save)
 public/samples/clinic-drawing-2/  A second issue of it: two walls moved, a door gone
 public/model_shop.hocon         The assistant's agent network (source); model_shop.network.json is built from it
+public/openapi.json             The API described for tools that generate a client
 public/agent-manifest.json      The assistant's manifest: network, default AI router, actions
 public/site-actions.js          The six actions the assistant can take on the Buildings page
 public/site.js                  Boots the browser runtime in the Ask Model Shop panel
@@ -657,7 +681,7 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 
 ## Security
 
-- **Local only, on purpose.** Both `pnpm run dev` and `pnpm run start` listen on 127.0.0.1, so only this computer can open the app. (By default, Next.js accepts connections from other devices on the network; the `-H 127.0.0.1` in `package.json` turns that off.) A web page open in the same browser could still send requests to that address, so every `/api` route refuses another page's requests and any name but this computer's own (add yours to `MODEL_SHOP_HOSTS` in `.env.local` if you put it behind a sign-in proxy). The app has no login and no rate limits, and anyone who can open it can spend your GPU and API credit. Do not put it on a network or the internet without both in front of it.
+- **Local only, on purpose.** Both `pnpm run dev` and `pnpm run start` listen on 127.0.0.1, so only this computer can open the app. (By default, Next.js accepts connections from other devices on the network; the `-H 127.0.0.1` in `package.json` turns that off.) A web page open in the same browser could still send requests to that address, so every `/api` route refuses another page's requests and any name but this computer's own (add yours to `MODEL_SHOP_HOSTS` in `.env.local` if you put it behind a sign-in proxy). The app's pages have no login and no rate limits, and anyone who can open them can spend your GPU and API credit. (Only the [API for other programs](docs/API.md) asks for a key and keeps to its limits.) Do not put it on a network or the internet without both in front of it.
 - **No GPU starts for a stranger.** The Modal endpoints are public web addresses, so each one first checks the shared key on a small CPU machine. The check uses a constant-time comparison (one that takes the same time however close a guess is, so the key cannot be worked out by timing). A wrong or missing key gets an error, and no GPU starts. Empty or oversized requests are refused the same way, also before any GPU starts.
 - **No keys in the repository.** Keys live in `.env.local` and in the Modal secret, and git ignores every `.env*` file. Only the server reads the keys; none is sent to the browser.
 - **What leaves your computer.** Photos and approved pictures go to your Modal apps (or to the Hugging Face Space, in the fallback). Descriptions go to your Modal Z-Image app or to NVIDIA. For a drawing, pictures of every page, and then of each floor you choose, go to the Claude API with the drawing's tags and legend text, unless you tick **This drawing must not leave this computer**. [DATA.md](DATA.md) says what each feature sends, to whom and for how long.

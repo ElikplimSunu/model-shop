@@ -1,9 +1,8 @@
-import { randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
+import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { problems, type Building } from '@/lib/building';
 import { again, at, enqueue, ID, JOBS, keepDays, kept, nameOf, remove, statusOf, stop, type Status } from '@/lib/drawings';
 import { own } from '@/lib/guard';
+import { MAX_BYTES, readers, take, TOO_BIG } from '@/lib/intake';
 
 // Reads an uploaded drawing set into a building with tools/read_drawing.py (Claude API, or no AI at all). Drawings wait their turn: lib/drawings.ts.
 // POST (form field "file")       start a reading, or put it in the queue; returns { id }. With field "here" = 1 no AI is used and nothing is sent anywhere
@@ -19,26 +18,7 @@ import { own } from '@/lib/guard';
 // DELETE ?id=                    stop it, and delete the drawing with everything made from it
 export const dynamic = 'force-dynamic';
 
-const ROOT = process.cwd();
-const MAX_BYTES = 200 * 1024 * 1024;
 const MAX_SAVE = 20 * 1024 * 1024;
-
-/** Who gets the drawing's pictures, for the page to say before an upload: Claude, unless DRAWING_MODELS gives a job to another server. Nobody when a job would need Claude and there is no key. */
-function readers(): string[] {
-  const model = /^MODEL\b.*?= '([^']+)'/m.exec(readFileSync(path.join(ROOT, 'tools', 'read_drawing.py'), 'utf8'))?.[1] ?? 'Claude';
-  const others = Object.fromEntries((process.env.DRAWING_MODELS ?? '').split(',').filter((p) => p.includes('=')).map((p) => [p.slice(0, p.indexOf('=')).trim(), p.slice(p.indexOf('=') + 1).trim()]));
-  const jobs = ['sort', 'walls', 'furniture'];
-  if (!process.env.ANTHROPIC_API_KEY && jobs.some((job) => !others[job])) return [];
-  return [...new Set(jobs.map((job) => (others[job] ? `the model server at ${others[job].split('#')[0]}` : `Claude (${model}) at Anthropic`)))];
-}
-
-/** What a file is by how it starts, whatever its name says. */
-function kindOf(bytes: Buffer): 'pdf' | 'dxf' | 'dwg' | null {
-  const start = bytes.subarray(0, 4096).toString('latin1');
-  if (start.startsWith('%PDF-')) return 'pdf';
-  if (/^AC(10|1\.|2\.)/.test(start)) return 'dwg';
-  return start.startsWith('AutoCAD Binary DXF') || /^(?:\xef\xbb\xbf)?\s*(?:999\r?\n.*\r?\n\s*)*0\s*\r?\n\s*SECTION\b/.test(start) ? 'dxf' : null;
-}
 
 export const GET = own(async (request: Request) => {
   const url = new URL(request.url);
@@ -108,23 +88,13 @@ export const POST = own(async (request: Request) => {
     return Response.json({ error: 'Unknown action.' }, { status: 400 });
   }
 
-  if (Number(request.headers.get('content-length')) > MAX_BYTES + 1e5) return Response.json({ error: 'That file is over 200 MB.' }, { status: 413 }); // before taking any of it in
+  if (Number(request.headers.get('content-length')) > MAX_BYTES + 1e5) return Response.json({ error: TOO_BIG }, { status: 413 }); // before taking any of it in
   const form = await request.formData().catch(() => null);
   const file = form?.get('file');
   if (!(file instanceof File)) return Response.json({ error: 'Choose a drawing set, a PDF or a DXF.' }, { status: 400 });
-  if (file.size > MAX_BYTES) return Response.json({ error: 'That file is over 200 MB.' }, { status: 413 });
-  const bytes = Buffer.from(await file.arrayBuffer());
-  const kind = kindOf(bytes);
-  if (kind === 'dwg') return Response.json({ error: 'That is a DWG, a closed format this app cannot open. Save it as a DXF and upload that: in AutoCAD, Save As and choose DXF, or type DXFOUT. Without AutoCAD, the free ODA File Converter does the same.' }, { status: 400 });
-  if (!kind) return Response.json({ error: 'That is not a PDF or a DXF. Upload the drawing set as one of those.' }, { status: 400 });
-
-  const newId = `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
-  const dir = at(newId);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(at(newId, `input.${kind}`), bytes);
-  writeFileSync(at(newId, 'name.txt'), file.name.slice(0, 200));
-  enqueue(newId, form?.get('here') === '1');
-  return Response.json({ id: newId });
+  if (file.size > MAX_BYTES) return Response.json({ error: TOO_BIG }, { status: 413 });
+  const got = take(Buffer.from(await file.arrayBuffer()), file.name, form?.get('here') === '1');
+  return 'error' in got ? Response.json({ error: got.error }, { status: got.status }) : Response.json(got);
 });
 
 export const DELETE = own(async (request: Request) => {

@@ -68,7 +68,7 @@ export function progress(r: Reading) {
 }
 
 /** Where a building on screen was read from, and what to look at first: the longest walls, then doors, then windows, floor by floor as the Check list has them. */
-export function checks(b: Building) {
+export function checks(b: Building, most = FIRST) {
   if (!b.levels.some((lv) => lv.sheet)) return { from_a_drawing: false, note: 'This building was not read from a drawing: its numbers were typed in, so there is no reading to check.' };
   const todo = b.levels.flatMap((lv, level) => toCheck(lv, level).map((p) => {
     const { from, to } = ends(lv, p), m = Math.hypot(to[0] - from[0], to[1] - from[1]);
@@ -83,7 +83,7 @@ export function checks(b: Building) {
       to_check: toCheck(lv, level).length, lines_left_out: lv.maybe?.length ?? 0,
     })),
     to_check: todo.length,
-    check_first: todo.slice(0, FIRST).map((t) => t.part),
+    check_first: todo.slice(0, most).map((t) => t.part),
     how_to_check: 'Check, in the panel on the right, lists them all. Picking one shows it on the drawing, where it can be kept, moved or deleted.',
     nothing_to_check_means: 'each part has a second sign in the drawing that it is there, which is no proof',
   };
