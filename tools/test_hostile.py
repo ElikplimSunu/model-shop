@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["anthropic==2.4.0", "pdfplumber==0.11.10", "pillow==13.0.0", "reportlab==5.1.0", "shapely==2.2.0"]
+# dependencies = ["anthropic==2.4.0", "pdfplumber==0.11.10", "pillow==13.0.0", "rapidocr==3.10.1", "onnxruntime==1.28.0", "reportlab==5.1.0", "shapely==2.2.0"]
 # ///
 """Damaged, oversized and trapped PDFs, each read as the app reads an upload:  uv run --quiet tools/test_hostile.py
 

@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ALLOWED = {'MIT', 'MIT-0', 'MIT-CMU', 'ISC', '0BSD', 'BSD-2-Clause', 'BSD-3-Clause', 'Apache-2.0', 'BSL-1.0', 'Zlib', 'Python-2.0', 'PSF-2.0', 'BlueOak-1.0.0',
            'CC0-1.0', 'CC-BY-4.0', 'OFL-1.1', 'MPL-2.0', 'LGPL-3.0-or-later', 'LGPL-3.0-only'}
 # Python packages that say it in words of their own.
-WORDS = {'MIT License': 'MIT', 'BSD License': 'BSD-3-Clause', 'BSD3': 'BSD-3-Clause', 'Apache Software License': 'Apache-2.0', 'Python Software Foundation License': 'PSF-2.0', 'GNU Lesser General Public License v3 or later (LGPLv3+)': 'LGPL-3.0-or-later'}
+WORDS = {'MIT License': 'MIT', 'BSD License': 'BSD-3-Clause', 'BSD3': 'BSD-3-Clause', 'Apache 2.0': 'Apache-2.0', 'Apache Software License': 'Apache-2.0', 'Python Software Foundation License': 'PSF-2.0', 'GNU Lesser General Public License v3 or later (LGPLv3+)': 'LGPL-3.0-or-later'}
 # Read by hand, because the package's own field does not say. For that version only: a new one is looked at again.
 BY_HAND = {'pypdfium2 5.16.0': 'BSD-3-Clause AND Apache-2.0',  # and PDFium's own parts: its folder BUILD_LICENSES, all permissive
            'pyenergyplus_lbnl 25.2.0': 'BSD-3-Clause'}  # EnergyPlus's licence, in LICENSE.txt; used in a check only

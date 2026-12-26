@@ -31,14 +31,12 @@ def check(text):
     with tempfile.TemporaryDirectory() as d:
         p = Path(d) / 'input.pdf'
         p.write_bytes(one_page_pdf(text))
-        try:
-            return rd.text_check(p)
-        except rd.Stop as e:
-            return str(e)
+        return rd.text_check(p)
 
 
-assert check('2400 6000 6000 6000 20400 FIRST FLOOR PLAN') == 5  # dimensions as text: passes, and counts them
-assert 'Nothing was charged' in check('6,000 6.00 FIRST FLOOR PLAN 1:50')  # two numbers: stops
-assert 'Nothing was charged' in check('Scale 1:50 Date 2025.06 A-101')  # a title block only
-assert 'Nothing was charged' in check('')  # no text at all (a scan)
+assert check('2400 6000 6000 6000 20400 FIRST FLOOR PLAN') == 5  # dimensions as text: goes on with them
+# under five, the reader looks at the shapes of the words instead (tools/test_seen.py)
+assert check('6,000 6.00 FIRST FLOOR PLAN 1:50') == 2
+assert check('Scale 1:50 Date 2025.06 A-101') < 5  # a title block only
+assert check('') == 0  # no text at all
 print('text check: 4 cases pass')
