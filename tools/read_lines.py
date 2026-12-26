@@ -187,16 +187,16 @@ def carried(walls, doors, segs):
     return walls
 
 
-def find_outline(walls):
+def find_outline(walls, close=CLOSE):
     """The outside faces of the building, as a polygon with square-ish corners, or None."""
     def solid(a, b, t):  # a wall is drawn up to the inner face of the one it meets: running on by its thickness fills the corner
         e = t / math.dist(a, b)
         return LineString([(a[0] - (b[0] - a[0]) * e, a[1] - (b[1] - a[1]) * e), (b[0] + (b[0] - a[0]) * e, b[1] + (b[1] - a[1]) * e)]).buffer(t / 2, cap_style='flat')
-    body = unary_union([solid(*w) for w in walls])
+    body = unary_union([solid(*w) for w in walls if math.dist(w[0], w[1]) > 0.01])
     biggest = lambda g: max(getattr(g, 'geoms', [g]), key=lambda p: Polygon(p.exterior).area)
     if body.is_empty:
         return None
-    ring = Polygon(biggest(body.buffer(CLOSE, join_style='mitre').buffer(-CLOSE, join_style='mitre')).exterior)
+    ring = Polygon(biggest(body.buffer(close, join_style='mitre').buffer(-close, join_style='mitre')).exterior)
     ring = ring.buffer(-1.2, join_style='mitre').buffer(1.2, join_style='mitre')  # drops walls that run on outside: ramps, stairs
     return None if ring.is_empty else biggest(ring).simplify(0.1)
 
@@ -352,8 +352,44 @@ def uneven(outline, bands, t):
     return moved, [round(s, 3) for s in sides]
 
 
+def colour(c):
+    """A stroke's colour to two decimals, or None."""
+    return tuple(round(float(v), 2) for v in (c if isinstance(c, (tuple, list)) else (c,))) if c is not None and not isinstance(c, str) else None
+
+
+def in_colour(page, box, X0, Y0, ppm, sw, dark):
+    """For a plan printed in the colours of its layers: the lines of the colour that its walls are drawn in, and the pairs they make, or None when
+    the dark lines carry the walls. That colour is told by how many metres of its pairs are of one thickness, and by the door swings that stand in them."""
+    def weigh(pairs, segs):
+        body = [w for w in pairs if 0.08 <= w[2] and math.dist(w[0], w[1]) < 30]  # not the frame of the sheet
+        long = {}
+        for w in body:
+            for k in {round(w[2] / 0.02), round(w[2] / 0.02 + 0.5)}:
+                long[k] = long.get(k, 0) + math.dist(w[0], w[1])
+        doors = find_doors(sw, body, segs)[0] if body else []
+        hung = sum(not d[3] for d in doors)  # a double door is told by its two swings, whatever wall it stands in
+        return hung, (1 + hung) * sum(sorted(long.values())[-2:])
+    ours = weigh(dark, [])
+    if ours[0] and ours[0] * 2 >= len(sw):  # most doors stand in dark walls: nothing to look for
+        return None
+    count = {}
+    for kind in ('line', 'curve', 'rect'):
+        for o in page.crop(box).objects.get(kind, []):
+            c = colour(o.get('stroking_color')) if o.get('stroke') else None
+            if c and not pdf_walls.dark(c):
+                count[c] = count.get(c, 0) + 1
+    best = None
+    for c in sorted(count, key=lambda c: (-count[c], c))[:16]:
+        segs = [s for s in pdf_walls.strokes(page, box, X0, Y0, ppm, colours=lambda q, c=c: colour(q) == c) if not is_leaf(s[0], s[1], sw)]
+        pairs = [w[:3] for w in pdf_walls.pair_walls(segs, min_w=0)]
+        got = weigh(pairs, segs)
+        if got[1] >= max(10, 3 * ours[1]) and (best is None or got[1] > best[0]):
+            best = got[1], segs, pairs
+    return best and best[1:]
+
+
 def outside(page, box, X0, Y0, ppm):
-    """The first look at a plan: its door swings, its dark lines, all its lines, the pairs of them that may be walls, and the building's outer face, or None."""
+    """The first look at a plan: its door swings, its walls' lines, all its lines, the pairs of them that may be walls, the lines that would fill a gap in one, and the building's outer face, or None."""
     sw = swings(page, box, X0, Y0, ppm)
     segs = [s for s in pdf_walls.strokes(page, box, X0, Y0, ppm) if not is_leaf(s[0], s[1], sw)]
     glass = pdf_walls.strokes(page, box, X0, Y0, ppm, colours=lambda c: True)  # glass is often drawn in a colour; walls are not
@@ -362,7 +398,18 @@ def outside(page, box, X0, Y0, ppm):
         face = find_outline(pairs + [b[:3] for b in bridges(pairs, find_doors(sw, pairs, segs)[0], glass)])
         if face:
             break
-    return sw, segs, glass, pairs, face
+    other = in_colour(page, box, X0, Y0, ppm, sw, pairs)
+    if other:
+        segs, pairs = other
+        full = pairs + [b[:3] for b in bridges(pairs, find_doors(sw, pairs, segs)[0], glass)]
+        parts = unary_union([LineString(w[:2]).buffer(1.5) for w in full])
+        x0, y0, x1, y1 = max(getattr(parts, 'geoms', [parts]), key=lambda g: g.area).buffer(-1.5).bounds
+        thin = [w[:3] for w in pdf_walls.pair_walls([s for s in glass if s not in set(segs)], min_w=0) if w[2] < 0.12 and all(x0 - 1 < p[0] < x1 + 1 and y0 - 1 < p[1] < y1 + 1 for p in w[:2])]
+        for more, close in ((full, CLOSE), (full, 1), (full + thin, CLOSE), (full + thin, 1), (full + thin, 1.5), (full + thin, 2.5)):  # window frames and glass fronts have colours of their own
+            face = find_outline(more, close)
+            if face and face.bounds[2] - face.bounds[0] > 0.9 * (x1 - x0) and face.bounds[3] - face.bounds[1] > 0.9 * (y1 - y0):
+                break
+    return sw, segs, glass, pairs, segs if not other else glass, face
 
 
 def clusters(page, box, ppm):
@@ -381,7 +428,7 @@ def clusters(page, box, ppm):
 def read(page, box, X0, Y0, ppm, span=None):
     """The floor as the reader's level (outline, walls, openings), the outside wall's thickness, and what is doubtful.
     span: the outermost grid lines (left, bottom, right, top), read from the drawing's text, to check the outline against."""
-    sw, segs, glass, pairs, face = outside(page, box, X0, Y0, ppm)
+    sw, segs, glass, pairs, seen, face = outside(page, box, X0, Y0, ppm)
     # a DXF says which lines lie on a layer named for walls. Its word is taken only when those lines alone close the same outside
     named = [w[:3] for w in pdf_walls.pair_walls(pdf_walls.strokes(page, box, X0, Y0, ppm, tag='Wall'), min_w=0)]
     own = named and find_outline(named + [b[:3] for b in bridges(named, find_doors(sw, named, segs)[0], glass)])
@@ -436,7 +483,7 @@ def read(page, box, X0, Y0, ppm, span=None):
     for a, b, *_ in doors:
         opening(a, b, 'door', height=2.1)
     for i, (a, b, th) in enumerate(lines):  # a door drawn as a gap and no more: never sure
-        for s0, s1 in gaps(a, b, th, segs):
+        for s0, s1 in gaps(a, b, th, seen):
             if not any(o['wall'] == i and o['at'] < s1 - 0.1 and o['at'] + o['width'] > s0 + 0.1 for o in openings):
                 openings.append({'wall': i, 'at': round(max(0, s0), 3), 'width': round(min(math.dist(a, b), s1) - max(0, s0), 3), 'height': 2.1, 'kind': 'door'})
     for i, (a, b, th) in enumerate(sides):

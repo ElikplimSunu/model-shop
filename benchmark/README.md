@@ -1,6 +1,6 @@
 # Floor plan benchmark
 
-56 floor plan drawings with exact answers, for anyone who turns drawings into buildings. Eight made-up floors, each drawn the way seven different offices might draw it. One command scores a reader and shows where it went wrong. Free to use, under this repository's MIT licence.
+64 floor plan drawings with exact answers, for anyone who turns drawings into buildings. Eight made-up floors, each drawn the way eight different offices might draw it. One command scores a reader and shows where it went wrong. Free to use, under this repository's MIT licence.
 
 Why it exists: claims about reading floor plans are hard to check, because the drawings are usually private and the scoring is not shown.
 
@@ -50,6 +50,7 @@ Our own reader with no AI (`tools/read_drawing.py --lines`), from the PDF alone,
 | busy | 0.98 | 1.00 | 0.99 |
 | bare | 0.00 | 0.84 | 0.91 |
 | patchy | 0.88 | 0.94 | 0.92 |
+| coloured | not run | 1.00 | 0.99 |
 | outlined | 0.00 | 1.00 | 1.00 |
 | All | 0.69 | 0.97 | 0.97 |
 
@@ -67,10 +68,13 @@ Today's result on the published floors in full:
 | busy | 8 | 8 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
 | bare | 8 | 8 | 0.84 | 0.90 | 0.86 | 0.75 | 0.81 |
 | patchy | 8 | 8 | 0.94 | 1.00 | 1.00 | 0.84 | 1.00 |
+| coloured | 8 | 8 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
 | outlined | 8 | 8 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
-| All | 56 | 56 | 0.97 | 0.98 | 0.98 | 0.94 | 0.97 |
+| All | 64 | 64 | 0.97 | 0.98 | 0.98 | 0.95 | 0.98 |
 
 **Words drawn as shapes** (*outlined*) scored 0 until 26 December 2026. They are now recognised on this computer first, and their numbers are believed only when a row of dimensions adds up to its total. Those eight drawings were in view while that was made; the fresh ones were not.
+
+**Printed in layer colours** (*coloured*) was added on the same day, after a real set printed that way gave no walls. So this style was made to fix a known fault, and a score of 1.00 on it says less than the others do. The *All* row counts it from then on.
 
 **Where it fails.** On hairline drawings it takes some wall faces and glass lines for each other. Where most windows are tagged it leaves out those that are not.
 

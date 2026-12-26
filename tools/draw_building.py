@@ -94,9 +94,30 @@ def written(v, how):
     return f"{ft}'-{inch}{' ' + over if over else ''}\""
 
 
+PENS = {'A-WALL': (0.86, 0.86, 0.86), 'A-WALL-PATT': (0.5, 0.5, 0.5), 'A-DOOR': (1, 0, 0), 'A-GLAZ': (0, 1, 1), 'A-FURN': (0, 1, 0), 'A-GRID': (0.5, 0.62, 1), 'A-ANNO-DIMS': (1, 0.75, 0), 'S-COLS': (1, 0, 1)}
+
+
+def in_pens(c, pens):
+    """Everything drawn from here on takes the colour of its layer, in one line weight, as a CAD program prints without a plot style."""
+    base = type(c)
+
+    class Pens(base):
+        def __setattr__(self, name, value):
+            super().__setattr__(name, value)
+            if name == 'layer':
+                base.setStrokeColorRGB(self, *pens.get(value, (0, 0, 0)))
+                base.setLineWidth(self, 0.7)
+
+        def setStrokeGray(self, *a): pass
+        def setLineWidth(self, w): pass
+    c.__class__ = Pens
+
+
 def draw_level(c, b, lv, level, sheet, scale, how={}):
-    # how: another office's habits (tools/benchmark.py): hatch, fill, weight, finish, swings, tags, every, columns, units (mm, cm, ft, ft spaced, ft signs), dims (walls: from wall to wall, not grid to grid; both), inner_dims, crowd, outlined, turn (degrees the plan stands at on its sheet, its words level unless words is 'along')
+    # how: another office's habits (tools/benchmark.py): hatch, fill, weight, finish, swings, tags, every, columns, units (mm, cm, ft, ft spaced, ft signs), dims (walls: from wall to wall, not grid to grid; both), inner_dims, crowd, outlined, pens (a colour for each layer), turn (degrees the plan stands at on its sheet, its words level unless words is 'along')
     heavy = how.get('weight', WALL)
+    if how.get('pens') and type(c) is Canvas:
+        in_pens(c, how['pens'])
     k = 1000 * mm / scale  # points per metre
     walls = walls_of(b, lv)
     pts = [p for l in b['levels'] for p in l['outline']]

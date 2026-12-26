@@ -19,6 +19,8 @@ from pathlib import Path
 from shapely import unary_union
 from shapely.geometry import LineString, Polygon
 
+from draw_building import PENS
+
 ROOT = Path(__file__).resolve().parent.parent
 HOME = ROOT / 'benchmark'
 NEAR, WALL_NEAR = 0.5, 0.2  # metres: how far off a door or window may be, and a point of a wall
@@ -30,6 +32,7 @@ STYLES = {  # what a drawing office may do differently; the first is how tools/d
     'busy': {'finish': 0.03, 'inner_dims': True, 'hatch': 0.12, 'crowd': True},
     'bare': {'swings': False, 'tags': False, 'weight': 0.25},
     'patchy': {'every': 3, 'columns': 0.4, 'crowd': True},  # drawn by several hands: every third door has no swing, every third tag is missing
+    'coloured': {'pens': PENS},  # printed in the colours of its layers, all lines of one weight
     'outlined': {'outlined': True},  # words exported as shapes, so there is no text in the file
 }
 
