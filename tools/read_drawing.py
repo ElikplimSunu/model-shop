@@ -1558,7 +1558,7 @@ def run(job, a):
 
     keep = ('lines', 'pages', 'seen', 'scan', 'warning', 'left_out', 'floors', 'estimate', 'project')
     saved = {'how': how, 'floors': floors, 'legends': legends, 'project': project, 'dxf': bool(said), 'shared': lx is not None and ly is not None, 's': {k: job.s[k] for k in keep if k in job.s},
-             'openings': [[*key, sorted(sizes)] for key, sizes in said_up['openings'].items()], 'sides': said_up['sides']}
+             'openings': [[*key, sorted(sizes)] for key, sizes in said_up['openings'].items()], 'sides': said_up['sides'], 'roof': said_up['roof']}
     job.keep('steps.json', saved)
     run_floors(job, a, pdf, saved)
 
@@ -1637,11 +1637,12 @@ def run_floors(job, a, pdf, saved):
             near = min(results, key=lambda k: abs(k - j))
             lv = {**{k: v for k, v in results[near][0].items() if k in ('outline', 'sides')}, **({'curves': c} if (c := [c for c in results[near][0].get('curves') or [] if c['wall'] < len(results[near][0]['outline'])]) else {}), 'walls': [], 'openings': [], 'fixtures': []}
             f['name'] += ' (not read)'
-        h = round(max(2.0, f['storey'] - slab), 2)
+        h = round(max(2.0, f['storey'] - (0 if f.get('eaves') else slab)), 2)  # no slab over a floor right under a pitched roof
         shown, usual = heights.heights(lv, f['name'], drawn_up, rows) if j in results else (0, 0)
         if shown:
             job.log(f"{floors[j]['name']}: {shown} door(s) and window(s) have their heights from the elevations")
         unsure = [*f.get('unsure', []), *([f"the storey's height, {h:.2f} m from floor to ceiling: no level mark says how high the next floor or the roof is"] if f.get('guessed') else []),
+                  *(["the ceiling under the roof: it is taken to be as high as the eaves, because no mark gives it"] if f.get('eaves') else []),
                   *([f"the heights of {usual} of {len(lv['openings'])} doors and windows: no schedule or elevation gives them, so they are the usual ones"] if usual else [])]
         if unsure and j in results:
             job.floor(j, doubts=[*job.s['floors'][j].get('doubts', []), *unsure])
@@ -1653,6 +1654,15 @@ def run_floors(job, a, pdf, saved):
                 'grids': grid_lines([floors[j] for j in chosen], saved['shared'] and not job.s.get('warning'))}
     if floors[chosen[0]]['level'] < 0:
         building['base'] = floors[chosen[0]]['level']
+    if saved.get('roof') and chosen[-1] == len(floors) - 1 and chosen[-1] in results:
+        up = max(0, floors[chosen[0]]['level'])  # the building stands on 0, whatever its plans count from
+        over = {**saved['roof'], **{k: saved['roof'][k] - up for k in ('eaves', 'ridge')}}
+        pitched, told = heights.roof(levels[-1], building['wallThickness'], building.get('base', 0) + sum(lv['height'] for lv in levels) + slab * (len(levels) - 1), over)
+        if pitched:
+            building['roof'] = pitched
+            job.log(told[0].upper() + told[1:])
+        else:
+            job.floor(chosen[-1], doubts=[*job.s['floors'][chosen[-1]].get('doubts', []), told])
     first, mended = job.kept('building-read.json'), job.kept('building.json')
     if first and mended:  # a person has corrected it: their floors stay as they are, and only those that had not been read come in
         if not len(first['levels']) == len(mended['levels']) == len(levels):

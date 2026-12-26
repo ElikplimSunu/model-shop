@@ -2,7 +2,8 @@
 and doors stand and reach.
 
 A level mark is a number beside a storey's name: +3.20 FIRST FLOOR, 5.100 (1F), 10'-6" LEVEL 2. The marks of one drawing also give its scale
-up and down, and with it any line on it has a height. A window or door is found again on an elevation by its width.
+up and down, and with it any line on it has a height. A window or door is found again on an elevation by its width. Where the marks give the
+eaves and the ridge of a pitched roof, its sloping lines say which way it runs.
 """
 import math
 import re
@@ -18,8 +19,10 @@ MOST = 40  # sheets of sections and elevations looked at
 
 
 def storey(text):
-    """Which storey a piece of text names, as something to compare: a number for floors (0 ground, -1 basement), L3 for Level 3, R for the roof. Or None."""
-    t = re.sub(r'\s+', ' ', text.upper())
+    """Which storey a piece of text names, as something to compare: a number for floors (0 ground, -1 basement), L3 for Level 3, R for the roof, and EAVES or RIDGE of a pitched one. Or None."""
+    t = re.sub(r'\s+', ' ', text.upper()).strip()
+    if m := re.search(r'\b(EAVES?|RIDGE|APEX)\b', t):
+        return 'EAVES' if m[1][0] == 'E' else 'RIDGE'
     if re.search(r'\bROOF\b|\bRF(?![A-Z0-9])', t):
         return 'R'
     if re.search(r'\bLOWER GROUND\b|\bLGF?(?![A-Z0-9])', t):
@@ -37,7 +40,7 @@ def storey(text):
     return 0 if re.search(r'\bGF(?=\b|PLAN)', t) else None
 
 
-PLAIN = {'FLOOR', 'FLR', 'STOREY', 'STORY', 'LEVEL', 'LVL', 'FFL', 'FINISHED', 'FINISH', 'FL', 'EL', 'ELEV', 'GROUND', 'LOWER', 'BASEMENT', 'MEZZANINE', 'MEZZ', 'ROOF', 'TOP', 'OF', 'SLAB', 'DECK', 'M', *NAMED}
+PLAIN = {'FLOOR', 'FLR', 'STOREY', 'STORY', 'LEVEL', 'LVL', 'FFL', 'FINISHED', 'FINISH', 'FL', 'EL', 'ELEV', 'GROUND', 'LOWER', 'BASEMENT', 'MEZZANINE', 'MEZZ', 'ROOF', 'EAVES', 'EAVE', 'RIDGE', 'APEX', 'TOP', 'OF', 'THE', 'SLAB', 'DECK', 'M', *NAMED}
 
 
 def named(text):
@@ -101,11 +104,14 @@ def agreed(found, least=1):
         if same >= least and 2 * same > len(levels):
             out[name] = best
     for kind in (int, str):
-        order = [out[k] for k in sorted((k for k in out if (isinstance(k, str) and k[0] == 'L') == (kind is str) and k not in ('R', 'M')), key=lambda k: int(k[1:]) if kind is str else k)]
+        order = [out[k] for k in sorted((k for k in out if (isinstance(k, str) and k[0] == 'L') == (kind is str) and k not in ('R', 'M', 'EAVES', 'RIDGE')), key=lambda k: int(k[1:]) if kind is str else k)]
         if any(b - a < 1.5 for a, b in zip(order, order[1:])):
             return {}
-    if 'R' in out and any(v >= out['R'] for k, v in out.items() if k != 'R'):
+    if 'R' in out and any(v >= out['R'] for k, v in out.items() if k not in ('R', 'EAVES', 'RIDGE')):
         del out['R']
+    pitched, below = [out.get(k) for k in ('EAVES', 'RIDGE')], [v for k, v in out.items() if k not in ('R', 'EAVES', 'RIDGE')]
+    if None in pitched or pitched[1] < pitched[0] + 0.3 or below and pitched[0] < max(below) + 0.3:  # one without the other says no slope
+        out = {k: v for k, v in out.items() if k != 'RIDGE' and not (k == 'EAVES' and below and v < max(below) + 0.3)}
     return out
 
 
@@ -191,6 +197,114 @@ def openings(page, view, floors):
     return out
 
 
+def slopes(page, view, eaves, ridge):
+    """The sloping lines of a roof on one elevation or section: {'side': the letter of the way it is seen from or None, 'tops': [...], 'ends': [...]}. In tops, each place where one line
+    rises to meet one that falls: [height, metres up for each metre along, how thick the roof is or None, from there to the foot]. In ends, the lines that reach the ridge and meet none: 1 rises, -1 falls."""
+    k, zero, top, bottom, left, right = view
+    lines = []
+    for (ax, ay), (bx, by), *_ in pdf_walls.strokes(page, [left, top, right, bottom], 0, 0, 1, colours=lambda c: True):
+        (x0, y0), (x1, y1) = sorted(((ax / k, (zero + ay) / k), (bx / k, (zero + by) / k)))
+        if x1 - x0 < 0.05 or not 0.08 < abs(y1 - y0) / (x1 - x0) < 4 or min(y0, y1) < eaves - 1.5 or max(y0, y1) > ridge + 0.1:
+            continue
+        m = (y1 - y0) / (x1 - x0)
+        same = next((l for l in lines if abs(l[0] - m) < 0.02 * (1 + m * m) and abs(l[2] + m * (x0 - l[1]) - y0) < 0.04 and x0 < l[3] + 0.3 and x1 > l[1] - 0.3), None)
+        if same:  # a line in pieces
+            if x1 > same[3]:
+                same[3], same[4] = x1, y1
+            if x0 < same[1]:
+                same[1], same[2] = x0, y0
+        else:
+            lines.append([m, x0, y0, x1, y1])
+    lines = [l for l in lines if l[3] - l[1] > 0.6]
+    over = lambda l: [y - g for o in lines if o is not l and abs(o[0] - l[0]) < 0.03 and min(o[3], l[3]) - max(o[1], l[1]) > 0.5 for y, g in [(l[2] - o[2], l[0] * (l[1] - o[1]))]]  # how far this one is above each beside it, straight down
+    outer = [(l, min((d for d in over(l) if d > 0.02), default=None)) for l in lines if not any(-0.8 < d < -0.02 for d in over(l))]
+    up, down = [o for o in outer if o[0][0] > 0], [o for o in outer if o[0][0] < 0]
+    tops, met = [], set()
+    for i, (a, thick) in enumerate(up):
+        for j, (b, _) in enumerate(down):
+            if math.dist(a[3:5], b[1:3]) < 0.12 and abs(a[0] + b[0]) < 0.05:
+                tops.append([round(a[4], 3), round(a[0], 4), None if thick is None or thick > 0.8 else round(thick, 3), round(max(a[3] - a[1], b[3] - b[1]), 3)])
+                met |= {(1, i), (-1, j)}
+    ends = sorted(s for s, ones, end in ((1, up, 4), (-1, down, 2)) for i, (l, _) in enumerate(ones) if (s, i) not in met and abs(l[end] - ridge) < 0.12)
+    said = [p for p in phrases(page.extract_words(extra_attrs=['size', 'upright'])) if left - 9 <= (p['x0'] + p['x1']) / 2 <= right + 9 and re.search('elevation', p['text'], re.I) and top <= p['top'] < bottom + 4 * k]
+    named_ = re.search(r'\b(NORTH|SOUTH|EAST|WEST)\b(?!.{0,3}(?:EAST|WEST))', min(said, key=lambda p: abs(p['top'] - bottom + 2 * k))['text'].upper()) if said else None
+    return {'side': named_[1][0] if named_ else None, 'tops': tops, 'ends': ends}
+
+
+def boxes(plan):
+    """The largest upright rectangles that fit inside a plan whose corners are square."""
+    from shapely.geometry import Polygon, box
+    body, xs, ys = Polygon(plan).buffer(0.01, join_style='mitre'), *(sorted({round(p[k], 3) for p in plan}) for k in (0, 1))
+    all_ = [(x0, y0, x1, y1) for i, x0 in enumerate(xs) for x1 in xs[i + 1:] for j, y0 in enumerate(ys) for y1 in ys[j + 1:] if body.contains(box(x0, y0, x1, y1))]
+    return [a for a in all_ if not any(b is not a and b[0] <= a[0] and b[1] <= a[1] and b[2] >= a[2] and b[3] >= a[3] for b in all_)]
+
+
+def gabled(plan, fits, along=None):
+    """Whether each wing of a plan can have a gable at its end, as winged() in lib/hip.ts has it: where a wing ends, the building ends or a wider wing crosses it."""
+    from shapely.geometry import LineString, Polygon
+    body, wings = Polygon(plan).buffer(-0.005), []
+    for i, a in enumerate(sorted(fits, key=lambda a: (-min(a[2] - a[0], a[3] - a[1]), -(a[2] - a[0]) * (a[3] - a[1])))):
+        k = 'xy'.index(along) if along and not i else 0 if a[2] - a[0] >= a[3] - a[1] else 1
+        lo, hi = a[1 - k], a[3 - k]
+        for end, past in ((a[k], -0.01), (a[k + 2], 0.01)):
+            into = any(m != k and lo > m0 - 1e-6 and hi < m1 + 1e-6 and l - 1e-6 < end < h + 1e-6 for m, l, h, m0, m1 in wings)
+            if not into and body.intersects(LineString([(v, end + past) if k else (end + past, v) for v in (lo, hi)])):
+                return False
+        wings.append((k, lo, hi, a[k], a[k + 2]))
+    return True
+
+
+def roof(level, thickness, ceiling, said):
+    """(the pitched roof over the top floor as lib/building.ts takes it, or None; what to tell of it, or None), from what slopes() found.
+    said: {'eaves', 'ridge', 'views', 'pages'}. A line's slope says how wide a wing it covers, which finds the wing, and with it the way its ridge runs."""
+    if not said:
+        return None, None
+    eaves, ridge, plan = said['eaves'], said['ridge'], level['outline']
+    marks_ = f"eaves at {eaves:+.2f} m and ridge at {ridge:+.2f} m (page {', '.join(map(str, said['pages'][:3]))})"
+    no = lambda why: (None, f'the roof: it is pitched, with its {marks_}, but {why}, so it is drawn flat')
+    xs, ys = [p[0] for p in plan], [p[1] for p in plan]
+    wide = {'x': max(xs) - min(xs), 'y': max(ys) - min(ys)}
+    square = not level.get('curves') and all(min(abs(a[0] - b[0]), abs(a[1] - b[1])) < 0.001 for a, b in zip(plan, plan[1:] + plan[:1]))
+    if eaves < ceiling - 0.005:
+        return no('the rooms of the top floor reach up into it')
+    tops = [(v, t) for v in said['views'] for t in v['tops']]
+    main = [(v, t) for v, t in tops if abs(t[0] - ridge) < 0.12]
+    hip = any(1 in v['ends'] and -1 in v['ends'] for v in said['views'])
+    if not main and not hip:
+        return no('no elevation or section shows its slopes')
+    # across: how wide the wing under the highest ridge is, from outside wall to outside wall
+    across = statistics.median(2 * (ridge - (t[2] or 0.2) - eaves) / t[1] for _, t in main) if main else None
+    hang = statistics.median(t[3] for _, t in main) - across / 2 - thickness / 2 if main else -1
+    out = {'eaves': round(max(eaves, ceiling), 3), 'ridge': round(ridge, 3)}
+    rest = {'overhang': round(hang, 2)} if 0 <= hang <= 1.5 else {}
+    is_, near = lambda a, b: abs(a - b) < max(0.3, 0.06 * b), sorted({v['side'] for v, _ in main if v['side']})
+    fits = boxes(plan) if square else []
+    if hip or len(fits) == 1 and is_(wide['x'], wide['y']) and sum(not v['cut'] for v, _ in main) > 2:  # to a point: all sides of a square plan look like gables
+        if not square:
+            return no('a roof that slopes from every wall is only drawn over straight walls and square corners')
+        if main and not is_(across, max(min(a[2] - a[0], a[3] - a[1]) for a in fits)):
+            return no('its slopes do not fit the width of the top floor')
+        return {**out, 'hip': True, **rest}, f'the roof: it slopes up from every wall, {marks_}'
+    lower = [t for _, t in tops if t[0] < ridge - 0.12]
+    if len(fits) > 1 and (lower or len({s in 'NS' for s in near}) == 2):
+        widest = max(fits, key=lambda a: (min(a[2] - a[0], a[3] - a[1]), (a[2] - a[0]) * (a[3] - a[1])))
+        dx, dy = widest[2] - widest[0], widest[3] - widest[1]
+        along = 'x' if dy > dx else 'y'
+        if not gabled(plan, fits, None if is_(across, min(dx, dy)) else along):
+            return no('it has gables where the plan goes on')
+        if is_(across, min(dx, dy)):
+            return {**out, 'wings': True, **rest}, f'the roof: a ridge and a gable for each wing, {marks_}'
+        if is_(across, max(dx, dy)):
+            return {**out, 'wings': True, 'along': along, **rest}, f'the roof: a ridge and a gable for each wing, {marks_}'
+        return no('its slopes do not fit the width of a wing')
+    ways = [w for w, other in (('x', 'y'), ('y', 'x')) if is_(across, wide[other])]  # a ridge along x covers what is wide along y
+    if len(ways) == 2:  # as wide as it is long: by the side it is seen from
+        ways = ['x'] if near and set(near) <= {'E', 'W'} else ['y'] if near and set(near) <= {'N', 'S'} else ways
+    if len(ways) != 1:
+        return no('its slopes do not fit the width of the top floor' if not ways else 'nothing says which way its ridge runs')
+    return {**out, 'along': ways[0], **rest}, f"the roof: one ridge, running {'across the sheet' if ways[0] == 'x' else 'up the sheet'}, {marks_}"
+
+
 def by_place(level, key, sides):
     """{which opening: (bottom, top)} for the outside walls whose doors and windows stand in the same places on an elevation. The elevation of a side is found by
     them: the one, slid along, on which the most of them fit, and at least two. Where another fits as well and says something else, nothing is taken.
@@ -243,7 +357,8 @@ def fit(found, width):
 
 
 def read(pdf, path, plans=(), least=1):
-    """What the sections and elevations of a set say: {'levels': {storey: metres}, 'pages': [their numbers], 'openings': {(storey, kind): {...}}, 'sides': [what openings() says of each elevation]}.
+    """What the sections and elevations of a set say: {'levels': {storey: metres}, 'pages': [their numbers], 'openings': {(storey, kind): {...}}, 'sides': [what openings() says of each elevation],
+    'roof': {'eaves', 'ridge', 'views': [what slopes() says of each], 'pages'} or None}.
     plans: [(page number, box)] of the floor plans, whose own marks are not looked at."""
     import pypdfium2
     doc = pypdfium2.PdfDocument(path)
@@ -256,16 +371,24 @@ def read(pdf, path, plans=(), least=1):
         ms = [m for m in marks(pdf.pages[i].extract_words(extra_attrs=['size', 'upright'])) if not any(b[0] <= m[2] <= b[2] and b[1] <= m[3] <= b[3] for b in held.get(i, []))]
         if ms:
             found[i] = ms
-    levels, shown, sides = agreed([m for ms in found.values() for m in ms], least), {}, []
+    levels, shown, sides, over = agreed([m for ms in found.values() for m in ms], least), {}, [], []
+    ridge = levels.pop('RIDGE', None)
+    marked = {**levels, 'RIDGE': ridge}
     if levels:
         for i, ms in found.items():
-            if i in held or not re.search('elevation', re.sub(r'\s', '', pdf.pages[i].extract_text() or ''), re.I):
-                continue  # a plan's own lines, or a section's cut walls, would pass for windows
-            for v in views(pdf.pages[i], [m for m in ms if abs(levels.get(m[0], 1e9) - m[1]) <= NEAR]):
+            if i in held:
+                continue  # a plan's own lines would pass for windows, and so would a section's cut walls
+            elevation = re.search('elevation', re.sub(r'\s', '', pdf.pages[i].extract_text() or ''), re.I)
+            for v in views(pdf.pages[i], [m for m in ms if m[0] in marked and marked[m[0]] is not None and abs(marked[m[0]] - m[1]) <= NEAR]):
+                if ridge is not None:
+                    over.append({**slopes(pdf.pages[i], v, levels['EAVES'], ridge), 'cut': not elevation})
+                if not elevation:
+                    continue
                 sides.append(openings(pdf.pages[i], v, levels))
                 for name, kind, _, w, low, high in sides[-1]:
                     shown.setdefault((name, kind), set()).add((w, low, high))
-    return {'levels': levels, 'pages': sorted(i + 1 for i in found), 'openings': shown, 'sides': sides}
+    pitched = {'eaves': levels['EAVES'], 'ridge': ridge, 'views': over, 'pages': sorted(i + 1 for i in found if any(m[0] == 'RIDGE' for m in found[i]))} if ridge is not None else None
+    return {'levels': levels, 'pages': sorted(i + 1 for i in found), 'openings': shown, 'sides': sides, 'roof': pitched}
 
 
 def place(floors, said):
@@ -279,6 +402,8 @@ def place(floors, said):
     shift = statistics.median(d for *_, d in pairs) if pairs else 0
     if abs(shift) < 1 or any(abs(d - shift) > NEAR for *_, d in pairs):
         shift = 0  # else the plans count from another zero, such as the sea
+    if said.get('roof'):
+        said['roof'].update({k: round(said['roof'][k] + shift, 3) for k in ('eaves', 'ridge')})
     for f, v, d in pairs:
         if abs(d - shift) > NEAR:
             f.setdefault('unsure', []).append(f"the floor's level: its plan says {f['level']:+.2f} m and the sections ({where}) {v:+.2f} m. The plan's was used")
@@ -291,7 +416,7 @@ def place(floors, said):
         k = storey(f['name'])
         over = sorted(v + shift for v in levels.values() if v + shift > f['level'] + 1.5) if k in levels and f.get('level_from') in ('mark', 'section') else []
         if over:
-            f['next'] = over[0]
+            f['next'], f['eaves'] = over[0], levels.get('EAVES') is not None and abs(over[0] - shift - levels['EAVES']) < NEAR and 'R' not in levels
     return notes
 
 
