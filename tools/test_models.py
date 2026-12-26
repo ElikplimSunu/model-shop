@@ -9,9 +9,11 @@ demo clinic's own numbers (its first walls answer is no JSON, to test the retry)
 model: the pages sorted, the prompts and pictures sent, the answers cleaned, the walls measured from the lines, the floors
 stacked. It says nothing about how well any real model reads.
 """
-import argparse, base64, json, math, os, subprocess, sys, tempfile, threading
+import argparse, base64, json, math, os, re, subprocess, sys, tempfile, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+import pypdfium2
 
 import draw_building
 import read_drawing as rd
@@ -22,11 +24,11 @@ asked, boxes, refuse, lock = [], [], [], threading.Lock()  # refuse: a function 
 
 
 def answer(text):
-    if text.startswith('Page 1:'):
+    if re.match(r'Page \d+:', text):
         W, H = draw_building.W, draw_building.H
-        return 'sort', {'project': b['name'], 'pages': [{'page': p['page'], 'kind': 'floor plans', 'plans': [
+        return 'sort', {'pages': [{'page': int(n), 'kind': 'other', 'plans': []} for n in re.findall(r'^Page (\d+):', text, re.M)]} if not text.startswith('Page 1:') else {'project': b['name'], 'pages': [{'page': p['page'], 'kind': 'floor plans', 'plans': [
             {'name': p['name'], 'type': 'floor', 'level': p['level'], 'furniture': True, 'box': [p['box'][0] / W, p['box'][1] / H, p['box'][2] / W, p['box'][3] / H]}]} for p in boxes]}
-    lv = next(lv for lv in b['levels'] if f"The picture: {lv['name']} plan" in text)
+    lv = next(lv for lv in b['levels'] if f"The picture: {lv['name']} plan".lower() in text.lower())
     if 'You are adding the furniture' in text:
         return 'furniture', lv['fixtures']
     return 'walls', {'wallThickness': b['wallThickness'], **{k: lv[k] for k in ('outline', 'walls', 'openings')}}
@@ -70,9 +72,9 @@ with tempfile.TemporaryDirectory() as d:
     os.environ['DRAWING_MODELS'] = f'sort={url},walls={url},furniture={url}'
     rd.run(job, argparse.Namespace(**how))
     (who, pictures), = job.s['sent'].items()  # what the page says was sent, and to whom
-    assert who.startswith('the model server at http://127.0.0.1:') and pictures >= 2 + 2 + 2, job.s['sent']  # two pages, then walls and furniture of two floors
+    assert who.startswith('the model server at http://127.0.0.1:') and pictures >= 2 + 2, job.s['sent']  # walls and furniture of two floors; the pages say themselves what they are
     assert job.s['cost'] == 0 and job.s['estimate'] == 0 and [f['state'] for f in job.s['floors']] == ['done', 'done'], job.s
-    assert sorted(asked) == ['furniture', 'furniture', 'sort', 'walls', 'walls', 'walls'], asked  # one walls answer asked for again
+    assert sorted(asked) == ['furniture', 'furniture', 'walls', 'walls', 'walls'], asked  # one walls answer asked for again
     got = json.loads((job.dir / 'building.json').read_text())
     for lv, back in zip(b['levels'], got['levels'], strict=True):
         assert (len(back['openings']), back['fixtures']) == (len(lv['openings']), lv['fixtures']), back['name']
@@ -89,24 +91,24 @@ with tempfile.TemporaryDirectory() as d:
     r = subprocess.run([sys.executable, str(ROOT / 'tools/read_drawing.py'), d, '--yes', '--cap', '0'], capture_output=True, text=True, timeout=120)
     s = json.loads((job.dir / 'status.json').read_text())
     assert r.returncode == 0 and s['done'] and not s['error'], (s, r.stdout[-2000:], r.stderr[-2000:])
-    assert s['sent'] == job.s['sent'] and s['cost'] == 0 and sorted(asked) == ['furniture', 'furniture', 'sort', 'walls', 'walls', 'walls'], (s['sent'], asked)
+    assert s['sent'] == job.s['sent'] and s['cost'] == 0 and sorted(asked) == ['furniture', 'furniture', 'walls', 'walls', 'walls'], (s['sent'], asked)
     assert json.loads((job.dir / 'building.json').read_text())['levels'] == got['levels']
     print('ok  the same building when the PDF is opened in a process without keys or network')
 
     # stopped after one floor, and started again: only what is missing is asked for. Then a floor that failed, read again beside a corrected one
     fresh(); asked.clear()
     def broken(what, text):
-        if what == 'walls' and 'The picture: Ground' in text or what == 'furniture' and 'The picture: First' in text:
+        if what == 'walls' and 'The picture: GROUND' in text or what == 'furniture' and 'The picture: FIRST' in text:
             return 'nothing to be read here'
     run = lambda *more: (subprocess.run([sys.executable, str(ROOT / 'tools/read_drawing.py'), d, '--cap', '0', *more], capture_output=True, text=True, timeout=120), json.loads((job.dir / 'status.json').read_text()))[1]
     refuse.append(broken)
     s = run()
-    assert s['stage'] == 'confirm' and not s['done'] and not s['error'] and asked == ['sort'], (s, asked)
+    assert s['stage'] == 'confirm' and not s['done'] and not s['error'] and not asked, (s, asked)
     (job.dir / 'go.json').write_text('{"floors": [0, 1]}')
     s = run()
     assert s['done'] and s['error'] and [f['state'] for f in s['floors']] == ['failed', 'failed'], s
-    assert sorted(asked) == ['furniture', 'furniture', 'sort', 'walls', 'walls', 'walls'], asked  # each bad answer asked for twice; the first floor's walls were good
-    refuse[:] = [lambda what, text: 'no' if 'The picture: Ground' in text else None]
+    assert sorted(asked) == ['furniture', 'furniture', 'walls', 'walls', 'walls'], asked  # each bad answer asked for twice; the first floor's walls were good
+    refuse[:] = [lambda what, text: 'no' if 'The picture: GROUND' in text else None]
     asked.clear(); s = run()
     assert s['done'] and not s['error'] and [f['state'] for f in s['floors']] == ['failed', 'done'] and sorted(asked) == ['furniture', 'walls', 'walls'], (s, asked)  # the upper floor's walls came from before
     first = json.loads((job.dir / 'building.json').read_text())
@@ -121,6 +123,23 @@ with tempfile.TemporaryDirectory() as d:
     asked.clear(); run()
     assert not asked, asked
     print('ok  a reading that stopped is picked up again: only what is missing is asked for, and corrections stay')
+    fresh()
+
+    # a page whose words do not say what it is: that page alone is asked about, and what comes back joins what was found here
+    from reportlab.pdfgen import canvas
+    c = canvas.Canvas(str(job.dir / 'more.pdf'), pagesize=(draw_building.W, draw_building.H)); c.drawString(100, 100, 'Sheet 9'); c.save()
+    set_ = pypdfium2.PdfDocument(job.dir / 'input.pdf'); set_.import_pages(pypdfium2.PdfDocument(job.dir / 'more.pdf')); set_.save(job.dir / 'joined.pdf')
+    pages = len(set_)
+    os.replace(job.dir / 'joined.pdf', job.dir / 'input.pdf')
+    asked.clear(); s = run()
+    assert asked == ['sort'] and [(p['page'], p['by']) for p in s['pages']] == [(n, 'ai' if n == pages else 'text') for n in range(1, pages + 1)] and len(s['floors']) == 2 and sum(s['sent'].values()) == 1, (asked, s)
+    print('ok  only a page that its own words do not settle is shown to the model')
+    # a person says it holds a plan: it is looked at again, and when it cannot be measured the page says why
+    (job.dir / 'asked.json').write_text(json.dumps({'pages': [pages]}))
+    asked.clear(); s = run()
+    assert not asked and s['pages'][-1] == {'page': pages, 'kind': 'floor plans', 'by': 'you'} and len(s['floors']) == 2 and s['left_out'][0]['name'].startswith('Page'), (asked, s)
+    (job.dir / 'asked.json').unlink()
+    print('ok  a page named by hand is searched for its plan')
     fresh()
 
     # one job left to Claude and no key: it says so instead of starting

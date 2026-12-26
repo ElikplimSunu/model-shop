@@ -123,7 +123,7 @@ test('every route refuses someone with no session, and someone with the wrong ro
     ['read-drawing', `${q}`, 'GET', , [stranger]], ['read-drawing', `${q}&file=read`, 'GET', , [stranger]], ['read-drawing', `${q}&file=drawing`, 'GET', , [stranger]], ['read-drawing', `${q}&file=sheet-0.jpg`, 'GET', , [stranger]],
     ['read-drawing', 'read-drawing', 'GET', , []], ['read-drawing', 'read-drawing?kept=1', 'GET', , []],
     ['read-drawing', 'read-drawing', 'POST', 'x', [stranger, viewer]],
-    ...['save', 'go', 'again', 'cancel'].map((a) => ['read-drawing', `${q}&action=${a}`, 'POST', sample, [stranger, viewer]] as [string, string, string, string, string[]]),
+    ...['save', 'go', 'pages', 'again', 'cancel'].map((a) => ['read-drawing', `${q}&action=${a}`, 'POST', sample, [stranger, viewer]] as [string, string, string, string, string[]]),
     ['read-drawing', q, 'DELETE', , [stranger, viewer, editor]],
     ['projects', 'projects', 'GET', , []], ['projects', `projects?id=${id}`, 'GET', , [stranger]], ['projects', `projects?id=${id}&version=1`, 'GET', , [stranger]],
     ['projects', 'projects', 'POST', J({ project: id, name: 'x' }), [stranger, viewer]], ['projects', 'projects', 'POST', J({ drawing: id, project: null }), [stranger, viewer, editor]],

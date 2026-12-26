@@ -34,6 +34,34 @@ assert [(n, k) for n, k, *_ in rd.room_labels(page)] == [('Meeting room', '2.14'
 assert all(rd.ROOM_NO.fullmatch(t) for t in ('G01', '201', '2.14', 'B-03', '12A')) and not any(rd.ROOM_NO.fullmatch(t) for t in ('+2.80', '6,000', '12500', 'A'))
 print('ok  room names and numbers told from tags, dimensions and notes')
 
+# the pages of a set sorted by their own words: the clinic's plans among a cover, details, sections and the like, and pages whose words do not say
+with tempfile.TemporaryDirectory() as d:
+    import pypdfium2 as pdfium
+    from reportlab.pdfgen import canvas
+    d, W, H = Path(d), draw_building.W, draw_building.H
+    draw_building.draw(b, d / 'plans.pdf')
+    WANT = [(['HARBOUR CLINIC', 'LIST OF DRAWINGS'], 'cover'), (['SECTION A-A', 'SECTION B-B'], 'sections'), (['NORTHSIDEELEVATION'], 'elevations'), (['TYPICAL WINDOW DETAILS'], 'details'), (['ROOF PLAN'], 'other'),
+            (['SITE PLAN'], 'site'), (['WINDOW SCHEDULE'], 'schedule'), (['LEGEND'], 'legend'),
+            (['GENERAL NOTES', 'LEGEND', 'FLOOR PLAN'], None), (['LEVEL 2 PLAN'], None), (['HARBOUR CLINIC'], None), ([], None)]  # the last four are shown to the model
+    c = canvas.Canvas(str(d / 'rest.pdf'), pagesize=(W, H))
+    for titles, _ in WANT:
+        for k, t in enumerate(titles):
+            c.setFont('Helvetica-Bold', 24 if k == 0 or t != 'FLOOR PLAN' else 9); c.drawString(200, 300 + 60 * k, t)
+        c.setFont('Helvetica', 6)
+        for k in range(12 if titles else 0):
+            c.drawString(900, 300 + 9 * k, 'see the section of the specification on finishes')
+        c.showPage()
+    c.save()
+    rest, plans = pdfium.PdfDocument(d / 'rest.pdf'), pdfium.PdfDocument(d / 'plans.pdf')
+    rest.import_pages(plans, list(range(len(b['levels']))), 3)  # in the middle of the set
+    rest.save(d / 'set.pdf')
+    n = len(b['levels'])
+    found, kinds, unsure = rd.by_text(rd.open_pdf(d / 'set.pdf'), str(d / 'set.pdf'))
+    want = [k for _, k in WANT[:3]] + ['floor plans'] * n + [k for _, k in WANT[3:]]
+    assert [p['page'] for p in found] == list(range(4, 4 + n)), found
+    assert [kinds.get(i + 1) for i in range(len(want))] == want and unsure == [i + 1 for i, k in enumerate(want) if not k], (kinds, unsure)
+    print(f'ok  a set of {len(want)} pages sorted by its own words, but for the {len(unsure)} that do not say what they are')
+
 with tempfile.TemporaryDirectory() as d:
     job = rd.Job(Path(d), cap=0)  # a cap of nothing: any paid call would stop the test
     boxes = draw_building.draw(b, job.dir / 'input.pdf')

@@ -7,7 +7,7 @@
     uv run tools/read_drawing.py <job dir>          # the job dir holds input.pdf or input.dxf; writes status.json, building.json, check-<n>.jpg
 
 A DXF is first laid out as PDF pages (tools/dxf_sheets.py), and read as those. A free check then has the words of a PDF with no dimension numbers read from their shapes (tools/see_text.py).
-The steps: 1 sort the pages (Claude looks at every sheet), 2 find each floor (grid lines and scale
+The steps: 1 sort the pages (from their own titles; Claude looks at the sheets these leave open), 2 find each floor (grid lines and scale
 measured from the PDF's own text, never the written scale), 3 walls, doors and windows and 4 furniture (one Claude
 reading each per floor, then the walls measured from the drawing's own lines, free), 5 stack the floors by their
 level marks, 6 draw every reading over its plan for checking.
@@ -219,23 +219,23 @@ Reply with only JSON:
    "plans": [{"name": "the plan's title as written, e.g. First floor plan",
               "type": "floor | part | finishes | roof | ceiling | site | other",
               "level": "the floor level in metres as written on the drawing (e.g. +2.80 gives 2.8, -5.60 gives -5.6), or null if not written",
-              "box": [left, top, right, bottom],
-              "furniture": true}]}]}
+              "box": [left, top, right, bottom]}]}]}
 box: fractions from 0 to 1 of the page width and height, enclosing the whole plan with its grid bubbles and dimension lines, but no other drawing and not the title block. plans is [] on pages without floor plans. type "floor" is ONLY the general arrangement plan of a whole storey (walls, doors, furniture of the full floor); an enlarged or partial plan (one apartment, room, stair, toilet, foyer, core) is "part"; a finishes, flooring or furniture-layout plan of a storey is "finishes"; a reflected ceiling plan is "ceiling". If a storey has several whole-storey plans, only one of them is "floor"."""
 
 
-def sort_pages(job, pdf):
+def sort_pages(job, pdf, only):
+    """What the model makes of the pages numbered in `only`: the ones their own text does not settle."""
     pages, project = [], None
-    for start in range(0, len(pdf.pages), 20):
-        content = []
-        for i in range(start, min(start + 20, len(pdf.pages))):
+    for start in range(0, len(only), 20):
+        content, some = [], only[start:start + 20]
+        for i in (n - 1 for n in some):
             p = pdf.pages[i]
             im = p.to_image(resolution=1200 * 72 / max(p.width, p.height)).original
             content += [{'type': 'text', 'text': f'Page {i + 1}:'}, picture(im, 75)]
         content.append({'type': 'text', 'text': SORT})
-        job.log(f'Sorting pages {start + 1} to {min(start + 20, len(pdf.pages))} of {len(pdf.pages)}')
-        d = ask(job, 'sort', content, lambda d: d['pages'][0]['kind'], tokens_in=1600 * (len(content) // 2) + 1500)
-        pages += d['pages']
+        job.log(f"Sorting page(s) {', '.join(map(str, some))} of {len(pdf.pages)}")
+        d = ask(job, 'sort', content, lambda d: d['pages'][0]['kind'] and [pdf.pages[int(p['page']) - 1] for p in d['pages']], tokens_in=1600 * (len(content) // 2) + 1500)
+        pages += [p for p in d['pages'] if int(p['page']) in some]
         project = project or d.get('project')
     plans = []
     for pg in pages:
@@ -248,9 +248,8 @@ def sort_pages(job, pdf):
             box = [max(0, (l - pad) * p.width), max(0, (t - pad) * p.height), min(p.width, (r + pad) * p.width), min(p.height, (b + pad) * p.height)]
             lv = pl.get('level')
             plans.append({'page': int(pg['page']), 'name': pl['name'], 'level': float(lv) if isinstance(lv, (int, float)) or (isinstance(lv, str) and re.fullmatch(r'[+-]?\d+(\.\d+)?', lv)) else None,
-                          'box': box, 'furniture': bool(pl.get('furniture'))})
-    legends = [int(pg['page']) for pg in pages if pg.get('kind') in ('legend', 'schedule')]
-    return project, plans, legends
+                          'box': box})
+    return project, plans, {int(pg['page']): str(pg.get('kind') or 'other')[:20] for pg in pages}
 
 
 SHORT = r'\b(?:GF|[LU]GF|[1-9]\d?F|B[1-9]F?)(?=\b|plan)'  # GF PLAN, 1F PLAN, B1 PLAN, and 1FPLAN as it is read from shapes
@@ -357,6 +356,73 @@ def bare_plans_on(page, words, titles):
     return [(t, boxes[here.index(h)]) for t, h in out]
 
 
+def lines_of(page):
+    """The page's words, those of one line together, as its titles are written."""
+    return page.extract_words(extra_attrs=['size'], keep_blank_chars=True, x_tolerance_ratio=0.6)
+
+
+KIND = [(k, re.compile(w, re.I)) for k, w in (  # a CAD program can leave the spaces out: FRONTSIDEELEVATION
+    ('cover', r'\b(cover|title) sheet\b|\b(list|index|register) of drawings\b|\bdrawings? (list|index|register)\b'), ('schedule', r'schedules?\b'), ('legend', r'legends?\b|\babbreviations\b'),
+    ('site', r'\b(site|block|location|key|master) ?plans?\b'), ('details', r'\bdetails?\b|\benlarged\b|\bpart(ial)? plans?\b'), ('elevations', r'elevations?\b'), ('sections', r'(?<!inter)(?<!cross-)sections?\b|\bsection ?[a-z0-9]'),
+    ('other', r'\b(roof|rf|ceiling|rcp|finish(es)?|foundation|footing|framing|drainage|electrical|lighting|demolition)( [a-z]+){0,2} ?(plans?|layouts?)\b|\bperspectives?\b'))]
+
+
+def kind_of(titles):
+    """What the titles of a page make it, or None when they do not say, or say two things as loudly. `titles`: its lines of words.
+    A title is larger than most of the page, or stands there twice: under the drawing and in the title block."""
+    short = [t for t in titles if len(t['text'].strip()) <= 60]
+    twice = [plain(t['text']) for t in short if len(t['text'].split()) <= 4 and any(w.search(t['text']) for _, w in KIND)]
+    said = [(t['size'], k) for t in short for k in [next((k for k, w in KIND if w.search(t['text'])), None)] if k]
+    most = max((size for size, _ in said), default=0)
+    if not said or any(re.search(r'\bplans?(?![a-z])|plans?\b', t['text'], re.I) and not any(w.search(t['text']) for k, w in KIND if k in ('site', 'details', 'other')) for t in short):
+        return None  # no title, or a word of a plan somewhere: many a floor plan has General notes or Legend as its largest words
+    if most < 1.3 * statistics.median(t['size'] for t in titles) and len(set(twice)) == len(twice):
+        return None  # words in passing
+    top = {k for size, k in said if size > 0.9 * most}
+    return top.pop() if len(top) == 1 else 'other'
+
+
+def titles_of(path):
+    """The runs of words on each page with their heights, by the quick text reader: a big set would take minutes with the thorough one."""
+    import pypdfium2 as pdfium
+    with PDFIUM:
+        doc = pdfium.PdfDocument(path)
+        for i in range(len(doc)):
+            page = doc[i]
+            text, high, out = page.get_textpage(), page.get_height(), []
+            for k in range(text.count_rects()):
+                x0, y0, x1, y1 = text.get_rect(k)
+                for said in {' '.join(line.split()) for line in text.get_text_bounded(x0, y0, x1, y1).splitlines()} - {''}:  # two where words read from shapes lie over others
+                    out.append({'text': said, 'x0': x0, 'x1': x1, 'top': high - y1, 'bottom': high - y0, 'size': min(y1 - y0, x1 - x0) if len(said) > 2 else y1 - y0, 'upright': True})
+            yield i + 1, out
+            text.close(); page.close()
+        doc.close()
+
+
+def by_text(pdf, path, all_=False):
+    """Step 1 on this computer, free: the plans that the text of a set gives, what each page is, and the pages it does not settle.
+    `all_`: also the plans of a page that may hold another. A page is settled as floor plans when each title on it that names a storey stands by a plan, and as something else by its own title."""
+    plans, kinds, open_ = find_plans(pdf, path), {}, []
+    for n, titles in list(titles_of(path)):
+        found, storeys = {plain(p['name']) for p in plans if p['page'] == n}, [t for t in titles if len(t['text']) <= 60 and STOREY.search(t['text'])]
+        if found:
+            least = 0.7 * min((t['size'] for t in storeys if plain(t['text']) in found), default=0)  # the sheet's own name in the title block may say something else
+            kinds[n] = 'floor plans' if {plain(t['text']) for t in storeys if t['size'] > least} <= found else None
+        else:
+            kinds[n] = kind_of(titles)
+            page = pdf.pages[n - 1]
+            if kinds[n] in ('elevations', 'sections', 'details', 'schedule', 'legend') and plans_on(page, titles, [{'x0': 0, 'x1': page.width, 'top': 0, 'bottom': page.height, 'size': 0, 'text': ''}]):
+                kinds[n] = None  # bubbles along two sides, so it holds a plan of some kind, whatever its largest words are
+        if not kinds[n]:
+            open_.append(n)
+    return [p for p in plans if all_ or p['page'] not in open_], {n: k for n, k in kinds.items() if k}, open_
+
+
+def plain(name):
+    """A title without its spaces, its scale and the page put behind it, since one title is often written in two ways."""
+    return re.sub(r'\W+|_', '', re.sub(r'\(page \d+\)$|\b(scale)?\W*1 ?: ?\d+.*', '', name, flags=re.I)).lower()
+
+
 def find_plans(pdf, path):
     """The floor plans of a set with no model: a plan has grid bubbles of one size along two sides, letters one way and numbers
     the other; a section or an elevation has them along one. Its name is the nearest title, which has to name a storey.
@@ -370,11 +436,11 @@ def find_plans(pdf, path):
 
     def add(n, found, **how):
         for t, box in found:
-            plans.append({'page': n, 'name': re.sub(r'\s+', ' ', t['text']).strip()[:80], 'level': None, 'box': box, 'furniture': False, **how})
+            plans.append({'page': n, 'name': re.sub(r'\s+', ' ', t['text']).strip()[:80], 'level': None, 'box': box, 'title': t['size'], **how})
 
     for i in say:
         page = pdf.pages[i]
-        titles = [w for w in page.extract_words(extra_attrs=['size'], keep_blank_chars=True, x_tolerance_ratio=0.6) if STOREY.search(w['text'])]
+        titles = [w for w in lines_of(page) if STOREY.search(w['text'])]
         if not titles:
             continue
         titled.append((page, titles))
@@ -394,6 +460,16 @@ def find_plans(pdf, path):
         if p['name'] in [q['name'] for q in plans[:i]]:
             p['name'] += f" (page {p['page']})"
     return plans
+
+
+def named_by_hand(pdf, n):
+    """The plan on a page that a person says holds one, whatever its titles say: by its grid, by its walls, or else the whole page."""
+    page = pdf.pages[n - 1]
+    words, titles = page.extract_words(extra_attrs=['size', 'upright']), [t for t in lines_of(page) if 3 <= len(t['text'].strip()) <= 60 and re.search(r'[^\W\d]{3}', t['text'])]
+    grid = plans_on(page, words, titles)
+    found = grid or bare_plans_on(page, words, sorted(titles, key=lambda t: (not re.search('plan', t['text'], re.I), -t['size']))[:1])[:1]
+    return [{'page': n, 'name': f"{re.sub(r'[ ]+', ' ', t['text']).strip()[:60]} (page {n})", 'level': None, 'box': box, 'title': t['size'], **({} if grid else {'bare': True})} for t, box in found] \
+        or [{'page': n, 'name': f'Page {n}', 'level': None, 'box': [0, 0, page.width, page.height], 'title': 0}]
 
 
 # ---------- a plan drawn at an angle: its page is turned until the grid is straight ----------
@@ -1204,7 +1280,8 @@ def code():
 
 
 def run(job, a):
-    how = [code(), a.lines, a.boxes.read_text() if a.boxes else None]
+    asked = (job.kept('asked.json') or {}).get('pages', [])  # pages that a person says hold a floor plan the sorting did not see
+    how = [code(), a.lines, a.boxes.read_text() if a.boxes else None, asked]
     saved = job.kept('steps.json') if not a.stop_after else None
     if saved and saved['how'] == how:
         run_floors(job, a, open_pdf(the_pdf(job)), saved)
@@ -1240,17 +1317,34 @@ def run(job, a):
         job.log(f"The {what} job goes to the model at {url.partition('#')[0]}, not to Claude")
 
     # 1. sort the pages
+    kinds, unsure = {}, []
     if a.boxes:
         project, plans, legends = None, json.loads(a.boxes.read_text()), []
     elif a.lines:
         job.log(f'Step 1: finding the floor plans among {len(pdf.pages)} pages from their text (no AI)', stage='sort')
-        project, plans, legends = None, find_plans(pdf, the_pdf(job)), []
-        if not plans:
+        project, (plans, kinds, unsure) = None, by_text(pdf, the_pdf(job), True)
+        legends = []
+        if not plans and not asked:
             raise Stop('no floor plan found without AI. This way needs a title such as First floor plan beside each plan, and either grid bubbles '
                        '(A, B, C and 1, 2, 3) as text along two of its sides or, for a building without a grid, dimension lines with their numbers')
     else:
         job.log(f'Step 1: sorting {len(pdf.pages)} pages', stage='sort')
-        project, plans, legends = sort_pages(job, pdf)
+        project, (plans, kinds, unsure) = None, by_text(pdf, the_pdf(job))
+        if not plans:  # nothing its text says can be trusted to be all
+            kinds, unsure = {}, [p.page_number for p in pdf.pages]
+        if len(unsure) < len(pdf.pages):
+            job.log(f"{len(pdf.pages) - len(unsure)} page(s) sorted by their own titles, on this computer" + ('' if unsure else '. No picture of a whole page is sent'))
+        if unsure:
+            project, more, seen = sort_pages(job, pdf, unsure)
+            plans, kinds = sorted(plans + more, key=lambda p: p['page']), {**kinds, **seen}
+        legends = [n for n, k in sorted(kinds.items()) if k in ('legend', 'schedule')]
+    for n in asked:
+        if 0 < n <= len(pdf.pages) and all(p['page'] != n for p in plans):
+            plans += named_by_hand(pdf, n)
+            kinds[n] = 'floor plans'
+    plans.sort(key=lambda p: p['page'])
+    if not a.boxes:
+        job.s['pages'] = [{'page': p.page_number, 'kind': kinds.get(p.page_number) or 'not known', 'by': 'you' if p.page_number in asked else 'ai' if p.page_number in unsure and not a.lines else 'text'} for p in pdf.pages]
     if said and any(said['pages'][p['page'] - 1] == 'sheet' for p in plans):  # the same plans lie in the model too
         plans = [p for p in plans if said['pages'][p['page'] - 1] == 'sheet']
     job.log(f"Found {len(plans)} floor plan(s): {', '.join(p['name'] for p in plans) or 'none'}")
@@ -1377,7 +1471,7 @@ def run(job, a):
         job.log('Stopped after step 2', done=True)
         return
 
-    keep = ('lines', 'seen', 'warning', 'left_out', 'floors', 'estimate', 'project')
+    keep = ('lines', 'pages', 'seen', 'warning', 'left_out', 'floors', 'estimate', 'project')
     saved = {'how': how, 'floors': floors, 'legends': legends, 'project': project, 'dxf': bool(said), 'shared': lx is not None and ly is not None, 's': {k: job.s[k] for k in keep if k in job.s},
              'openings': [[*key, sorted(sizes)] for key, sizes in said_up['openings'].items()]}
     job.keep('steps.json', saved)
