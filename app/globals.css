@@ -21,6 +21,7 @@
   --bad: #b3261e;
   --ok: #2c6a3f;
   --change: #1f7a4c;
+  --scan: #2a63ad;
   --r: 3px;
   --bar: 56px;
   color-scheme: light;
@@ -44,6 +45,7 @@
     --bad: #ff9a8f;
     --ok: #8fcb9f;
     --change: #6fce96;
+    --scan: #8fb8f0;
     color-scheme: dark;
   }
 }
@@ -294,7 +296,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .sheet .new text { fill: var(--c-ink); stroke: #fff; stroke-width: 4; paint-order: stroke; }
 .key { white-space: nowrap; }
 .key i { display: inline-block; width: 14px; height: 6px; margin: 0 5px 2px 8px; background: #14594a; }
-.key i[data-kind="door"] { background: #b4531c; } .key i[data-kind="window"] { background: #2a63ad; } .key i[data-kind="was"] { height: 8px; background: none; border: 1.5px dashed var(--bad); } .key i[data-kind="now"] { background: var(--change); }
+.key i[data-kind="door"] { background: #b4531c; } .key i[data-kind="window"] { background: #2a63ad; } .key i[data-kind="dots"] { width: 5px; height: 5px; border-radius: 50%; background: var(--scan); } .key i[data-kind="was"] { height: 8px; background: none; border: 1.5px dashed var(--bad); } .key i[data-kind="now"] { background: var(--change); }
 .key i[data-kind="check"] { background: #ffd400; box-shadow: 0 0 0 1px var(--edge); }
 .fixbar { padding-bottom: 0; }
 .metres { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-2); }
@@ -324,7 +326,13 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .plan [data-check]:hover .space { fill: color-mix(in srgb, var(--mark) 80%, var(--sheet)); }
 .plan [data-room][aria-pressed="true"]:not([data-check]) .space { fill: color-mix(in srgb, var(--accent) 18%, var(--sheet)); }
 .plan [data-room]:focus-visible .space { stroke: var(--accent); stroke-width: 6; }
+.plan .dots { fill: none; stroke: var(--scan); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
 .plan .change { pointer-events: none; }
+.apart { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--rule); }
+.field + .checks { margin-top: 12px; }
+.checks .answers { display: flex; gap: 8px; margin: 6px 10px 12px; }
+.checks .answers button { width: auto; flex: 1; justify-content: center; margin: 0; padding: 6px 10px; min-height: 36px; font-size: 14px; border: 1px solid var(--edge); text-align: center; }
+@media (max-width: 899px) { .checks .answers button { min-height: 44px; } }
 .plan .change .was { fill: color-mix(in srgb, var(--bad) 16%, transparent); stroke: var(--bad); stroke-width: 1.5; stroke-dasharray: 5 3; }
 .plan .change .now { fill: color-mix(in srgb, var(--change) 88%, transparent); stroke: var(--change); }
 .plan .change[data-on] path { stroke-width: 3.5; }

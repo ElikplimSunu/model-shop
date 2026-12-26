@@ -41,7 +41,7 @@ export default function HowItWorks() {
           <div><dt>You choose the floors</dt><dd>The page lists what it found with an estimated price, and waits. Nothing costly starts before you say so.</dd></div>
           <div><dt>The walls, doors and windows are read</dt><dd>Claude reads one floor at a time, with the measured grid and scale in front of it.</dd></div>
           <div><dt>The rooms are worked out</dt><dd>Every space closed by walls is a room, and its area is arithmetic. Its name and number come from the text on the drawing. No AI here either.</dd></div>
-          <div><dt>You check it</dt><dd>Compare each floor with its check picture. The page also lists the rooms that look wrong, such as a space with two names, which often means a missed wall.</dd></div>
+          <div><dt>You check it</dt><dd>Compare each floor with its check picture. The page also lists the rooms that look wrong, such as a space with two names, which often means a missed wall. With a scan of the real floor, it also lists the walls that do not stand where they were drawn.</dd></div>
         </dl>
       </section>
 

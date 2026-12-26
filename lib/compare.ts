@@ -146,7 +146,7 @@ export function compare(before: Building, after: Building): Comparison {
 }
 
 /** The list as a spreadsheet, each change with its place on the later drawing's paper. */
-export function changeTable(b: Building, { changes, notes }: Comparison, against: string): Table[] {
+export function changeTable(b: Building, { changes, notes }: Comparison, against: string, least = LEAST): Table[] {
   const head = ['Floor', 'What', 'Part', 'Change', 'PDF page', 'Sheet', 'From the left of the sheet, mm', 'From the top of the sheet, mm'];
   const rows = changes.map((c): Cell[] => {
     const lv = b.levels[c.level], sheet = lv.sheet, line = c.now ?? c.was, at = line && middle(line);
@@ -155,6 +155,6 @@ export function changeTable(b: Building, { changes, notes }: Comparison, against
   });
   return [
     { name: 'Changes', widths: [28, 10, 10, 60, 8, 10, 14, 14], head, rows },
-    { name: 'About', widths: [24, 100], rows: [['Later', b.name], ['Compared with', against], ['Counted from', `${LEAST * 100} cm: smaller differences are how finely a drawing can be read.`], ...notes.map((n): Cell[] => ['Note', n])] },
+    { name: 'About', widths: [24, 100], rows: [['Later', b.name], ['Compared with', against], ['Counted from', `${Math.round(least * 100)} cm: smaller differences are how finely a drawing can be read.`], ...notes.map((n): Cell[] => ['Note', n])] },
   ];
 }
