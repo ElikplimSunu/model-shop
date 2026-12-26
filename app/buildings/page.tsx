@@ -182,6 +182,7 @@ export default function Buildings() {
               <p>A floor&apos;s own area is measured inside the wall centrelines. A room is a space closed by walls: two names on one room mean an open plan or a missing wall.</p>
               <p>The .dxf and .geojson files hold one floor&apos;s room outlines, in metres from the building&apos;s own corner. The .ifc file is for Revit: storeys, walls with their thickness, doors, windows, floors, roof, rooms (to the wall faces) and grid lines (both ways). It leaves out furniture, stairs, the parapet, the site and colours.</p>
               <p>The .gbxml file is for energy programs. In it a room reaches to the middle of its walls and from floor to floor, so that neighbours touch. It says nothing about what walls and glass are made of, because the drawing does not: set that in your energy program. Say where north is on the plan first.</p>
+              <p>The .xlsx file is a spreadsheet of quantities: floors, rooms, walls by type, doors and windows. It states the rule for each number, and where on which sheet each part was drawn.</p>
             </details>
           </div>
 
