@@ -1,0 +1,189 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["reportlab==5.1.0", "shapely==2.2.0"]
+# ///
+"""Draws a Model Shop building as a CAD-style PDF drawing set: the reader's job backwards.
+
+    uv run --quiet tools/draw_building.py building.json drawings.pdf
+
+One A2 sheet per level at 1:50 (1:100 or 1:200 for bigger plans): walls as pairs of lines, doors with their swing,
+windows, furniture in a thin line, stairs, grid lines in bubbles, dimensions in millimetres as real text, the level
+mark and a title block. The building's own numbers are then the exact answers for the drawing, so a reading of it can
+be scored without anyone checking by hand, and the drawing is ours to show. Beside the PDF it writes
+<name>.boxes.json, where each plan sits, so read_drawing.py --boxes can skip its paid step 1.
+ponytail: a door's hinge side and swing are not in the numbers, so each takes the swing that hits the least; there are no elevations or schedules.
+"""
+import json
+import math
+import sys
+from pathlib import Path
+
+from reportlab.lib.units import mm
+from reportlab.pdfgen.canvas import Canvas
+from shapely import unary_union
+from shapely.geometry import Point, Polygon
+
+W, H = 594 * mm, 420 * mm  # A2, landscape
+WALL, THIN, GRID = 0.6, 0.25, 0.2  # line weights in points: cut walls heavy, everything else light
+LEFT, TOP, AWAY, BUBBLE = 25 * mm, 30 * mm, 42 * mm, 5 * mm  # the bubbles' distance from the sheet's edge and from the plan; their radius
+
+
+def walls_of(b, lv):
+    o = lv['outline']
+    return [(o[i], o[(i + 1) % len(o)], b['wallThickness']) for i in range(len(o))] + [(w[0], w[1], w[2] if len(w) > 2 else b['wallThickness']) for w in lv.get('walls') or []]
+
+
+def along(a, z):
+    """Unit vectors along the wall and to its left, and its length."""
+    n = math.dist(a, z)
+    u = ((z[0] - a[0]) / n, (z[1] - a[1]) / n)
+    return u, (-u[1], u[0]), n
+
+
+def strip(a, u, v, s0, s1, half):
+    P = lambda s, d: (a[0] + u[0] * s + v[0] * d, a[1] + u[1] * s + v[1] * d)
+    return Polygon([P(s0, -half), P(s1, -half), P(s1, half), P(s0, half)])
+
+
+def turned(f):
+    """A fitting's own (across, back) coordinates to plan coordinates."""
+    r = math.radians(f.get('rot', 0))
+    return lambda s, e: (f['at'][0] + s * math.cos(r) - e * math.sin(r), f['at'][1] + s * math.sin(r) + e * math.cos(r))
+
+
+def corners(f):
+    w, d = f['size']
+    return [turned(f)(*q) for q in ((-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2))]
+
+
+def draw_level(c, b, lv, level, sheet, scale):
+    k = 1000 * mm / scale  # points per metre
+    walls = walls_of(b, lv)
+    pts = [p for l in b['levels'] for p in l['outline']]
+    x0, y0, x1, y1 = min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)
+    P = lambda x, y: (LEFT + AWAY + (x - x0) * k, H - TOP - AWAY - (y1 - y) * k)
+
+    def line(p, q, w, dash=()):
+        c.setLineWidth(w); c.setDash(*([list(dash)] if dash else [[]])); c.line(*P(*p), *P(*q))
+
+    def text(x, y, s, size, angle=0, font='Helvetica'):  # centred on x, y (points)
+        c.saveState(); c.translate(x, y); c.rotate(angle); c.setFont(font, size); c.drawCentredString(0, -0.36 * size, s); c.restoreState()
+
+    # walls: the union of their bodies less the openings, each edge its own line, as CAD programs export them
+    body = unary_union([strip(a, *along(a, z)[:2], -t / 2, along(a, z)[2] + t / 2, t / 2) for a, z, t in walls])
+    busy = unary_union([body.buffer(-0.01)] + [Polygon(corners(f)) for f in lv.get('fixtures') or []])
+    holes = []
+    for i, o in enumerate(lv.get('openings') or []):
+        a, z, t = walls[o['wall']]
+        u, v, _ = along(a, z)
+        holes.append(strip(a, u, v, o['at'], o['at'] + o['width'], t / 2 + 0.01))
+        Q = lambda s, d: (a[0] + u[0] * s + v[0] * d, a[1] + u[1] * s + v[1] * d)
+        s0, s1 = o['at'], o['at'] + o['width']
+        if o.get('kind') == 'door' or 'sill' not in o:
+            pair = o['width'] >= 1.5
+            swing = lambda side, flip: unary_union([Point(Q(h, side * t / 2)).buffer(o['width'] / (2 if pair else 1)) for h in ((s0, s1) if pair else (s1,) if flip else (s0,))]) \
+                .intersection(strip(Q(0, side * t / 2), u, (v[0] * side, v[1] * side), s0, s1, o['width']))
+            # the swing that hits the least: walls, furniture, other doors
+            side, flip = min(((d, f) for d in (1, -1) for f in ((False,) if pair else (False, True))), key=lambda q: round(swing(*q).intersection(busy).area, 3))
+            busy = busy.union(swing(side, flip))
+            leaves = [(s0, s1), (s1, s0)] if pair else [(s1, s0)] if flip else [(s0, s1)]
+            for hinge, end in leaves:
+                r = abs(end - hinge) / (2 if pair else 1)
+                face = side * t / 2
+                tip, shut = Q(hinge, face + side * r), Q(hinge + math.copysign(r, end - hinge), face)
+                line(Q(hinge, face), tip, THIN * 1.5)
+                centre = P(*Q(hinge, face))
+                ang = lambda p: math.degrees(math.atan2(P(*p)[1] - centre[1], P(*p)[0] - centre[0]))
+                turn = (ang(tip) - ang(shut) + 180) % 360 - 180
+                c.setLineWidth(THIN); c.setDash([]); c.arc(centre[0] - r * k, centre[1] - r * k, centre[0] + r * k, centre[1] + r * k, ang(shut), turn)
+        else:
+            for d in (-t / 2, -0.02, 0.02, t / 2):
+                line(Q(s0, d), Q(s1, d), THIN)
+    cut = body.difference(unary_union(holes)) if holes else body
+    for poly in getattr(cut, 'geoms', [cut]):
+        for ring in (poly.exterior, *poly.interiors):
+            q = list(ring.simplify(1e-6).coords)
+            for p, r in zip(q, q[1:]):
+                line(p, r, WALL)
+
+    for f in lv.get('fixtures') or []:
+        (w, d), F, ring = f['size'], turned(f), corners(f)
+        c.setLineWidth(THIN); c.setDash([])
+        path = c.beginPath(); path.moveTo(*P(*ring[0])); [path.lineTo(*P(*p)) for p in ring[1:]]; path.close(); c.drawPath(path)
+        if f['kind'] == 'stair':
+            n = max(1, round((f['to'] - f['from']) / 0.175))
+            for j in range(1, n):
+                line(F(-w / 2, d / 2 - d * j / n), F(w / 2, d / 2 - d * j / n), THIN)
+        elif f['kind'] in ('chair', 'armchair', 'sofa', 'wc'):  # the back
+            line(F(-w / 2, d / 2 - 0.12), F(w / 2, d / 2 - 0.12), THIN)
+        elif f['kind'] in ('basin', 'sink'):
+            c.ellipse(*P(f['at'][0] - 0.15, f['at'][1] - 0.12), *P(f['at'][0] + 0.15, f['at'][1] + 0.12))
+
+    # grid lines in their bubbles, and the dimensions between them
+    ups = sorted((g for g in b.get('grids') or [] if g.get('x') is not None), key=lambda g: g['x'])
+    across = sorted((g for g in b.get('grids') or [] if g.get('y') is not None), key=lambda g: g['y'])
+    bx, by = LEFT, H - TOP
+    c.setStrokeGray(0.4)
+    for g in ups:
+        x = P(g['x'], 0)[0]
+        c.setLineWidth(GRID); c.setDash([12, 3, 2, 3]); c.line(x, by - BUBBLE, x, P(0, y0)[1] - 8 * mm)
+    for g in across:
+        y = P(0, g['y'])[1]
+        c.setLineWidth(GRID); c.setDash([12, 3, 2, 3]); c.line(bx + BUBBLE, y, P(x1, 0)[0] + 8 * mm, y)
+    c.setStrokeGray(0); c.setDash([]); c.setLineWidth(THIN)
+    for g in ups:
+        c.circle(P(g['x'], 0)[0], by, BUBBLE); text(P(g['x'], 0)[0], by, g['name'], 14)
+    for g in across:
+        c.circle(bx, P(0, g['y'])[1], BUBBLE); text(bx, P(0, g['y'])[1], g['name'], 14)
+
+    def dims(at, stops, vertical):  # a row of dimensions: a line, a tick at each stop, the number above the middle
+        c.setLineWidth(THIN)
+        for s, e in zip(stops, stops[1:]):
+            p, q = (P(0, s)[1], P(0, e)[1]) if vertical else (P(s, 0)[0], P(e, 0)[0])
+            c.line(*((at, p, at, q) if vertical else (p, at, q, at)))
+            for m in (p, q):
+                c.line(*((at - 3, m - 3, at + 3, m + 3) if vertical else (m - 3, at - 3, m + 3, at + 3)))
+            text(*((at - 5, (p + q) / 2) if vertical else ((p + q) / 2, at + 5)), str(round((e - s) * 1000)), 7, 90 if vertical else 0)
+    for stops, vertical, near, far in (([g['x'] for g in ups], False, by - 14 * mm, by - 8 * mm), ([g['y'] for g in across], True, bx + 14 * mm, bx + 8 * mm)):
+        if len(stops) > 1:
+            dims(near, stops, vertical)
+            dims(far, [stops[0], stops[-1]], vertical)
+
+    # level mark, in the middle of nothing: under the plan, with the drawing's name
+    foot = P(0, y0)[1] - 18 * mm
+    text(P((x0 + x1) / 2, 0)[0], foot, f"{lv['name'].upper()} PLAN", 12, font='Helvetica-Bold')
+    text(P(x0 + 1.5, 0)[0], foot, f'{level:+.2f}' if abs(level) > 1e-9 else '\u00b10.00', 9)
+    # title block
+    tx = W - 95 * mm
+    c.setLineWidth(WALL); c.rect(10 * mm, 10 * mm, W - 20 * mm, H - 20 * mm); c.line(tx, 10 * mm, tx, H - 10 * mm)
+    for i, (label, value) in enumerate((('PROJECT', b['name']), ('DRAWING', f"{lv['name']} plan"), ('SCALE', f'1:{scale} at A2'), ('SHEET', f'A-{101 + sheet}'),
+                                        ('NOTE', 'A made-up building, drawn by Model Shop'), ('UNITS', 'Dimensions in mm, levels in m'))):
+        y = H - 25 * mm - i * 16 * mm
+        c.setFont('Helvetica', 6); c.drawString(tx + 5 * mm, y, label)
+        c.setFont('Helvetica', 11); c.drawString(tx + 5 * mm, y - 6 * mm, value)
+    corner = P(x1, y0)
+    return [bx - 2 * BUBBLE, H - by - 2 * BUBBLE, corner[0] + 12 * mm, H - foot + 6 * mm]  # left, top, right, bottom, from the page's top
+
+
+def draw(b, out: Path):
+    pts = [p for l in b['levels'] for p in l['outline']]
+    wide, deep = (max(p[i] for p in pts) - min(p[i] for p in pts) for i in (0, 1))
+    scale = next((s for s in (50, 100, 200) if wide * 1000 / s * mm <= W - LEFT - AWAY - 110 * mm and deep * 1000 / s * mm <= H - TOP - AWAY - 40 * mm), None)
+    if not scale:
+        raise SystemExit(f'{wide:.0f} by {deep:.0f} m is too big for an A2 sheet at 1:200')
+    c = Canvas(str(out), pagesize=(W, H), invariant=1)  # invariant: no dates inside, so the same numbers give the same file
+    c.setTitle(b['name'])
+    boxes, floor = [], b.get('base', 0)
+    for i, lv in enumerate(b['levels']):
+        box = draw_level(c, b, lv, floor, i, scale)
+        boxes.append({'page': i + 1, 'name': f"{lv['name']} plan", 'level': round(floor, 3), 'box': [round(v, 1) for v in box], 'furniture': bool(lv.get('fixtures'))})
+        floor += lv['height'] + b.get('slab', 0.2)
+        c.showPage()
+    c.save()
+    out.with_suffix('.boxes.json').write_text(json.dumps(boxes, indent=1) + '\n')
+    return boxes
+
+
+if __name__ == '__main__':
+    draw(json.loads(Path(sys.argv[1]).read_text()), Path(sys.argv[2]))
+    print(sys.argv[2])
