@@ -8,12 +8,13 @@ import type { Kept } from '@/lib/drawings';
 // (app/api/read-drawing, tools/read_drawing.py). What is sent, and to whom, is said before a file is chosen.
 type Floor = { name: string; level: number; state: string; note: string; pick?: boolean; doubts?: string[] };
 type Status = {
-  id: string; lines?: boolean; stage?: string; log?: string[]; cost?: number; cap?: number; estimate?: number;
+  id: string; name?: string; lines?: boolean; stage?: string; place?: number; log?: string[]; cost?: number; cap?: number; estimate?: number;
   floors?: Floor[]; done?: boolean; error?: string | null; warning?: string; left_out?: { name: string; why: string }[];
   building?: Building; issues?: string[];
 };
 
-const KEY = 'drawing-job';
+const KEY = 'drawing-job'; // the drawing this panel shows
+const UNREAD: Kept['state'][] = ['waiting', 'asks', 'reading'];
 const API = '/api/read-drawing';
 const money = (n = 0) => `$${n.toFixed(2)}`;
 const STATE: Record<string, string> = { waiting: 'waiting', walls: 'reading walls', furniture: 'reading furniture', done: 'read', failed: 'failed', skipped: 'not read' };
@@ -23,19 +24,31 @@ const wasSent = (d: Kept) => (d.lines || (d.sent && !Object.keys(d.sent).length)
   : d.sent ? `Sent: ${Object.entries(d.sent).map(([who, n]) => `${n} ${n === 1 ? 'picture' : 'pictures'} to ${who}`).join(', and ')}.`
   : 'Read before this app kept a record of what it sends.');
 
-/** The drawings on this computer: what is kept, where, what was sent to whom, and a way to delete each for good. */
-function KeptDrawings({ changed, onDeleted }: { changed: string; onDeleted: (id: string) => void }) {
+/** Where a drawing stands in the queue. */
+const turn = (place = 1) => (place === 1 ? 'next in line' : `number ${place} in line`);
+const DOING: Record<Kept['state'], string> = { waiting: 'waiting', asks: 'choose its floors', reading: 'being read', read: 'read', failed: 'could not be read' };
+
+/** The drawings on this computer: those still to be read, then what is kept, where, what was sent to whom, and a way to open each or delete it for good. */
+function KeptDrawings({ changed, shown, onOpen, onDeleted }: { changed: string; shown: string | null; onOpen: (id: string) => void; onDeleted: (id: string) => void }) {
   const [kept, setKept] = useState<{ where: string; days: number | null; drawings: Kept[] } | null>(null);
   const [asking, setAsking] = useState(''); // the drawing whose delete waits for a second press
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [again, setAgain] = useState(0);
+  const [watched, setWatched] = useState<string[]>([]); // seen here before they were read: they stay in the short list when they are done, until they are opened
 
   useEffect(() => {
-    let gone = false;
-    fetch(`${API}?kept=1`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => { if (d?.drawings && !gone) setKept(d); }).catch(() => { /* the list stays as it was */ });
-    return () => { gone = true; };
-  }, [changed, again]);
+    let gone = false, timer = 0;
+    const look = async () => {
+      const d = await fetch(`${API}?kept=1`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null) as typeof kept; // no answer: the list stays as it was
+      if (gone) return;
+      const open = d?.drawings?.filter((k) => UNREAD.includes(k.state)).map((k) => k.id) ?? [];
+      if (d?.drawings) { setKept(d); setWatched((w) => [...new Set([...w, ...open])].filter((id) => id !== shown || open.includes(id))); }
+      if (open.length || !d) timer = window.setTimeout(look, 3000);
+    };
+    look();
+    return () => { gone = true; clearTimeout(timer); };
+  }, [changed, shown, again]);
 
   const del = async (id: string) => {
     setBusy(true); setErr('');
@@ -46,7 +59,21 @@ function KeptDrawings({ changed, onDeleted }: { changed: string; onDeleted: (id:
   };
 
   if (!kept?.drawings.length) return null;
-  return (
+  const others = kept.drawings.filter((d) => watched.includes(d.id) && d.id !== shown).reverse(); // in the order they came
+  return (<>
+    {others.length > 0 && (
+      <div className="line">
+        <h3>{shown ? 'Other drawings' : 'Drawings on their way'}</h3>
+        <ul className="floors" aria-live="polite">
+          {others.map((d) => (
+            <li key={d.id} data-state={d.state === 'read' ? 'done' : d.state === 'reading' ? 'walls' : d.state}>
+              <button type="button" className="linkish" onClick={() => { setWatched((w) => (UNREAD.includes(d.state) ? w : w.filter((id) => id !== d.id))); onOpen(d.id); }}>{d.name}</button>
+              <span className="num">{d.state === 'waiting' ? turn(d.place) : DOING[d.state]}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
     <details className="hint" style={{ marginTop: 14 }}>
       <summary>Kept on this computer: {kept.drawings.length} {kept.drawings.length === 1 ? 'drawing' : 'drawings'}, {size(kept.drawings.reduce((n, d) => n + d.bytes, 0))}</summary>
       <p>Each one is its PDF, its check pictures and its building, in <span className="mono" style={{ overflowWrap: 'anywhere' }}>{kept.where}</span>. {kept.days ? `They are deleted ${kept.days} ${kept.days === 1 ? 'day' : 'days'} after the upload.` : 'They stay until you delete them.'}</p>
@@ -55,20 +82,23 @@ function KeptDrawings({ changed, onDeleted }: { changed: string; onDeleted: (id:
           <li key={d.id}>
             <span style={{ overflowWrap: 'anywhere' }}>{d.name}</span>
             <span className="num">{new Date(d.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} · {size(d.bytes)}</span>
-            <small>{wasSent(d)}</small>
+            <small>{UNREAD.includes(d.state) ? `Not read yet: ${d.state === 'waiting' ? turn(d.place) : DOING[d.state]}.` : `${d.state === 'failed' ? 'It could not be read. ' : ''}${wasSent(d)}`}</small>
             {asking === d.id ? (
               <small role="alert" style={{ color: 'var(--ink)' }}>
                 This deletes the PDF, its check pictures and its building from this computer. It cannot be undone.{!d.lines && (!d.sent || Object.keys(d.sent).length > 0) && ' It does not reach what was already sent: Anthropic keeps that for up to 30 days, and another model server by its own rules.'}{' '}
                 <button type="button" className="linkish" disabled={busy} onClick={() => del(d.id)}>{busy ? 'Deleting…' : 'Delete for good'}</button>{' · '}
                 <button type="button" className="linkish" disabled={busy} onClick={() => setAsking('')}>Keep it</button>
               </small>
-            ) : <button type="button" className="linkish" disabled={busy} aria-label={`Delete ${d.name}`} onClick={() => { setErr(''); setAsking(d.id); }}>Delete</button>}
+            ) : (<>
+              {d.id !== shown && <button type="button" className="linkish" disabled={busy} aria-label={`Open ${d.name}`} onClick={() => onOpen(d.id)}>Open</button>}
+              <button type="button" className="linkish" disabled={busy} aria-label={`Delete ${d.name}`} onClick={() => { setErr(''); setAsking(d.id); }}>Delete</button>
+            </>)}
           </li>
         ))}
       </ul>
       {err && <div className="err" role="alert" style={{ marginTop: 12 }}><p>{err}</p></div>}
     </details>
-  );
+  </>);
 }
 
 export default function DrawingUpload({ onBuilding, onDeleted }: { onBuilding: (b: Building, id: string) => void; onDeleted: (id: string) => void }) {
@@ -76,7 +106,8 @@ export default function DrawingUpload({ onBuilding, onDeleted }: { onBuilding: (
   const [s, setS] = useState<Status | null>(null);
   const [pickedRaw, setPicked] = useState<number[] | null>(null);
   const [err, setErr] = useState('');
-  const [sending, setSending] = useState(false);
+  const [sending, setSending] = useState('');
+  const [round, setRound] = useState(0); // counts up when a drawing is opened, so that opening the same one again works
   const [over, setOver] = useState(false); // a file is being dragged over the box
   const [stays, setStays] = useState(false); // the drawing must not leave this computer
   const [readers, setReaders] = useState<string[] | null>(null);
@@ -107,24 +138,36 @@ export default function DrawingUpload({ onBuilding, onDeleted }: { onBuilding: (
     };
     poll();
     return () => { stop = true; clearTimeout(timer); };
-  }, [id]);
+  }, [id, round]);
 
   useEffect(() => { // a finished building goes into the viewer once
     if (id && s?.building && loaded.current !== id) { loaded.current = id; onBuilding(s.building, s.lines ? `lines-${id}` : id); }
   }, [id, s, onBuilding]);
 
-  const upload = async (file: File | undefined) => {
-    if (!file) return;
-    setErr(''); setSending(true);
-    const form = new FormData();
-    form.append('file', file);
-    if (here) form.append('here', '1');
-    const r = await fetch(API, { method: 'POST', body: form }).catch(() => null);
-    const d = await r?.json().catch(() => null) as { id?: string; error?: string } | null;
-    setSending(false);
-    if (!r?.ok || !d?.id) { setErr(d?.error ?? 'The upload did not reach the app.'); if (d?.id) setId(d.id); return; }
-    setS(null); setPicked(null); setId(d.id);
-    try { localStorage.setItem(KEY, d.id); } catch { /* the reading still runs; it just will not resume after a reload */ }
+  const open = (next: string) => {
+    loaded.current = ''; setErr(''); setS(null); setPicked(null); setId(next); setRound((n) => n + 1);
+    try { localStorage.setItem(KEY, next); } catch { /* the reading still runs; it just will not resume after a reload */ }
+  };
+
+  /** Send the files one after the other, so they stand in line in the order they were chosen. The first is shown. */
+  const upload = async (files: File[]) => {
+    if (!files.length) return;
+    setErr('');
+    const wrong: string[] = [];
+    let first = '';
+    for (const [i, file] of files.entries()) {
+      setSending(files.length > 1 ? `Uploading ${i + 1} of ${files.length}…` : 'Uploading…');
+      const form = new FormData();
+      form.append('file', file);
+      if (here) form.append('here', '1');
+      const r = await fetch(API, { method: 'POST', body: form }).catch(() => null);
+      const d = await r?.json().catch(() => null) as { id?: string; error?: string } | null;
+      if (r?.ok && d?.id) first ||= d.id;
+      else wrong.push(`${files.length > 1 ? `${file.name}: ` : ''}${d?.error ?? 'The upload did not reach the app.'}`);
+    }
+    setSending('');
+    if (first) open(first);
+    setErr(wrong.join(' '));
   };
 
   const act = async (action: 'go' | 'cancel', body?: object) => {
@@ -148,11 +191,11 @@ export default function DrawingUpload({ onBuilding, onDeleted }: { onBuilding: (
           {!noAi && <label className="check"><input type="checkbox" checked={stays} onChange={(e) => setStays(e.target.checked)} />This drawing must not leave this computer</label>}
           <label className="drop" data-over={over}
             onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
-            onDrop={(e) => { e.preventDefault(); setOver(false); if (!sending) upload(e.dataTransfer.files[0]); }}>
-            <input type="file" accept="application/pdf,.pdf" className="sr-only" disabled={sending}
-              onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ''; }} />
-            <strong>{sending ? 'Uploading…' : 'Choose a drawing set (PDF)'}</strong>
-            <small>CAD drawings with their text, not scans</small>
+            onDrop={(e) => { e.preventDefault(); setOver(false); if (!sending) upload([...e.dataTransfer.files]); }}>
+            <input type="file" multiple accept="application/pdf,.pdf" className="sr-only" disabled={!!sending}
+              onChange={(e) => { upload([...e.target.files ?? []]); e.target.value = ''; }} />
+            <strong>{sending || 'Choose a drawing set (PDF)'}</strong>
+            <small>CAD drawings with their text, not scans. Several can wait in line.</small>
           </label>
           {here ? (
             <p className="hint">{noAi && 'No AI is set up in this copy of the app. '}Nothing is sent anywhere, and it is free. Walls, doors and windows are measured from the drawing&apos;s own lines, with no AI. It works only on drawings whose grid bubbles (A, B, C and 1, 2, 3) and floor plan titles are stored as text; most of the sets we tried are not, and it then stops and says so. Expect more to correct: on real plans it misses about half the doors, takes some desks and stairs for walls, and reads no furniture.</p>
@@ -167,7 +210,8 @@ export default function DrawingUpload({ onBuilding, onDeleted }: { onBuilding: (
 
       {id && s && (
         <div className="reader" aria-live="polite">
-          {!s.done && s.stage !== 'confirm' && <p className="lede-s">{last ?? 'Starting…'}</p>}
+          {s.name && <p className="hint" style={{ overflowWrap: 'anywhere' }}>{s.name}</p>}
+          {!s.done && s.stage !== 'confirm' && <p className="lede-s">{s.stage === 'queued' ? `Waiting: ${turn(s.place)}. It starts by itself when there is room.` : last ?? 'Starting…'}</p>}
 
           {s.stage === 'confirm' && !s.done && (
             <>
@@ -214,15 +258,14 @@ export default function DrawingUpload({ onBuilding, onDeleted }: { onBuilding: (
           )}
 
           <p className="hint">
-            {!s.done
-              ? <button type="button" className="linkish" onClick={() => act('cancel')}>Cancel</button>
-              : <button type="button" className="linkish" onClick={forget}>Read another drawing</button>}
+            {!s.done && <><button type="button" className="linkish" onClick={() => act('cancel')}>Cancel</button>{' · '}</>}
+            <button type="button" className="linkish" onClick={forget}>Read another drawing</button>
           </p>
         </div>
       )}
 
       {err && <div className="err" role="alert" style={{ marginTop: 12 }}><p>{err}</p></div>}
-      <KeptDrawings changed={`${id} ${s?.done}`} onDeleted={(gone) => { if (gone === id) forget(); onDeleted(gone); }} />
+      <KeptDrawings changed={`${id} ${s?.done} ${sending}`} shown={id} onOpen={open} onDeleted={(gone) => { if (gone === id) forget(); onDeleted(gone); }} />
     </div>
   );
 }
