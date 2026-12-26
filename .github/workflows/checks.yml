@@ -50,4 +50,5 @@ jobs:
       - run: python3 tools/pdf_walls.py
       - run: uv run --quiet tools/test_text_check.py
       - run: uv run --quiet tools/test_drawings.py
+      - run: uv run --quiet tools/test_models.py
       - run: uv run --quiet tools/check_ifc.py

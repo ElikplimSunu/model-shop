@@ -265,6 +265,7 @@ Create a file named `.env.local` in the project folder. Next.js reads it when th
 | `NVIDIA_API_KEY` | FLUX.1 [dev] pictures | Your NVIDIA API key. |
 | `MODAL_TRELLIS1_URL` | TRELLIS v1 (optional) | The `generate_image` address of `trellis1_modal.py`. |
 | `MODAL_HUNYUAN_URL` | Hunyuan3D-2.1 (optional) | The `generate` address of `hunyuan3d_modal.py`. |
+| `DRAWING_MODELS` | Optional | Gives some of the drawing reader's jobs to a model server of your own (see Using another model for the drawing reader). |
 | `ANTHROPIC_API_KEY` | Reading drawings | Your Anthropic API key. The server passes it on to the reader script. |
 | `HF_TOKEN` | Optional | A Hugging Face read token, used only by the Hugging Face Space fallback. |
 | `UV_BIN` | Optional | The full path to `uv`, if the server cannot find it on its own. |
@@ -334,6 +335,16 @@ What it could not place is listed as doubtful, never guessed. How good it is, as
 
 On real plans it finds most walls, but also takes some desks, stairs and wall finishes for walls. Use it for clean drawings or as a first draft, and check it. The answers it is scored against were checked by hand, but first drafted with Claude's help.
 
+### Using another model for the drawing reader
+
+The reader gives an AI model three jobs: `sort` (which pages hold floor plans), `walls` (outline, walls, doors and windows) and `furniture`. Claude does all three unless you say otherwise. `DRAWING_MODELS`, in the environment or in `.env.local`, gives any of them to a model server of your own that speaks the OpenAI chat format, as llama-server, vLLM and Ollama do:
+
+```bash
+DRAWING_MODELS="walls=http://127.0.0.1:8080/v1#model-name,furniture=http://127.0.0.1:8080/v1#model-name"
+```
+
+A job given away costs nothing here, and its pictures go only to that server. With all three given away, no Anthropic key is needed and nothing goes to Claude. Expect worse readings: on the two floors we tried, small open models asked for a whole floor at once scored 0.33 and 0.16 where Claude scored 0.97.
+
 ### Drawing a building as a CAD PDF
 
 The reader's job backwards: this draws any building's numbers as an A2 drawing set, one sheet a level, with walls, door swings, windows, furniture, grid lines, dimensions in millimetres and level marks.
@@ -388,9 +399,10 @@ This checks the `.ifc` writer on the three samples and two harder buildings (thi
 python3 tools/pdf_walls.py
 uv run --quiet tools/test_text_check.py
 uv run --quiet tools/test_drawings.py
+uv run --quiet tools/test_models.py
 ```
 
-These check the drawing reader's free steps: pairing lines into walls, stopping a PDF whose numbers are not text, and, on the demo clinic's own drawings, finding the grid lines, scale and levels and measuring every inside wall to within 2 cm of its place and 5 mm of its thickness. Then the whole clinic is read from its lines alone and every wall, door and window must come back, with none extra. No key, no cost.
+These check the drawing reader's free steps: pairing lines into walls, stopping a PDF whose numbers are not text, and, on the demo clinic's own drawings, finding the grid lines, scale and levels and measuring every inside wall to within 2 cm of its place and 5 mm of its thickness. Then the whole clinic is read from its lines alone and every wall, door and window must come back, with none extra. The last one runs the whole reader with a stand-in for the AI model, so everything around the model is tested. No key, no cost.
 
 ```bash
 pnpm exec vitest run
@@ -451,6 +463,7 @@ tools/read_lines.py             Reads a floor from the drawing's own lines, with
 tools/pdf_walls.py              Walls measured from the drawing's own lines, with a self-check
 tools/draw_building.py          A building to a CAD-style PDF drawing set, with exact answers
 tools/test_drawings.py          Checks the reader's free steps and the no-AI reading on the demo clinic's drawings
+tools/test_models.py            Runs the whole reader with a stand-in for the AI model
 tools/test_text_check.py        Checks the stop for PDFs whose numbers are not text
 tools/to_ifc.py                 A building to IFC2X3 for Revit (IfcOpenShell, run with uv)
 tools/check_ifc.py              Checks to_ifc.py on five buildings: validator rules, sizes, walls, holes, grids
