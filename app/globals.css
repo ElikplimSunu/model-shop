@@ -298,6 +298,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .key i[data-kind="check"] { background: #ffd400; box-shadow: 0 0 0 1px var(--edge); }
 .fixbar { padding-bottom: 0; }
 .metres { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-2); }
+.floor > .metres { margin-top: 10px; }
 .metres input { width: 68px; min-height: 34px; padding: 0 8px; border: 1px solid var(--edge); border-radius: var(--r); background: var(--sheet); color: var(--ink); font-variant-numeric: tabular-nums; }
 .hint.first { margin-top: 0; }
 .accept form { display: flex; gap: 8px; margin: 8px 0; }

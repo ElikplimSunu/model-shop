@@ -13,7 +13,7 @@ be scored without anyone checking by hand, and the drawing is ours to show. Besi
 <name>.boxes.json, where each plan sits, so read_drawing.py --boxes can skip its paid step 1.
 A door with no swing in the numbers takes the one that hits the least. Doors and windows with a tag carry it on the plan and get a
 row in the door or window schedule on the last sheet.
-ponytail: there are no elevations.
+With how={'views': 'long'} (or 'short') there are elevations of the four sides and a section too, their storeys marked FIRST FLOOR +3.20 (or 3.200 (1F)).
 """
 import json
 import math
@@ -114,7 +114,7 @@ def in_pens(c, pens):
 
 
 def draw_level(c, b, lv, level, sheet, scale, how={}):
-    # how: another office's habits (tools/benchmark.py): hatch, fill, weight, finish, swings, tags, every, columns, units (mm, cm, ft, ft spaced, ft signs), dims (walls: from wall to wall, not grid to grid; both), inner_dims, crowd, outlined, pens (a colour for each layer), turn (degrees the plan stands at on its sheet, its words level unless words is 'along')
+    # how: another office's habits (tools/benchmark.py): hatch, fill, weight, finish, swings, tags, every, columns, units (mm, cm, ft, ft spaced, ft signs), dims (walls: from wall to wall, not grid to grid; both), inner_dims, crowd, outlined, pens (a colour for each layer), views (elevations and a section), marks (False: no level mark on the plans), turn (degrees the plan stands at on its sheet, its words level unless words is 'along')
     heavy = how.get('weight', WALL)
     if how.get('pens') and type(c) is Canvas:
         in_pens(c, how['pens'])
@@ -311,7 +311,8 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
         foot = min(y for _, y in at) - 6 * mm
         box = [min(x for x, _ in at), foot - 6 * mm, max(x for x, _ in at), max(y for _, y in at)]
     text(stand[0] if how.get('turn') else middle[0], foot, f"{lv['name'].upper()} PLAN", 12, font='Helvetica-Bold')
-    text(stand[0] - 60 * mm if how.get('turn') else P(x0 + 1.5, 0)[0], foot, '\u00b10.00' if abs(level) < 1e-9 else ('+' if level > 0 else '-') + written(abs(level), how) if str(how.get('units')).startswith('ft') else f'{level:+.2f}', 9)
+    if how.get('marks', True):
+        text(stand[0] - 60 * mm if how.get('turn') else P(x0 + 1.5, 0)[0], foot, '\u00b10.00' if abs(level) < 1e-9 else ('+' if level > 0 else '-') + written(abs(level), how) if str(how.get('units')).startswith('ft') else f'{level:+.2f}', 9)
     # title block
     tx = W - 95 * mm
     c.setLineWidth(WALL); c.rect(10 * mm, 10 * mm, W - 20 * mm, H - 20 * mm); c.line(tx, 10 * mm, tx, H - 10 * mm)
@@ -354,6 +355,82 @@ def draw_schedules(c, tables):
             for j, t in enumerate(cells):
                 c.setFont('Helvetica-Bold' if i == 0 else 'Helvetica', 9); c.drawString(LEFT + j * wide + 2 * mm, y - i * row - 6 * mm, t)
         y -= len(rows) * row + 20 * mm
+
+
+def draw_views(c, b, how):
+    """Elevations of the four sides, two over two, and a section through the middle, each with its level lines marked at both ends."""
+    slab, floors, z = b.get('slab', 0.2), [], b.get('base', 0)
+    for lv in b['levels']:
+        floors.append((lv['name'], z, lv)); z += lv['height'] + slab
+    storeys = [(n, v) for n, v, _ in floors] + [('Roof', z)]
+    pts = [p for _, _, lv in floors for p in lv['outline']]
+    lo, hi = [min(p[k] for p in pts) for k in (0, 1)], [max(p[k] for p in pts) for k in (0, 1)]
+    wide, high = max(hi[0] - lo[0], hi[1] - lo[1]), z - floors[0][1]
+    scale = next(s for s in (50, 100, 200, 500) if 2 * (wide * 1000 / s + 90) * mm < W and 2 * (high * 1000 / s + 50) * mm < H)
+    k = 1000 * mm / scale
+
+    def words(x, y, s, size=8, font='Helvetica'):  # from x to the right
+        if how.get('outlined'):
+            as_shapes(c, x + len(s) * size * 0.3, y - 0.36 * size, s, size)
+        else:
+            c.setFont(font, size); c.drawString(x, y - 0.36 * size, s)
+
+    def said(name, v):
+        if how['views'] == 'short':
+            t = f'{abs(v):.3f}'
+            return ('\u00b1' if not v else '-' if v < 0 else '') + t + f" ({'RF' if name == 'Roof' else 'GF' if name.startswith('Ground') else str(1 + ['First', 'Second', 'Third', 'Fourth'].index(name.split()[0])) + 'F'})"
+        sign = '\u00b1' if not v else '+' if v > 0 else '-'
+        return f"{name.upper()}  {sign}{written(abs(v), how) if str(how.get('units')).startswith('ft') else f'{abs(v):.2f}'}"
+
+    def frame(ox, oy, length, title):  # the level lines with their marks, and the drawing's name
+        for name, v in storeys:
+            y = oy + (v - floors[0][1]) * k
+            c.setLineWidth(GRID); c.setDash([12, 3, 2, 3]); c.line(ox - 8 * mm, y, ox + length * k + 8 * mm, y); c.setDash([])
+            for x in (ox - 40 * mm, ox + length * k + 10 * mm):
+                words(x, y + 4, said(name, v), 7)
+        words(ox + length * k / 2 - 15 * mm, oy - 12 * mm, title, 10)
+
+    def box(x, y, w, h, line=THIN):
+        c.setLineWidth(line); c.setDash([])
+        for q in ((x, y, x + w, y), (x, y + h, x + w, y + h), (x, y, x, y + h), (x + w, y, x + w, y + h)):
+            c.line(*q)
+
+    c.layer = 'A-ELEV'
+    for i, (title, way) in enumerate((('SOUTH ELEVATION', (0, -1)), ('NORTH ELEVATION', (0, 1)), ('WEST ELEVATION', (-1, 0)), ('EAST ELEVATION', (1, 0)))):
+        run = 0 if way[0] == 0 else 1  # which plan coordinate runs along this side
+        flip = way in ((0, 1), (-1, 0))  # seen from outside, plan's left may be on the right
+        ox, oy = W / 2 * (i % 2) + 45 * mm, H - (high * k + 25 * mm) - (H / 2) * (i // 2)
+        length = hi[run] - lo[run]
+        frame(ox, oy, length, title)
+        for name, v, lv in floors:
+            o, body = lv['outline'], Polygon(lv['outline'])
+            across = [p[run] for p in o]
+            X = lambda q: ox + ((hi[run] - q) if flip else (q - lo[run])) * k
+            a, z_ = sorted((X(min(across)), X(max(across))))
+            box(a, oy + (v - floors[0][1]) * k, z_ - a, (lv['height'] + slab) * k, WALL)
+            for q in lv.get('openings') or []:
+                if q['wall'] >= len(o):
+                    continue
+                p0, p1 = o[q['wall']], o[(q['wall'] + 1) % len(o)]
+                u, n, _ = along(p0, p1)
+                mid = ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)
+                out = n if not body.contains(Point(mid[0] + n[0] * 0.05, mid[1] + n[1] * 0.05)) else (-n[0], -n[1])
+                if abs(out[0] - way[0]) > 0.01 or abs(out[1] - way[1]) > 0.01:
+                    continue
+                e = sorted(X(p0[run] + u[run] * t) for t in (q['at'], q['at'] + q['width']))
+                y = oy + (v - floors[0][1] + q.get('sill', 0)) * k
+                box(e[0], y, e[1] - e[0], q['height'] * k)
+                if 'sill' in q:  # the sash inside its frame
+                    box(e[0] + 0.05 * k, y + 0.05 * k, e[1] - e[0] - 0.1 * k, (q['height'] - 0.1) * k)
+    c.showPage()
+    c.layer, ox, oy = 'A-SECT', 60 * mm, H / 3
+    frame(ox, oy, hi[0] - lo[0], 'SECTION 1-1')
+    for name, v, lv in floors:
+        y = oy + (v - floors[0][1]) * k
+        box(ox, y - slab * k, (hi[0] - lo[0]) * k, slab * k, WALL)
+        for x in (lo[0], hi[0]):
+            box(ox + (x - lo[0]) * k - b['wallThickness'] / 2 * k, y, b['wallThickness'] * k, lv['height'] * k, WALL)
+    c.showPage()
 
 
 class DxfCanvas:
@@ -452,6 +529,8 @@ def draw(b, out: Path, schedules=None, how={}):
         boxes.append({'page': i + 1, 'name': f"{lv['name']} plan", 'level': round(floor, 3), 'box': [round(v, 1) for v in box], 'furniture': bool(lv.get('fixtures'))})
         floor += lv['height'] + b.get('slab', 0.2)
         c.showPage()
+    if how.get('views'):
+        draw_views(c, b, how)
     if schedules := [] if how.get('outlined') else schedule_of(b) if schedules is None else schedules:
         draw_schedules(c, schedules)
         c.showPage()

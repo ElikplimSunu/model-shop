@@ -3,14 +3,15 @@
 import { useState } from 'react';
 import { accept, day, report, standing } from '@/lib/accept';
 import { wallsOf, type Building } from '@/lib/building';
-import { ends, markOf, nameOf, same, toCheck, type Part } from '@/lib/edit';
+import { assumedOn, ends, markOf, nameOf, same, setStorey, toCheck, type Part } from '@/lib/edit';
+import Metres from './Metres';
 
 const long = (b: Building, p: Part) => { const { from, to } = ends(b.levels[p.level], p); return Math.hypot(to[0] - from[0], to[1] - from[1]).toFixed(2); };
 export const openCount = (b: Building) => b.levels.reduce((n, lv, i) => n + toCheck(lv, i).length, 0);
 const all = (b: Building) => b.levels.flatMap((lv, level) => [...wallsOf(lv).map((_, i): Part => ({ level, kind: 'wall', i })), ...(lv.openings ?? []).map((_, i): Part => ({ level, kind: 'opening', i }))]);
 
 /** What the reader was not sure of, floor by floor, and the corrected reading as a file. */
-export default function CheckList({ b, part, onPick, saved, onStartAgain, onAccept }: { b: Building; part: Part | null; onPick: (p: Part) => void; saved: string; onStartAgain: () => void; onAccept: (b: Building) => void }) {
+export default function CheckList({ b, part, onPick, saved, onStartAgain, onEdit }: { b: Building; part: Part | null; onPick: (p: Part) => void; saved: string; onStartAgain: () => void; onEdit: (b: Building) => void }) {
   const [who, setWho] = useState(''), ok = standing(b), was = b.accepted;
   const every = all(b), by = (f: (m: NonNullable<ReturnType<typeof markOf>>) => unknown) => every.filter((p) => { const m = markOf(b.levels[p.level], p); return m && f(m); }).length;
   const left = openCount(b), seen = by((m) => m.checked);
@@ -37,12 +38,14 @@ export default function CheckList({ b, part, onPick, saved, onStartAgain, onAcce
         : seen ? <>Nothing is left to check. You looked at {seen} of {every.length} walls, doors and windows.</>
         : <>Nothing stands out: each wall, door and window has a second sign in the drawing that it is there. That is no proof, so look it over. Pick anything on the drawing to see why it was trusted.</>}</p>
       {b.levels.map((lv, level) => {
-        const todo = toCheck(lv, level), out = lv.maybe ?? [];
-        if (!todo.length && !out.length) return null;
+        const todo = toCheck(lv, level), out = lv.maybe ?? [], heights = assumedOn(lv);
+        if (!todo.length && !out.length && !heights) return null;
         return (
           <section className="floor" key={level}>
-            <h2>{lv.name}<span>{todo.length ? `${todo.length} to check` : 'none to check'}</span></h2>
+            <h2>{lv.name}<span>{todo.length ? `${todo.length} to check` : heights ? 'heights assumed' : 'none to check'}</span></h2>
             {todo.length > 0 && <ul className="checks" aria-label={`To check on ${lv.name}`}>{todo.map(row)}</ul>}
+            {heights && <p className="hint">{heights}</p>}
+            {lv.assumed && <Metres label="Floor to ceiling" value={lv.height} onSet={(h) => onEdit(setStorey(b, level, h))} />}
             {out.length > 0 && (
               <details open={part?.kind === 'maybe' && part.level === level ? true : undefined}>
                 <summary>{out.length} {out.length === 1 ? 'pair of lines' : 'pairs of lines'} left out</summary>
@@ -57,7 +60,7 @@ export default function CheckList({ b, part, onPick, saved, onStartAgain, onAcce
         <h2>{ok ? 'Accepted' : 'Accept this reading'}</h2>
         {ok ? <p>By {ok.by} on {day(ok.on)}, for these exact numbers. Any change withdraws it.</p> : <>
           {was && <p><mark>Withdrawn</mark> {was.by} accepted it on {day(was.on)}, and it has changed since.</p>}
-          <form onSubmit={(e) => { e.preventDefault(); if (who.trim()) onAccept(accept(b, who, b.source?.app ?? '')); }}>
+          <form onSubmit={(e) => { e.preventDefault(); if (who.trim()) onEdit(accept(b, who, b.source?.app ?? '')); }}>
             <label className="sr-only" htmlFor="who">Your name</label>
             <input id="who" value={who} onChange={(e) => setWho(e.target.value)} placeholder="Your name" autoComplete="name" maxLength={120} />
             <button type="submit" disabled={!who.trim()}>Accept</button>

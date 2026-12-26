@@ -1331,7 +1331,11 @@ def run(job, a):
         f['LX'] = lx if lx in f['gx'] else min(f['gx'], key=f['gx'].get)
         f['LY'] = ly if ly in f['gy'] else max(f['gy'], key=f['gy'].get)
         f['X0'], f['Y0'] = f['gx'][f['LX']], f['gy'][f['LY']]
-    # levels: the written marks; a floor without one is placed between its neighbours in sheet order (a guess, said so)
+    import levels as heights  # tools/levels.py
+    said_up = heights.read(pdf, the_pdf(job), [(f['page'], f['box']) for f in floors if not f.get('turn')], least=2 if the_pdf(job).name == 'seen.pdf' else 1)
+    for note in heights.place(floors, said_up):
+        job.log(note)
+    # levels: the written marks, then the sections; a floor without one is placed between its neighbours in sheet order (a guess, said so)
     known = [(j, f['level']) for j, f in enumerate(floors) if f['level'] is not None]
     diffs = [(v1 - v0) / (j1 - j0) for (j0, v0), (j1, v1) in zip(known, known[1:])]
     step = statistics.median(diffs) if diffs else 3.0
@@ -1353,7 +1357,10 @@ def run(job, a):
     floors.sort(key=lambda f: f['level'])
     steps = [b['level'] - a_['level'] for a_, b in zip(floors, floors[1:]) if b['level'] > a_['level']]
     for j, f in enumerate(floors):
-        f['storey'] = floors[j + 1]['level'] - f['level'] if j + 1 < len(floors) and floors[j + 1]['level'] > f['level'] else (statistics.median(steps) if steps else 3.0)
+        over = floors[j + 1] if j + 1 < len(floors) and floors[j + 1]['level'] > f['level'] else None
+        f['storey'] = over['level'] - f['level'] if over else f['next'] - f['level'] if f.get('next') else statistics.median(steps) if steps else 3.0
+        if not over and not f.get('next') or any('level guessed' in g.get('notes', []) for g in (f, over) if g):
+            f['guessed'] = True
     for j, f in enumerate(floors):
         same = [g['name'] for g in floors[:j] if abs(g['level'] - f['level']) < 0.05]
         if same:  # another plan of a storey already listed
@@ -1371,7 +1378,8 @@ def run(job, a):
         return
 
     keep = ('lines', 'seen', 'warning', 'left_out', 'floors', 'estimate', 'project')
-    saved = {'how': how, 'floors': floors, 'legends': legends, 'project': project, 'dxf': bool(said), 'shared': lx is not None and ly is not None, 's': {k: job.s[k] for k in keep if k in job.s}}
+    saved = {'how': how, 'floors': floors, 'legends': legends, 'project': project, 'dxf': bool(said), 'shared': lx is not None and ly is not None, 's': {k: job.s[k] for k in keep if k in job.s},
+             'openings': [[*key, sorted(sizes)] for key, sizes in said_up['openings'].items()]}
     job.keep('steps.json', saved)
     run_floors(job, a, pdf, saved)
 
@@ -1435,7 +1443,8 @@ def run_floors(job, a, pdf, saved):
 
     # 5. stack: one level per chosen floor, in level order; a failed floor keeps its place with the outline below or above it
     slab = 0.2
-    import read_lines  # tools/read_lines.py
+    import levels as heights, read_lines  # tools/levels.py, tools/read_lines.py
+    drawn_up = {'openings': {(name, kind): sizes for name, kind, sizes in saved.get('openings', [])}}
     thick = read_lines.wall_types([lv for lv, _ in results.values()], statistics.median([t for _, t in results.values() if t] or [0.2]))
     levels = []
     for j in chosen:
@@ -1447,8 +1456,15 @@ def run_floors(job, a, pdf, saved):
             lv = {**{k: v for k, v in results[near][0].items() if k in ('outline', 'sides')}, 'walls': [], 'openings': [], 'fixtures': []}
             f['name'] += ' (not read)'
         h = round(max(2.0, f['storey'] - slab), 2)
+        shown, usual = heights.heights(lv, f['name'], drawn_up, rows) if j in results else (0, 0)
+        if shown:
+            job.log(f"{floors[j]['name']}: {shown} door(s) and window(s) have their heights from the elevations")
+        unsure = [*f.get('unsure', []), *([f"the storey's height, {h:.2f} m from floor to ceiling: no level mark says how high the next floor or the roof is"] if f.get('guessed') else []),
+                  *([f"the heights of {usual} of {len(lv['openings'])} doors and windows: no schedule or elevation gives them, so they are the usual ones"] if usual else [])]
+        if unsure and j in results:
+            job.floor(j, doubts=[*job.s['floors'][j].get('doubts', []), *unsure])
         lv['openings'] = [{**o, 'height': round(min(o['height'], h - o.get('sill', 0)), 3)} for o in lv['openings'] if h - o.get('sill', 0) > 0.3]
-        levels.append({'name': f['name'], 'height': h, **lv})
+        levels.append({'name': f['name'], 'height': h, **({'assumed': True} if f.get('guessed') else {}), **lv})
     app = json.loads((Path(__file__).resolve().parent.parent / 'package.json').read_text())['version']
     building = {'name': project or 'Building from a drawing', 'source': {'file': hashlib.sha256((job.dir / ('input.dxf' if saved['dxf'] else 'input.pdf')).read_bytes()).hexdigest(), **({'type': 'DXF'} if saved['dxf'] else {}), 'app': app, 'read': time.strftime('%Y-%m-%d'), 'ai': not a.lines}, 'wallThickness': round(thick, 3), 'slab': slab, 'levels': levels,
                 'grids': grid_lines([floors[j] for j in chosen], saved['shared'] and not job.s.get('warning'))}

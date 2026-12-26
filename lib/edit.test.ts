@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { problems, wallsOf, type Building, type Point } from './building.ts';
-import { accept, addOpening, addWall, along, ends, exists, moveWall, partAt, remove, setOpening, snap, toCheck, why, floorsOf } from './edit.ts';
+import { accept, addOpening, assumedOn, heightOf, setStorey, addWall, along, ends, exists, moveWall, partAt, remove, setOpening, snap, toCheck, why, floorsOf, type Part } from './edit.ts';
 import { roomsOf } from './rooms.ts';
 
 const read = JSON.parse(readFileSync('public/samples/clinic-drawing/building.json', 'utf8')) as Building;
@@ -72,4 +72,24 @@ test('a click in 3D finds what stands there', () => {
     expect(partAt(read, l.outline[0], floorsOf(read)[level] + l.height - 0.05)).toMatchObject({ level, kind: 'wall' });
   });
   expect(partAt(read, [-50, 0], 1)).toBeNull();
+});
+
+test('heights that nothing in the drawing gives are said, until a person gives them', () => {
+  const b: Building = { name: 'B', wallThickness: 0.2, levels: [{ name: 'Ground', height: 2.8, assumed: true, outline: [[0, 0], [6, 0], [6, 4], [0, 4]], openings: [
+    { wall: 0, at: 1, width: 1.2, height: 1.5, sill: 0.9, kind: 'window', assumed: 'height', from: 'lines', sure: true }, { wall: 1, at: 1, width: 0.9, height: 2.1, kind: 'door', from: 'lines', sure: true }] }] };
+  const window: Part = { level: 0, kind: 'opening', i: 0 }, lv = (x: Building) => x.levels[0];
+  expect(assumedOn(lv(b))).toBe('Nothing in the drawing says the height of the storey, nor how high 1 of its 2 doors and windows is. The usual heights stand in.');
+  expect(heightOf(lv(b).openings![0])).toBe('1.50 m high, 0.90 m above the floor (assumed).');
+  const taller = setOpening(b, window, { height: 1.8 });
+  expect(lv(taller).openings![0]).toMatchObject({ height: 1.8, sill: 0.9, assumed: 'sill', from: 'you' });
+  const known = setOpening(taller, window, { sill: 0 });
+  expect(lv(known).openings![0]).toMatchObject({ height: 1.8, sill: 0 });
+  expect(lv(known).openings![0].assumed).toBeUndefined();
+  expect(lv(setOpening(b, window, { width: 1.5 })).openings![0].assumed).toBe('height'); // its width says nothing of its height
+  expect(lv(setOpening(b, window, { height: 9 })).openings![0].height).toBe(1.9); // to the ceiling and no further
+  const storey = setStorey(known, 0, 3.4);
+  expect(lv(storey).height).toBe(3.4);
+  expect(assumedOn(lv(storey))).toBe('');
+  expect(lv(setStorey(b, 0, 1)).height).toBe(2.4); // never lower than its tallest window
+  expect(problems(storey)).toEqual([]);
 });
