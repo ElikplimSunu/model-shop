@@ -49,6 +49,7 @@ export type Building = {
   name: string; wallThickness: number; slab?: number; levels: Level[];
   source?: { file: string; app: string; read: string; ai: boolean }; // a drawing's fingerprint (SHA-256), the app's version, the day it was read, and whether AI took part
   accepted?: { by: string; on: string; app: string; version: string }; // who accepted which version of these numbers (lib/accept.ts): any change makes it another version
+  north?: number; // which way north is: degrees clockwise from straight up the plan (90 = north is to the right). Missing: up the plan
   base?: number; // floor level of the first level, metres from the ground: -8.4 puts three 2.8 m basements underground
   parapet?: number; // solid wall round the roof edge, metres above the roof
   balustrade?: number; // glass on top of the parapet, metres
@@ -135,6 +136,7 @@ export const area = (pts: Point[]) =>
 export function problems(b: Building): string[] {
   const out: string[] = [];
   if (!(b.wallThickness > 0)) out.push('wallThickness must be a positive number of metres.');
+  if (b.north !== undefined && !Number.isFinite(b.north)) out.push('north must be a number of degrees, clockwise from straight up the plan.');
   if (b.grids !== undefined && !Array.isArray(b.grids)) out.push('grids must be a list of grid lines.');
   else b.grids?.forEach((g, i) => {
     if (!g || typeof g.name !== 'string' || !g.name || Number.isFinite(g.x) === Number.isFinite(g.y)) out.push(`grid line ${i + 1}: needs a name and exactly one of x or y, in metres.`);

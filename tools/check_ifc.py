@@ -46,7 +46,7 @@ ring = {**bungalow, 'name': 'Bungalow, a room inside a room, one without a label
 mixed = {**bungalow, 'name': 'Bungalow, thin inside walls, grids',
          'levels': [{**bungalow['levels'][0], 'walls': [[[6, 0], [6, 8], 0.115], [[6, 4], [12, 4], 0.15]]}],
          'grids': [{'name': 'A', 'x': 0}, {'name': 'B', 'x': 6}, {'name': 'C', 'x': 12}, {'name': '1', 'y': 0}, {'name': '2', 'y': 8}]}
-basement = {**house, 'name': 'House over a basement', 'base': -3.2, 'grids': [{'name': 'A', 'x': 0.5}, {'name': 'B', 'x': 8.5, 'y': None}, {'name': '1', 'y': 6.5}],
+basement = {**house, 'name': 'House over a basement', 'north': 90, 'base': -3.2, 'grids': [{'name': 'A', 'x': 0.5}, {'name': 'B', 'x': 8.5, 'y': None}, {'name': '1', 'y': 6.5}],
             'levels': [{**house['levels'][0], 'name': 'Basement'}] + house['levels']}
 
 settings = ifcopenshell.geom.settings()
@@ -138,6 +138,11 @@ def check(b):
                 if o['door'] == 'single':
                     hinge = (m @ [0 if op.endswith('LEFT') else o['width'], 0, 0, 1])[:2]
                     assert abs((hinge - a) @ u - (o['at'] + (0 if o['hinge'] == 'start' else o['width']))) < 1e-6, (o, op, hinge)
+
+    # north: a direction in the plan, clockwise from up the sheet
+    a = np.radians(b.get('north', 0))
+    north = f.by_type('IfcGeometricRepresentationContext', include_subtypes=False)[0].TrueNorth
+    assert np.allclose(north.DirectionRatios if north else (0, 1), (np.sin(a), np.cos(a))), north
 
     # who accepted these numbers goes with the building
     named = ue.get_psets(f.by_type('IfcBuilding')[0]).get('ModelShop_Acceptance', {})

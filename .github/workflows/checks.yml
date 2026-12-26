@@ -57,6 +57,7 @@ jobs:
       - run: uv run --quiet tools/test_hostile.py
       - run: uv run --quiet tools/benchmark.py ours --check
       - run: uv run --quiet tools/check_ifc.py
+      - run: uv run --quiet tools/check_gbxml.py # in OpenStudio and EnergyPlus
       - run: uv run --quiet tools/check_outlines.py
 
   mac: # the reader is shut in by other means on a Mac

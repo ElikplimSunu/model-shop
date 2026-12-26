@@ -48,6 +48,9 @@ def build(b):
     project = api.root.create_entity(f, 'IfcProject', name=b.get('name') or 'Model Shop building')
     api.unit.assign_unit(f, units=[api.unit.add_si_unit(f, unit_type=u) for u in ('LENGTHUNIT', 'AREAUNIT', 'VOLUMEUNIT')])  # metres
     model = api.context.add_context(f, context_type='Model')
+    if b.get('north'):  # degrees clockwise from up the plan
+        a = math.radians(b['north'])
+        model.TrueNorth = f.create_entity('IfcDirection', (math.sin(a), math.cos(a)))
     body = api.context.add_context(f, context_type='Model', context_identifier='Body', target_view='MODEL_VIEW', parent=model)
     axis = api.context.add_context(f, context_type='Model', context_identifier='Axis', target_view='GRAPH_VIEW', parent=model)
     site = api.root.create_entity(f, 'IfcSite', name='Site')
