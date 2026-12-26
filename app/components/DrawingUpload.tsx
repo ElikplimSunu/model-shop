@@ -209,7 +209,7 @@ export default function DrawingUpload({ onBuilding, onDeleted }: { onBuilding: (
           {s.error && <div className="err" role="alert"><p>{s.error}</p></div>}
           {s.done && s.issues && s.issues.length > 0 && <div className="err" role="alert"><p>The reading came back with problems; it is in Numbers to fix.</p></div>}
           {s.done && s.building && !s.issues?.length && (
-            <p className="hint">In the viewer now. Read from the drawing, so check it: open each floor&apos;s check picture (blue walls, orange doors, purple windows, red furniture over the plan). Plainer than the hand-built examples: no site, colours or facade. A floor that failed keeps its place with the outline of its neighbour and no walls inside.</p>
+            <p className="hint">In the viewer now. Read from the drawing, so check it: <b>Check</b> on the right lists what the reader was least sure of, and <b>Drawing</b> under the view shows everything over the plan, where you can move, delete and draw. The check links above also show the furniture. Plainer than the hand-built examples: no site, colours or facade. A floor that failed keeps its place with the outline of its neighbour and no walls inside.</p>
           )}
 
           <p className="hint">

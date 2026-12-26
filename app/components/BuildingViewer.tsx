@@ -7,7 +7,9 @@ import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import FloorPlan, { keyOf, titleOf, type Picked } from './FloorPlan';
 import { Studio, useDark } from './ModelViewer';
+import SheetView, { nextAfter, type Tool } from './SheetView';
 import { extents, grounds, pieces, wallsOf, type Building, type Piece } from '@/lib/building';
+import { accept, ends, exists, floorsOf, markOf, nameOf, partAt, remove, setOpening, setThickness, why, type Part } from '@/lib/edit';
 import { doubtOf } from '@/lib/outlines';
 import { roomsOf, type Rule } from '@/lib/rooms';
 import { STATIC } from '@/lib/site';
@@ -156,7 +158,36 @@ type Look = { roof: boolean; setRoof: (on: boolean) => void; hidden: number; set
 /** The plan: which floor is shown from above (null: the 3D view), and the room picked on it. */
 type Above = { rule: Rule; plan: number | null; setPlan: (level: number | null) => void; picked: Picked; setPicked: (p: Picked) => void };
 
-export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked }: { b: Building } & Look & Above) {
+/** Only for a building read from a drawing: its pages, the part that is picked, and what a correction does. */
+export type Reading = { src: (picture: number) => string; onSheet: boolean; setOnSheet: (on: boolean) => void; part: Part | null; setPart: (p: Part | null) => void; onEdit: (b: Building) => void; undo: (() => void) | null };
+
+/** The picked part in 3D: a see-through block that shows through the walls in front of it. */
+function Picked3D({ b, part }: { b: Building; part: Part }) {
+  const lv = b.levels[part.level], { from, to } = ends(lv, part), L = Math.hypot(to[0] - from[0], to[1] - from[1]), o = part.kind === 'opening' ? lv.openings![part.i] : null;
+  const t = (part.kind === 'maybe' ? lv.maybe![part.i][2] : wallsOf(lv)[o ? o.wall : part.i].thickness ?? b.wallThickness) + 0.08, [z, h] = o ? [o.sill ?? 0, o.height] : [0, lv.height];
+  return (
+    <mesh position={[(from[0] + to[0]) / 2, floorsOf(b)[part.level] + z + h / 2, -(from[1] + to[1]) / 2]} rotation={[0, Math.atan2(to[1] - from[1], to[0] - from[0]), 0]} renderOrder={5}>
+      <boxGeometry args={[L + 0.04, h + 0.02, t]} />
+      <meshBasicMaterial color="#e0a800" transparent opacity={0.6} depthTest={false} toneMapped={false} />
+    </mesh>
+  );
+}
+
+/** A size in metres that is typed: it counts on Enter or on leaving the box. */
+function Metres({ label, value, onSet }: { label: string; value: number; onSet: (v: number) => void }) {
+  const done = (el: HTMLInputElement) => { const v = Number(el.value.replace(',', '.')); if (v > 0 && Math.abs(v - value) > 5e-4) onSet(v); else el.value = value.toFixed(2); };
+  return <label className="metres">{label}<input key={value} type="text" inputMode="decimal" defaultValue={value.toFixed(2)} onBlur={(e) => done(e.currentTarget)} onKeyDown={(e) => { if (e.key === 'Enter') done(e.currentTarget); }} /> m</label>;
+}
+
+const TOOLS = { wall: 'Drag from one end of the wall to the other. It jumps to walls close by.', door: 'Click on a wall where the door is.', window: 'Click on a wall where the window is.' };
+
+export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading }: { b: Building; reading: Reading | null } & Look & Above) {
+  const [tool, setTool] = useState<Tool>(null);
+  const part = reading && exists(b, reading.part) ? reading.part : null, sheet = reading && plan !== null ? b.levels[plan].sheet : undefined;
+  const onSheet = !!sheet && reading!.onSheet, anySheet = !!reading && b.levels.some((lv) => lv.sheet);
+  const here = part && (plan === null || part.level === plan) ? part : null, mark = here && markOf(b.levels[here.level], here), size = here && ends(b.levels[here.level], here);
+  const outer = here?.kind === 'wall' && here.i < b.levels[here.level].outline.length;
+  const settle = (next: Building) => { reading!.onEdit(next); reading!.setPart(nextAfter(b, next, here!)); };
   const [zoom, setZoom] = useState(1);
   const room = plan === null || !picked ? undefined : roomsOf(b, b.levels[plan], rule).find((r) => keyOf(r) === picked.at);
   const doubt = room && doubtOf(b, b.levels[plan!], room);
@@ -230,7 +261,8 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
   return (
     <section className="view" aria-label={plan === null ? '3D view of the building' : 'Floor plan'}>
       <div className="stage">
-      {plan !== null && <FloorPlan b={b} level={plan} rule={rule} picked={picked} onPick={setPicked} zoom={zoom} />}
+      {onSheet ? <SheetView key={plan} b={b} level={plan!} src={reading!.src(sheet.picture)} zoom={zoom} part={part} setPart={reading!.setPart} tool={tool} setTool={setTool} onEdit={reading!.onEdit} />
+        : plan !== null && <FloorPlan b={b} level={plan} rule={rule} picked={picked} onPick={setPicked} zoom={zoom} part={part} onPart={reading?.setPart} />}
       <div className="solid" inert={plan !== null}>{/* kept under the plan, at rest, so the camera stays where it was */}
       <Canvas frameloop={plan === null ? 'always' : 'never'} dpr={[1, 2]} shadows camera={{ fov: 35, position: [20, 15, 20] }}
         onCreated={({ gl, scene: sc }) => { gl.toneMapping = THREE.NeutralToneMapping; scene.current = sc; }}>
@@ -240,6 +272,11 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
         <Grid infiniteGrid cellSize={1} sectionSize={5} cellThickness={0.6} sectionThickness={1}
           cellColor={dark ? '#2b2d2d' : '#cfd3d1'} sectionColor={dark ? '#454847' : '#a9aeab'}
           fadeDistance={90} fadeStrength={1.5} position={[0, low - 0.01, 0]} />{/* on the lowest ground, so it never floats over a sunken yard */}
+        <group onClick={reading ? (ev) => { // a drag that turns the building is not a click
+          if (ev.delta > 4) return;
+          ev.stopPropagation();
+          reading.setPart(partAt(b, [ev.point.x, -ev.point.z], ev.point.y));
+        } : undefined}>
         <Crew run={`${b.name}|${b.levels.length}`} name={b.name}>{/* puts a new building up piece by piece */}
           {parts.map((p, i) => p.kind === 'slab'
             ? <Slab key={i} p={p} mat={mats.slab} />
@@ -247,6 +284,8 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
                 <boxGeometry args={p.size} />
               </mesh>)}
         </Crew>
+        </group>
+        {part && part.level < shownLevels && <Picked3D b={b} part={part} />}
         {labels.map((l, i) => (
           <Html key={i} position={l.pos} center zIndexRange={[10, 0]}><span className="dim-label num">{l.text}</span></Html>
         ))}
@@ -256,16 +295,40 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
       </div>
       </div>
 
-      {room ? (
+      {here && size ? (
+        <p className="sizes" role="status"><b>{nameOf(b.levels[here.level], here)}, <span className="num">{Math.hypot(size.to[0] - size.from[0], size.to[1] - size.from[1]).toFixed(2)} m</span></b>{plan === null && ` on ${b.levels[here.level].name}`}. {mark?.sure === false && !mark.checked && <><mark>To check</mark> </>}{why(b.levels[here.level], here)}</p>
+      ) : onSheet && tool ? (
+        <p className="sizes" role="status">{TOOLS[tool]}</p>
+      ) : onSheet ? (
+        <p className="sizes"><b>Page {sheet.page}{sheet.name && `, ${sheet.name}`}</b> with what was read over it. <span className="key"><i data-kind="wall" />wall <i data-kind="door" />door <i data-kind="window" />window <i data-kind="check" />to check</span></p>
+      ) : room ? (
         <p className="sizes" role="status"><b>{titleOf(room)}, <span className="num">{room.area.toFixed(1)} m²</span></b> on {b.levels[plan!].name}{doubt && <>. <mark>To check</mark> {doubt}</>}</p>
       ) : plan !== null ? (
         <p className="sizes"><b>{b.levels[plan].name}</b>, to scale. Pick a room here or in the list.</p>
       ) : <p className="sizes"><b className="num">{e.width.toFixed(2)} × {e.depth.toFixed(2)} m</b> outside, <b className="num">{(e.height - e.ground).toFixed(2)} m</b> from ground to roof top{under > 0 && `, lowest floor ${under.toFixed(2)} m below ground`}</p>}
 
+      {(here || onSheet) && (
+        <div className="viewbar fixbar">
+          {here ? <>
+            {(here.kind === 'maybe' || !mark?.checked) && <button type="button" onClick={() => settle(accept(b, here))}>{here.kind === 'maybe' ? 'It is a wall' : 'It is right'}</button>}
+            {!outer && <button type="button" onClick={() => settle(remove(b, here))}>Delete</button>}
+            {here.kind === 'opening' && <Metres label="Width" value={b.levels[here.level].openings![here.i].width} onSet={(width) => reading!.onEdit(setOpening(b, here, { width }))} />}
+            {here.kind === 'wall' && !outer && <Metres label="Thickness" value={wallsOf(b.levels[here.level])[here.i].thickness ?? b.wallThickness} onSet={(t) => reading!.onEdit(setThickness(b, here, t))} />}
+            {!onSheet && anySheet && b.levels[here.level].sheet && <button type="button" onClick={() => { setPlan(here.level); reading!.setOnSheet(true); }}>See it on the drawing</button>}
+          </> : (
+            <span className="pair" role="group" aria-label="Draw what is missing">
+              {(['wall', 'door', 'window'] as const).map((t) => <button key={t} type="button" aria-pressed={tool === t} onClick={() => setTool(tool === t ? null : t)}>{t === 'wall' ? 'Draw a wall' : t === 'door' ? 'Add a door' : 'Add a window'}</button>)}
+            </span>
+          )}
+          <button type="button" disabled={!reading!.undo} onClick={() => reading!.undo?.()}>Undo</button>
+        </div>
+      )}
+
       <div className="viewbar">
         <span className="pair" role="group" aria-label="How to show the building">
-          <button type="button" aria-pressed={plan === null} onClick={() => setPlan(null)}>3D</button>
-          <button type="button" aria-pressed={plan !== null} onClick={() => plan === null && setPlan(0)}>Plan</button>
+          <button type="button" aria-pressed={plan === null} onClick={() => { setTool(null); setPlan(null); }}>3D</button>
+          <button type="button" aria-pressed={plan !== null && !onSheet} onClick={() => { setTool(null); reading?.setOnSheet(false); if (plan === null) setPlan(part?.level ?? 0); }}>Plan</button>
+          {anySheet && <button type="button" aria-pressed={onSheet} onClick={() => { reading!.setOnSheet(true); const to = plan ?? part?.level ?? 0; setPlan(b.levels[to].sheet ? to : b.levels.findIndex((lv) => lv.sheet)); }}>Drawing</button>}
         </span>
         {plan !== null && b.levels.length > 1 && (
           <label className="field">Floor
@@ -275,7 +338,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
           </label>
         )}
         {plan !== null && (
-          <span className="pair" role="group" aria-label="Size of the plan">
+          <span className="pair" role="group" aria-label={onSheet ? 'Size of the drawing' : 'Size of the plan'}>
             <button type="button" aria-label="Smaller" disabled={zoom <= 1} onClick={() => setZoom(Math.max(1, zoom / 1.5))}>−</button>
             <button type="button" aria-label="Larger" disabled={zoom > 7} onClick={() => setZoom(zoom * 1.5)}>+</button>
           </span>
