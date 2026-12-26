@@ -16,6 +16,8 @@ MIN_T, MAX_T, MIN_OVER, ANG, GAP, MIN_W = 0.05, 0.45, 0.25, math.radians(1.5), 1
 
 
 def dark(c):
+    if isinstance(c, (int, float)):  # a plain grey (the PDF operator G) comes as one number, not a list
+        c = (c,)
     if not isinstance(c, (tuple, list)) or not c or not all(isinstance(v, (int, float)) for v in c):
         return False
     return (1 - c[3]) * (1 - max(c[:3])) < 0.3 if len(c) == 4 else max(c) <= 0.3  # CMYK: little light left
@@ -264,4 +266,5 @@ if __name__ == '__main__':  # self-check on a made-up plan: 10 m square, one wal
     a, b, _ = out['walls'][door['wall'] - 4]
     assert abs(a[1] - 7.1) < 1e-6 and abs(a[0] + door['at'] - 2.0) < 1e-6, (out['walls'], door)  # door still starts at x 2
     assert merge_into(lv, walls, None)[1]['pdf_walls'] == 1  # without the stroke census: corrections only
+    assert dark(0) and dark((0,)) and dark((0, 0, 0)) and dark((0, 0, 0, 1)) and not dark(0.6) and not dark((0, 0, 0, 0)) and not dark(None)
     print('pdf_walls self-check passed')

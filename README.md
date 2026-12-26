@@ -314,6 +314,16 @@ uv run tools/read_drawing.py <job folder>
 
 It needs `ANTHROPIC_API_KEY` in the environment and writes `status.json`, `building.json` and `check-<n>.jpg` into the job folder. Development flags: `--stop-after sort` or `--stop-after find` stops early, `--yes` reads every floor found without waiting, `--only <names>` reads only the named plans, `--cap <dollars>` changes the spending cap (15 dollars unless you set it), and `--boxes <json>` skips step 1 with plan positions you already know.
 
+### Drawing a building as a CAD PDF
+
+The reader's job backwards: this draws any building's numbers as an A2 drawing set, one sheet a level, with walls, door swings, windows, furniture, grid lines, dimensions in millimetres and level marks.
+
+```bash
+uv run --quiet tools/draw_building.py public/samples/clinic.json clinic.pdf
+```
+
+The building's own numbers are then the exact answers for the drawing, so a reading of it can be scored without checking by hand. It also writes `clinic.boxes.json`, the plan positions for `--boxes`. The clinic is made up, so its drawings are free to share.
+
 ## The assistant
 
 The **Ask Model Shop** tab at the bottom right of every page opens a chat assistant in a sheet on the right; on screens 1600 px and wider the page narrows beside it. On the Buildings page it reads the building on screen and answers questions about its sizes, switches samples, changes the numbers, lifts the roof and shows single floors. It can undo its own changes. It cannot make models from photos or read drawings: those stay with the page's own buttons.
@@ -353,6 +363,14 @@ uv run --quiet tools/check_ifc.py
 ```
 
 This checks the `.ifc` writer on the three samples and two harder buildings (thin inside walls with grid lines; three storeys over a basement). Each file must pass IfcOpenShell's validator with the IFC2X3 rules, and read back as 3D at the right size and height, with every wall on its floor at its own thickness, every door and window inside its own hole, and each grid line at its place with its name. All five passed on 19 Nov 2026. Give it building files to check those instead.
+
+```bash
+python3 tools/pdf_walls.py
+uv run --quiet tools/test_text_check.py
+uv run --quiet tools/test_drawings.py
+```
+
+These check the drawing reader's free steps: pairing lines into walls, stopping a PDF whose numbers are not text, and, on the demo clinic's own drawings, finding the grid lines, scale and levels and measuring every inside wall to within 2 cm of its place and 5 mm of its thickness. They stop where Claude would start, so they need no key and cost nothing.
 
 ```bash
 pnpm exec vitest run
@@ -408,6 +426,10 @@ lib/
   cursor-swarm.js               Animation library that draws the How it works sheet (vendored: copied in, not installed)
 types/3d-model.ts               Request types, and the lists of 3D models and picture models
 tools/read_drawing.py           The drawing reader (Python, run with uv)
+tools/pdf_walls.py              Walls measured from the drawing's own lines, with a self-check
+tools/draw_building.py          A building to a CAD-style PDF drawing set, with exact answers
+tools/test_drawings.py          Checks the reader's free steps on the demo clinic's drawings
+tools/test_text_check.py        Checks the stop for PDFs whose numbers are not text
 tools/to_ifc.py                 A building to IFC2X3 for Revit (IfcOpenShell, run with uv)
 tools/check_ifc.py              Checks to_ifc.py on five buildings: validator rules, sizes, walls, holes, grids
 tools/test_agent.mjs            Runs the assistant's network with a scripted model
@@ -415,7 +437,7 @@ trellis_modal.py                TRELLIS.2 on Modal, with Draft and High
 trellis1_modal.py               TRELLIS v1 on Modal (and the unused text model)
 hunyuan3d_modal.py              Hunyuan3D-2.1 on Modal
 zimage_modal.py                 Z-Image Turbo on Modal
-public/samples/                 The sample mug: its photo and a ready-made TRELLIS.2 model
+public/samples/                 The sample mug (its photo and a ready-made TRELLIS.2 model) and the demo clinic's numbers
 public/model_shop.hocon         The assistant's agent network (source); model_shop.network.json is built from it
 public/agent-manifest.json      The assistant's manifest: network, default AI router, actions
 public/site-actions.js          The five actions the assistant can take on the Buildings page
