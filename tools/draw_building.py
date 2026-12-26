@@ -78,8 +78,24 @@ def as_shapes(c, x, y, s, size):
     c.drawPath(path, stroke=0, fill=1)
 
 
+def written(v, how):
+    """A length in metres as this office writes it: 6000, 600 (cm), 19'-8 1/4" or 19' 8¼"."""
+    units = how.get('units', 'mm')
+    if not units.startswith('ft'):
+        return str(round(v * (100 if units == 'cm' else 1000)))
+    n = round(v / 0.0254 * 8)  # to an eighth of an inch
+    ft, inch, part = n // 96, n % 96 // 8, n % 8
+    d = math.gcd(part, 8)
+    over = f'{part // d}/{8 // d}' if part else ''
+    if units == 'ft spaced':  # 19' 8 1/4"
+        return f"{ft}' {inch}{' ' + over if over else ''}\""
+    if units == 'ft signs':  # 19’-8¼”
+        return f"{ft}\u2019-{inch}{ {'1/2': chr(189), '1/4': chr(188), '3/4': chr(190)}.get(over, ' ' + over if over else '')}\u201d"
+    return f"{ft}'-{inch}{' ' + over if over else ''}\""
+
+
 def draw_level(c, b, lv, level, sheet, scale, how={}):
-    # how: another office's habits (tools/benchmark.py): hatch, fill, weight, finish, swings, tags, every, columns, units, inner_dims, crowd, outlined
+    # how: another office's habits (tools/benchmark.py): hatch, fill, weight, finish, swings, tags, every, columns, units (mm, cm, ft, ft spaced, ft signs), dims (walls: from wall to wall, not grid to grid; both), inner_dims, crowd, outlined
     heavy = how.get('weight', WALL)
     k = 1000 * mm / scale  # points per metre
     walls = walls_of(b, lv)
@@ -213,8 +229,16 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
             c.line(*((at, p, at, q) if vertical else (p, at, q, at)))
             for m in (p, q):
                 c.line(*((at - 3, m - 3, at + 3, m + 3) if vertical else (m - 3, at - 3, m + 3, at + 3)))
-            text(*((at - 5, (p + q) / 2) if vertical else ((p + q) / 2, at + 5)), str(round((e - s) * (100 if how.get('units') == 'cm' else 1000))), 7, 90 if vertical else 0)
+            text(*((at - 5, (p + q) / 2) if vertical else ((p + q) / 2, at + 5)), written(e - s, how), 7, 90 if vertical else 0)
     for stops, vertical, near, far in (([g['x'] for g in ups], False, by - 14 * mm, by - 8 * mm), ([g['y'] for g in across], True, bx + 14 * mm, bx + 8 * mm)):
+        if how.get('dims'):  # from face to face of the walls that reach this side of the building
+            k0, top = (1, 0) if vertical else (0, 1)
+            edge = min(p[0] for p in pts) if vertical else max(p[1] for p in pts)
+            met = {a[k0] for a, z, t in walls if abs(a[k0] - z[k0]) < 1e-6 and min(abs(a[top] - edge), abs(z[top] - edge)) < 1e-6}
+            faces = sorted({round(m + d * t / 2, 4) for m in met for a, z, t in walls if a[k0] == z[k0] == m for d in (-1, 1)})
+            dims(near + (0 if how['dims'] == 'walls' else -5 * mm if not vertical else 5 * mm), [f for i, f in enumerate(faces)], vertical)
+            if how['dims'] == 'walls':
+                continue
         if len(stops) > 1:
             dims(near, stops, vertical)
             dims(far, [stops[0], stops[-1]], vertical)
@@ -233,7 +257,7 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
                 (s, h), (e, _) = g.coords[0], g.coords[-1]
                 if s < x < e and e - s < 30:
                     p, q = P(s, h), P(e, h)
-                    c.setLineWidth(THIN); c.setDash([]); c.line(*p, *q); text((p[0] + q[0]) / 2, p[1] + 5, str(round((e - s) * 1000)), 6)
+                    c.setLineWidth(THIN); c.setDash([]); c.line(*p, *q); text((p[0] + q[0]) / 2, p[1] + 5, written(e - s, how) if str(how.get('units')).startswith('ft') else str(round((e - s) * 1000)), 6)
     if how.get('crowd'):  # shelves along the walls: pairs of lines that are not walls
         for room in (lv.get('rooms') or [])[::2]:
             x, y = room['at']
@@ -243,12 +267,12 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
     # level mark, in the middle of nothing: under the plan, with the drawing's name
     foot = P(0, y0)[1] - 18 * mm
     text(P((x0 + x1) / 2, 0)[0], foot, f"{lv['name'].upper()} PLAN", 12, font='Helvetica-Bold')
-    text(P(x0 + 1.5, 0)[0], foot, f'{level:+.2f}' if abs(level) > 1e-9 else '\u00b10.00', 9)
+    text(P(x0 + 1.5, 0)[0], foot, '\u00b10.00' if abs(level) < 1e-9 else ('+' if level > 0 else '-') + written(abs(level), how) if str(how.get('units')).startswith('ft') else f'{level:+.2f}', 9)
     # title block
     tx = W - 95 * mm
     c.setLineWidth(WALL); c.rect(10 * mm, 10 * mm, W - 20 * mm, H - 20 * mm); c.line(tx, 10 * mm, tx, H - 10 * mm)
     for i, (label, value) in enumerate((('PROJECT', b['name']), ('DRAWING', f"{lv['name']} plan"), ('SCALE', f'1:{scale} at A2'), ('SHEET', f'A-{101 + sheet}'),
-                                        ('NOTE', 'A made-up building, drawn by Model Shop'), ('UNITS', f"Dimensions in {how.get('units', 'mm')}, levels in m"))):
+                                        ('NOTE', 'A made-up building, drawn by Model Shop'), ('UNITS', f"Dimensions in {how.get('units', 'mm')}, levels in {'feet' if str(how.get('units')).startswith('ft') else 'm'}"))):
         y = H - 25 * mm - i * 16 * mm
         if how.get('outlined'):
             as_shapes(c, tx + 40 * mm, y - 6 * mm, value, 9)
