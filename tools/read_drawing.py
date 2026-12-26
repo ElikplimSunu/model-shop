@@ -11,7 +11,9 @@ The steps: 1 sort the pages (Claude looks at every sheet), 2 find each floor (gr
 measured from the PDF's own text, never the written scale), 3 walls, doors and windows and 4 furniture (one Claude
 reading each per floor, then the walls measured from the drawing's own lines, free), 5 stack the floors by their
 level marks, 6 draw every reading over its plan for checking.
-After step 2 it waits for the go (go.json in the job dir: which floors to read), so nothing costly starts unseen.
+After step 2 it stops, so nothing costly starts unseen: started again with a go.json in the job dir, {"floors": [0, 2]}, it reads those.
+Every finished step, floor and answer of a model is kept in the job dir (steps.json, floor-<n>.json, answer-<hash>.json) and used again,
+so a reading that was stopped, cancelled or failed picks up where it was, and nothing is asked or paid for twice.
 --lines reads walls, doors and windows from the drawing's own lines instead (tools/read_lines.py): no model, no key, no
 cost, no furniture. It needs --boxes, since sorting the pages still takes Claude.
 Dev flags: --boxes <json> skips step 1 with known plan boxes; --only <names>; --stop-after sort|find; --yes; --cap <dollars>.
@@ -51,6 +53,24 @@ class Job:
         self.s = {'stage': 'start', 'log': [], 'cost': 0.0, 'cap': cap, 'floors': [], 'done': False, 'error': None, 'sent': {}}
         self.reserved, self.models = 0.0, {}
         self.reply = None  # who answers a question: the models themselves, or the process outside that holds the key
+
+    def carry_on(self):  # an earlier run on this drawing: what it cost and what it sent still counts
+        try:
+            old = json.loads((self.dir / 'status.json').read_text())
+            self.s.update(cost=float(old.get('cost') or 0), sent=dict(old.get('sent') or {}), log=list(old.get('log') or []))
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+
+    def keep(self, name: str, what):  # whole or not at all
+        tmp = self.dir / f'{name}.tmp'
+        tmp.write_text(json.dumps(what))
+        os.replace(tmp, self.dir / name)
+
+    def kept(self, name: str):
+        try:
+            return json.loads((self.dir / name).read_text())
+        except (OSError, ValueError):
+            return None
 
     def save(self):
         tmp = self.dir / 'status.tmp'
@@ -167,11 +187,18 @@ def set_up(job: Job, jobs: set):
 
 
 def ask(job: Job, what: str, content: list, check, tokens_in: int):
-    """One reading by the model that does this job; one retry when the answer is unusable. Returns the checked JSON."""
+    """One reading by the model that does this job; one retry when the answer is unusable. Returns the checked JSON.
+    An answer that was good is kept, and the same question to the same model is not asked again."""
+    asked = hashlib.sha256(json.dumps([what, job.models.get(what, MODEL), content]).encode()).hexdigest()
+    name = f'answer-{asked[:24]}.json'
+    d = job.kept(name)
+    if d is not None:
+        return d
     for attempt in (1, 2):
         try:
             d = parse(job.reply(what, content, tokens_in))
             check(d)
+            job.keep(name, d)
             return d
         except (ValueError, KeyError, TypeError, IndexError) as e:
             if attempt == 2:
@@ -831,6 +858,7 @@ def outside(job, a):
     (asks, asks_in), (answers_out, answers) = os.pipe(), os.pipe()
     # the plan boxes may lie outside the folder, so that one file is opened up too
     args = [Path(v).resolve() if v in (str(a.job), str(a.boxes)) else v for v in sys.argv[1:]]  # it starts in another folder
+    job.carry_on()
     child = shut_in.start(Path(__file__).resolve(), args, job.dir, [a.boxes.resolve()] if a.boxes else [], (asks_in, answers_out), {'READER_PIPES': f'{asks_in},{answers_out}'})
     os.close(asks_in); os.close(answers_out)
     said, lock, cancelled = shut_in.watch(child), threading.Lock(), []
@@ -868,7 +896,7 @@ def outside(job, a):
         s = dict(job.s)
     if cancelled:
         s.update(error='Cancelled.', done=True)
-    elif not s.get('done'):
+    elif not s.get('done') and (s.get('stage') != 'confirm' or child.returncode):  # one that asks which floors to read is not done, and well
         s.update(done=True, error='This file needs more memory than a drawing should, so reading it was stopped.' if said else
                  'This file takes far longer to read than a drawing should, so it was stopped.' if child.returncode in (-signal.SIGXCPU, -signal.SIGKILL) else
                  'This file made the reader stop, so nothing was read from it. It may be damaged: export it from the CAD program again.')
@@ -896,6 +924,7 @@ def main():
     held = shut_in.confine(job.dir, [a.boxes.resolve()] if a.boxes else [])
     print(f'Shut in by {held}', flush=True)
     job.reply = Outside(job, *map(int, pipes.split(',')))
+    job.carry_on()
 
     def cancelled(*_):  # no lock here: the main thread may hold it; the atomic replace keeps the file whole
         job.s.update(error='Cancelled.', done=True)
@@ -912,11 +941,23 @@ def main():
         job.log(f'Failed: {type(e).__name__}: {e}', error=f'Something went wrong: {type(e).__name__}: {e}', done=True)
         raise
     finally:
-        if not job.s['done']:
+        if not job.s['done'] and job.s['stage'] != 'confirm':
             job.log('Stopped', done=True)
 
 
+def code():
+    """A mark of the reader itself: what an older one found is not used again."""
+    return hashlib.sha256(b''.join(f.read_bytes() for f in sorted(Path(__file__).resolve().parent.glob('*.py')))).hexdigest()[:16]
+
+
 def run(job, a):
+    how = [code(), a.lines, a.boxes.read_text() if a.boxes else None]
+    saved = job.kept('steps.json') if not a.stop_after else None
+    if saved and saved['how'] == how:
+        run_floors(job, a, open_pdf(job.dir / 'input.pdf'), saved)
+        return
+    for f in job.dir.glob('floor-*.json'):  # read by an older reader, or in another way
+        f.unlink()
     job.s['lines'] = a.lines  # no AI: the page says so from the start, and nothing below makes a client or picks a model
     job.log('Checking that the numbers are text (free)', stage='check')
     source, said = job.dir / 'input.pdf', None
@@ -1053,18 +1094,29 @@ def run(job, a):
         job.log('Stopped after step 2', done=True)
         return
 
+    keep = ('lines', 'warning', 'left_out', 'floors', 'estimate', 'project')
+    saved = {'how': how, 'floors': floors, 'legends': legends, 'project': project, 'dxf': bool(said), 'shared': lx is not None and ly is not None, 's': {k: job.s[k] for k in keep if k in job.s}}
+    job.keep('steps.json', saved)
+    run_floors(job, a, pdf, saved)
+
+
+def run_floors(job, a, pdf, saved):
+    """Steps 3 to 6, from what steps 1 and 2 found."""
+    floors, legends, project = saved['floors'], saved['legends'], saved['project']
+    job.s.update(json.loads(json.dumps(saved['s'])))
+    if a.lines:
+        job.models = {}
+    elif isinstance(job.reply, Outside):
+        job.models = job.models or job.reply.ready({'walls', 'furniture'})
+    elif not job.reply:
+        job.reply = set_up(job, {'walls', 'furniture'})
     # the go: which floors to read
     if not a.yes:
-        job.log(f"Ready: {len(floors)} floor(s), about ${job.s['estimate']:.2f} to read them all. Waiting for the go.", stage='confirm')
-        go = job.dir / 'go.json'
-        left = 4 * 3600
-        while not go.exists():
-            if not (job.dir / 'queued').exists():  # chosen, and waiting for its turn behind other drawings (lib/drawings.ts)
-                left -= 1
-            if left < 0:
-                raise Stop('no floors were chosen within 4 hours')
-            time.sleep(1)
-        pick = set(json.loads(go.read_text()).get('floors', []))
+        go = job.kept('go.json')
+        if go is None:  # nothing is held up or lost by however long the choice takes
+            job.log(f"Ready: {len(floors)} floor(s), about ${job.s['estimate']:.2f} to read them all. Waiting for the go.", stage='confirm')
+            return
+        pick = set(go.get('floors', []))
     else:
         pick = {j for j, f in enumerate(floors) if not a.only or f['name'] in a.only.split(',')}
     for j, f in enumerate(job.s['floors']):
@@ -1082,19 +1134,26 @@ def run(job, a):
     rows = schedules.schedules(pdf, job.dir / 'input.pdf')
     if rows:
         job.log(f"Door and window schedule: {len(rows)} tag(s) with their sizes (no AI)")
-    job.log(f"Step 3 and 4: reading {len(chosen)} floor(s)", stage='read')
     results = {}
+    for j in chosen:
+        if old := job.kept(f'floor-{j}.json'):
+            results[j] = old['read']
+            job.s['floors'][j] = old['said']
+    if results:
+        job.log(f"{len(results)} floor(s) read before, not read again")
+    job.log(f"Step 3 and 4: reading {len(chosen) - len(results)} floor(s)", stage='read')
 
     def one(j):
         try:
             results[j] = lines_floor(job, pdf, j, floors[j], rows) if a.lines else read_floor(job, pdf, j, floors[j], legend.strip(), rows)
+            job.keep(f'floor-{j}.json', {'read': results[j], 'said': job.s['floors'][j]})
         except Exception as e:  # a failed floor keeps its place in the stack; the others carry on
             msg = str(e) if isinstance(e, Stop) else f'{type(e).__name__}: {e}'
             job.floor(j, state='failed', note=msg)
             job.log(f"{floors[j]['name']}: failed, {msg}")
 
     with ThreadPoolExecutor(4) as ex:
-        list(ex.map(one, chosen))
+        list(ex.map(one, [j for j in chosen if j not in results]))
     if not results:
         raise Stop('no floor could be read')
 
@@ -1115,11 +1174,17 @@ def run(job, a):
         lv['openings'] = [{**o, 'height': round(min(o['height'], h - o.get('sill', 0)), 3)} for o in lv['openings'] if h - o.get('sill', 0) > 0.3]
         levels.append({'name': f['name'], 'height': h, **lv})
     app = json.loads((Path(__file__).resolve().parent.parent / 'package.json').read_text())['version']
-    building = {'name': project or 'Building from a drawing', 'source': {'file': hashlib.sha256(source.read_bytes()).hexdigest(), **({'type': 'DXF'} if said else {}), 'app': app, 'read': time.strftime('%Y-%m-%d'), 'ai': not a.lines}, 'wallThickness': round(thick, 3), 'slab': slab, 'levels': levels,
-                'grids': grid_lines([floors[j] for j in chosen], lx is not None and ly is not None and not job.s.get('warning'))}
+    building = {'name': project or 'Building from a drawing', 'source': {'file': hashlib.sha256((job.dir / ('input.dxf' if saved['dxf'] else 'input.pdf')).read_bytes()).hexdigest(), **({'type': 'DXF'} if saved['dxf'] else {}), 'app': app, 'read': time.strftime('%Y-%m-%d'), 'ai': not a.lines}, 'wallThickness': round(thick, 3), 'slab': slab, 'levels': levels,
+                'grids': grid_lines([floors[j] for j in chosen], saved['shared'] and not job.s.get('warning'))}
     if floors[chosen[0]]['level'] < 0:
         building['base'] = floors[chosen[0]]['level']
-    (job.dir / 'building.json').write_text(json.dumps(building))
+    first, mended = job.kept('building-read.json'), job.kept('building.json')
+    if first and mended:  # a person has corrected it: their floors stay as they are, and only those that had not been read come in
+        if not len(first['levels']) == len(mended['levels']) == len(levels):
+            raise Stop('the corrected building has other floors than the drawing, so nothing in it was changed')
+        job.keep('building-read.json', building)
+        building = {**mended, 'levels': [new if old['name'].endswith(' (not read)') else own for old, own, new in zip(first['levels'], mended['levels'], levels)]}
+    job.keep('building.json', building)
     job.log(f"Done: {len(results)} of {len(chosen)} floor(s) read, ${job.s['cost']:.2f} spent", stage='done', done=True)
 
 

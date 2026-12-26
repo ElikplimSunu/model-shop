@@ -170,13 +170,15 @@ export default function DrawingUpload({ onBuilding, onDeleted }: { onBuilding: (
     setErr(wrong.join(' '));
   };
 
-  const act = async (action: 'go' | 'cancel', body?: object) => {
+  const act = async (action: 'go' | 'cancel' | 'again', body?: object) => {
     setErr('');
     const r = await fetch(`${API}?id=${id}&action=${action}`, { method: 'POST', body: body && JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }).catch(() => null);
     if (!r?.ok) setErr((await r?.json().catch(() => null))?.error ?? 'The app did not answer.');
+    else if (action === 'again') open(id!);
   };
 
   const floors = s?.floors ?? [];
+  const lost = floors.filter((f) => f.state === 'failed').length;
   const picked = pickedRaw ?? floors.flatMap((f, i) => (f.pick === false ? [] : [i])); // the reader unticks floors it doubts
   const each = floors.length ? (s?.estimate ?? 0) / floors.length : 0;
   const toggle = (i: number) => setPicked(picked.includes(i) ? picked.filter((j) => j !== i) : [...picked, i].sort((a, b) => a - b));
@@ -252,6 +254,10 @@ export default function DrawingUpload({ onBuilding, onDeleted }: { onBuilding: (
           <p className="hint">{s.lines ? 'No AI, nothing sent, nothing spent' : `Spent ${money(s.cost)}${s.cap ? ` of a ${money(s.cap)} cap` : ''}`}</p>
 
           {s.error && <div className="err" role="alert"><p>{s.error}</p></div>}
+          {s.done && (s.error || lost > 0) && (
+            <><button type="button" className="second" onClick={() => act('again')}>{lost && !s.error ? `Read the failed ${lost === 1 ? 'floor' : `${lost} floors`} again` : 'Carry on reading'}</button>
+              <p className="hint" style={{ marginTop: 10 }}>What was read is kept{s.lines ? '.' : ', and is not paid for twice.'}</p></>
+          )}
           {s.done && s.issues && s.issues.length > 0 && <div className="err" role="alert"><p>The reading came back with problems; it is in Numbers to fix.</p></div>}
           {s.done && s.building && !s.issues?.length && (
             <p className="hint">In the viewer now. Read from the drawing, so check it: <b>Check</b> on the right lists what the reader was least sure of, and <b>Drawing</b> under the view shows everything over the plan, where you can move, delete and draw. The check links above also show the furniture. Plainer than the hand-built examples: no site, colours or facade. A floor that failed keeps its place with the outline of its neighbour and no walls inside.</p>

@@ -18,7 +18,7 @@ import read_drawing as rd
 
 ROOT = Path(__file__).resolve().parent.parent
 b = json.loads((ROOT / 'public/samples/clinic.json').read_text())
-asked, boxes, lock = [], [], threading.Lock()
+asked, boxes, refuse, lock = [], [], [], threading.Lock()  # refuse: a function that spoils some answers
 
 
 def answer(text):
@@ -40,11 +40,12 @@ class Model(BaseHTTPRequestHandler):
         for p in parts:
             if p['type'] == 'image_url':
                 assert base64.b64decode(p['image_url']['url'].removeprefix('data:image/jpeg;base64,'))[:2] == b'\xff\xd8'  # a JPEG
-        what, d = answer('\n'.join(p['text'] for p in parts if p['type'] == 'text'))
+        said = '\n'.join(p['text'] for p in parts if p['type'] == 'text')
+        what, d = answer(said)
         with lock:
             spoil = what == 'walls' and 'walls' not in asked
             asked.append(what)
-        text = 'I cannot read this.' if spoil else f'Here it is.\n```json\n{json.dumps(d)}\n```'
+        text = refuse[0](what, said) if refuse and refuse[0](what, said) else 'I cannot read this.' if spoil else f'Here it is.\n```json\n{json.dumps(d)}\n```'
         out = json.dumps({'choices': [{'message': {'content': text}, 'finish_reason': 'stop'}]}).encode()
         self.send_response(200); self.send_header('Content-Length', str(len(out))); self.end_headers(); self.wfile.write(out)
 
@@ -83,13 +84,44 @@ with tempfile.TemporaryDirectory() as d:
         print(f"ok  {lv['name']}: {len(back['walls'])} inside walls, {len(back['openings'])} doors and windows, {len(back['fixtures'])} pieces of furniture")
 
     # the same as the app starts it: the PDF opened by the shut-in process, every question asked by the one outside
-    asked.clear()
+    fresh = lambda: [f.unlink() for f in Path(d).glob('*.json') if f.name != 'input.boxes.json']
+    fresh(); asked.clear()
     r = subprocess.run([sys.executable, str(ROOT / 'tools/read_drawing.py'), d, '--yes', '--cap', '0'], capture_output=True, text=True, timeout=120)
     s = json.loads((job.dir / 'status.json').read_text())
     assert r.returncode == 0 and s['done'] and not s['error'], (s, r.stdout[-2000:], r.stderr[-2000:])
     assert s['sent'] == job.s['sent'] and s['cost'] == 0 and sorted(asked) == ['furniture', 'furniture', 'sort', 'walls', 'walls', 'walls'], (s['sent'], asked)
     assert json.loads((job.dir / 'building.json').read_text())['levels'] == got['levels']
     print('ok  the same building when the PDF is opened in a process without keys or network')
+
+    # stopped after one floor, and started again: only what is missing is asked for. Then a floor that failed, read again beside a corrected one
+    fresh(); asked.clear()
+    def broken(what, text):
+        if what == 'walls' and 'The picture: Ground' in text or what == 'furniture' and 'The picture: First' in text:
+            return 'nothing to be read here'
+    run = lambda *more: (subprocess.run([sys.executable, str(ROOT / 'tools/read_drawing.py'), d, '--cap', '0', *more], capture_output=True, text=True, timeout=120), json.loads((job.dir / 'status.json').read_text()))[1]
+    refuse.append(broken)
+    s = run()
+    assert s['stage'] == 'confirm' and not s['done'] and not s['error'] and asked == ['sort'], (s, asked)
+    (job.dir / 'go.json').write_text('{"floors": [0, 1]}')
+    s = run()
+    assert s['done'] and s['error'] and [f['state'] for f in s['floors']] == ['failed', 'failed'], s
+    assert sorted(asked) == ['furniture', 'furniture', 'sort', 'walls', 'walls', 'walls'], asked  # each bad answer asked for twice; the first floor's walls were good
+    refuse[:] = [lambda what, text: 'no' if 'The picture: Ground' in text else None]
+    asked.clear(); s = run()
+    assert s['done'] and not s['error'] and [f['state'] for f in s['floors']] == ['failed', 'done'] and sorted(asked) == ['furniture', 'walls', 'walls'], (s, asked)  # the upper floor's walls came from before
+    first = json.loads((job.dir / 'building.json').read_text())
+    assert first['levels'][0]['name'].endswith('(not read)') and first['levels'][1] == got['levels'][1]
+    (job.dir / 'building-read.json').write_text(json.dumps(first))
+    first['levels'][1]['openings'].pop(); first['name'] = 'Corrected'  # by a person, on the page
+    (job.dir / 'building.json').write_text(json.dumps(first))
+    refuse.clear(); asked.clear(); s = run()
+    last = json.loads((job.dir / 'building.json').read_text())
+    assert [f['state'] for f in s['floors']] == ['done', 'done'] and sorted(asked) == ['furniture', 'walls', 'walls'] and s['sent'][who] > pictures, (s, asked)
+    assert last['levels'][0] == got['levels'][0] and last['levels'][1] == first['levels'][1] and last['name'] == 'Corrected' and json.loads((job.dir / 'building-read.json').read_text())['levels'] == got['levels']
+    asked.clear(); run()
+    assert not asked, asked
+    print('ok  a reading that stopped is picked up again: only what is missing is asked for, and corrections stay')
+    fresh()
 
     # one job left to Claude and no key: it says so instead of starting
     for setting, why in ((f'walls={url}', 'no ANTHROPIC_API_KEY'), ('wall=http://127.0.0.1', 'DRAWING_MODELS'), ('walls=claude', 'DRAWING_MODELS')):
