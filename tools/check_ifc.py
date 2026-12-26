@@ -218,16 +218,16 @@ def bent_wall(el, bow, t, lv, i):
 
 
 def roof_of(b, f, ceiling):
-    """A pitched roof: two slopes under one IfcRoof, up to the ridge, each as big as the numbers say, and walls from the ceiling up to it."""
+    """A pitched roof: its slopes under one IfcRoof, up to the ridge, each as big as the numbers say, and walls from the ceiling up to it."""
     r, roof = b['roof'], f.by_type('IfcRoof')[0]
     slopes = roof.IsDecomposedBy[0].RelatedObjects
     boxes = [box(s) for s in slopes]
-    assert len(slopes) == 2 and (roof.PredefinedType if f.schema == 'IFC4' else roof.ShapeType) == 'GABLE_ROOF' and abs(max(z[2] for _, z in boxes) - r['ridge']) < 1e-6, boxes
-    for s, want in zip(sorted(slopes, key=lambda s: s.Name), b['pitched']['slopes']):
-        flat = np.array(want['outline'])
+    assert len(slopes) == (len(b['levels'][-1]['outline']) if r.get('hip') else 2) and (roof.PredefinedType if f.schema == 'IFC4' else roof.ShapeType) == ('HIP_ROOF' if r.get('hip') else 'GABLE_ROOF') and abs(max(z[2] for _, z in boxes) - r['ridge']) < 1e-6, boxes
+    for s, want in zip(sorted(slopes, key=lambda s: int(s.Name.split()[-1])), b['pitched']['slopes']):
+        x, y = np.array(want['outline']).T
         got = ifcopenshell.util.shape.get_volume(ifcopenshell.geom.create_shape(settings, s).geometry)
-        assert abs(got - np.prod(np.ptp(flat, axis=0)) * 0.2) < 1e-6, (s.Name, got)
-    gables = [w for w in f.by_type('IfcWall') if w.Name.startswith('Gable')]
+        assert abs(got - abs(x @ np.roll(y, -1) - y @ np.roll(x, -1)) / 2 * 0.2) < 1e-6, (s.Name, got)
+    gables = [w for w in f.by_type('IfcWall') if w.Name.startswith('Wall under the roof' if r.get('hip') else 'Gable')]
     assert gables and all(abs(box(w)[0][2] - ceiling) < 1e-6 and box(w)[1][2] < r['ridge'] for w in gables)
     assert abs(box(f.by_type('IfcCovering')[0])[0][2] - ceiling) < 1e-6
 

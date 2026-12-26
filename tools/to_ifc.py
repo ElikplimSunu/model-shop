@@ -431,12 +431,12 @@ def build(b, schema='IFC2X3'):
             q.MethodOfMeasurement = 'Inside faces of the walls, doorways closed'
 
         floor += H + slab
-        if li == len(b['levels']) - 1 and b.get('pitched'):  # two slopes under one roof, a ceiling, and the walls between the two
+        if li == len(b['levels']) - 1 and b.get('pitched'):  # its slopes under one roof, a ceiling, and the walls between the two
             gables = {}
             for g in b['pitched']['gables']:
                 gables.setdefault(g['wall'], []).append(g)
             roof = add('IfcRoof', 'Roof', None, place(0, 0, floor - slab))
-            setattr(roof, 'PredefinedType' if four else 'ShapeType', 'GABLE_ROOF')
+            setattr(roof, 'PredefinedType' if four else 'ShapeType', 'HIP_ROOF' if b['roof'].get('hip') else 'GABLE_ROOF')
             for i, s in enumerate(b['pitched']['slopes']):
                 part = api.root.create_entity(f, 'IfcSlab', name=f'Roof slope {i + 1}', predefined_type='ROOF')
                 api.aggregate.assign_object(f, products=[part], relating_object=roof)
@@ -450,7 +450,7 @@ def build(b, schema='IFC2X3'):
                     extra = faceted(more, z=floor - slab)
                     rep.Items = [*rep.Items, *extra.Items]
                     f.remove(extra)
-                g = add('IfcWall', f'Gable over wall {wi + 1}', paint(rep, 'outside'), place(0, 0, floor - slab))
+                g = add('IfcWall', f'{"Wall under the roof, over" if b["roof"].get("hip") else "Gable over"} wall {wi + 1}', paint(rep, 'outside'), place(0, 0, floor - slab))
                 pset(g, 'Pset_WallCommon', {'IsExternal': True})
                 code(g, codes.get('outside'))
                 api.material.assign_material(f, products=[g], material=masonry)
