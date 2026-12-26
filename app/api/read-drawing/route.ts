@@ -31,6 +31,14 @@ function readers(): string[] {
   return [...new Set(jobs.map((job) => (others[job] ? `the model server at ${others[job].split('#')[0]}` : `Claude (${model}) at Anthropic`)))];
 }
 
+/** What a file is by how it starts, whatever its name says. */
+function kindOf(bytes: Buffer): 'pdf' | 'dxf' | 'dwg' | null {
+  const start = bytes.subarray(0, 4096).toString('latin1');
+  if (start.startsWith('%PDF-')) return 'pdf';
+  if (/^AC(10|1\.|2\.)/.test(start)) return 'dwg';
+  return start.startsWith('AutoCAD Binary DXF') || /^(?:\xef\xbb\xbf)?\s*(?:999\r?\n.*\r?\n\s*)*0\s*\r?\n\s*SECTION\b/.test(start) ? 'dxf' : null;
+}
+
 export const GET = own(async (request: Request) => {
   const url = new URL(request.url);
   if (!url.search) return Response.json({ readers: readers() }, { headers: { 'Cache-Control': 'no-store' } });
@@ -96,15 +104,17 @@ export const POST = own(async (request: Request) => {
   if (Number(request.headers.get('content-length')) > MAX_BYTES + 1e5) return Response.json({ error: 'That file is over 200 MB.' }, { status: 413 }); // before taking any of it in
   const form = await request.formData().catch(() => null);
   const file = form?.get('file');
-  if (!(file instanceof File)) return Response.json({ error: 'Choose a PDF drawing set.' }, { status: 400 });
+  if (!(file instanceof File)) return Response.json({ error: 'Choose a drawing set, a PDF or a DXF.' }, { status: 400 });
   if (file.size > MAX_BYTES) return Response.json({ error: 'That file is over 200 MB.' }, { status: 413 });
   const bytes = Buffer.from(await file.arrayBuffer());
-  if (bytes.subarray(0, 5).toString('latin1') !== '%PDF-') return Response.json({ error: 'That is not a PDF. Upload the drawing set as a PDF.' }, { status: 400 });
+  const kind = kindOf(bytes);
+  if (kind === 'dwg') return Response.json({ error: 'That is a DWG, a closed format this app cannot open. Save it as a DXF and upload that: in AutoCAD, Save As and choose DXF, or type DXFOUT. Without AutoCAD, the free ODA File Converter does the same.' }, { status: 400 });
+  if (!kind) return Response.json({ error: 'That is not a PDF or a DXF. Upload the drawing set as one of those.' }, { status: 400 });
 
   const newId = `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
   const dir = at(newId);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(at(newId, 'input.pdf'), bytes);
+  writeFileSync(at(newId, `input.${kind}`), bytes);
   writeFileSync(at(newId, 'name.txt'), file.name.slice(0, 200));
   enqueue(newId, form?.get('here') === '1');
   return Response.json({ id: newId });

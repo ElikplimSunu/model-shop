@@ -8,14 +8,14 @@ Say what you did, what happened, and what you expected. You will get an answer w
 
 ## What the app is built to withstand
 
-**A drawing is a stranger's file.** A PDF can be made to break the program that opens it, so the reader is two processes (`tools/read_drawing.py`, `tools/shut_in.py`):
+**A drawing is a stranger's file.** A PDF or a DXF can be made to break the program that opens it, so the reader is two processes (`tools/read_drawing.py`, `tools/shut_in.py`):
 
-- One holds the API key and talks to the model. It never opens the PDF.
-- The other opens the PDF, shut in: no key, no network, no other programs, its own folder as the only place it can write, and nothing of yours that it can read. It has to ask the first for every reading. The first checks each request, sends only text and pictures, and counts the cost itself.
+- One holds the API key and talks to the model. It never opens the drawing.
+- The other opens the drawing, shut in: no key, no network, no other programs, its own folder as the only place it can write, and nothing of yours that it can read. It has to ask the first for every reading. The first checks each request, sends only text and pictures, and counts the cost itself.
 
-It is stopped at 6 GB of memory or 20 minutes of work (`READER_GB` and `READER_CPU`, in seconds, change that), and a set of more than 600 pages or 200 MB is refused. On a Mac this uses the system's sandbox, on Linux seccomp and Landlock. Where a system offers neither, the memory and time limits still hold and the reading's log says `limits only`.
+It is stopped at 6 GB of memory or 20 minutes of work (`READER_GB` and `READER_CPU`, in seconds, change that), and a set of more than 600 pages, 800,000 lines in a DXF or 200 MB is refused. On a Mac this uses the system's sandbox, on Linux seccomp and Landlock. Where a system offers neither, the memory and time limits still hold and the reading's log says `limits only`.
 
-`tools/test_hostile.py` reads twenty damaged, oversized and trapped PDFs, then puts a program in the reader's place that tries to reach the network, the key and other files. It runs on Linux and macOS for every change.
+`tools/test_hostile.py` reads twenty damaged, oversized and trapped PDFs, `tools/test_dxf.py` eight such DXF files. The first then puts a program in the reader's place that tries to reach the network, the key and other files. It runs on Linux and macOS for every change.
 
 **Known holes in what the app is built on** are looked for on every change too (`pnpm audit` and `pip-audit`). A serious one stops the change from going in.
 
