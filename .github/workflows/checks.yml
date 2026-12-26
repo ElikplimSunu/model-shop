@@ -55,6 +55,7 @@ jobs:
       - run: uv run --quiet tools/test_drawings.py
       - run: uv run --quiet tools/test_models.py
       - run: uv run --quiet tools/test_hostile.py
+      - run: uv run --quiet tools/benchmark.py ours --check
       - run: uv run --quiet tools/check_ifc.py
       - run: uv run --quiet tools/check_outlines.py
 
@@ -66,6 +67,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv run --quiet tools/test_hostile.py
       - run: uv run --quiet tools/test_drawings.py
+      - run: uv run --quiet tools/benchmark.py ours --check # the same score on another computer
 
   dependencies: # known holes in what we build on
     runs-on: ubuntu-latest

@@ -152,6 +152,8 @@ def apply(lv, words, lines, rows):
         if o['kind'] == 'door' and 'door' in row and not o.get('door'):  # what the plan's own swing shows comes first
             o['door'] = row['door']
     doubts += untagged(lv, placed)
+    if any(o.get('opens') for o in lv['openings']):  # where doors are drawn with their swing, a bare gap needs a tag to be one: on hand-checked floors 0 of 5 without were
+        lv['openings'] = [o for o in lv['openings'] if not (o['kind'] == 'door' and o.get('from') == 'lines' and not o.get('opens') and not o.get('tag') and not o.get('door'))]
     return doubts + missed(words, placed, lv['outline'], rows)
 
 
