@@ -1,7 +1,7 @@
 // pnpm exec vitest run lib/building.test.ts
 // Measures the built pieces, not the spec: the 3D shell must come out exactly as the numbers say.
 import { describe, expect, it } from 'vitest';
-import { area, extents, grounds, pieces, pretty, problems, SAMPLES, type Piece, type Point } from './building';
+import { area, extents, grounds, leavesOf, pieces, pretty, problems, SAMPLES, wallsOf, type Piece, type Point } from './building';
 
 type Box = Exclude<Piece, { kind: 'slab' }>;
 
@@ -140,7 +140,7 @@ describe('building from numbers', () => {
   });
 
   it('places fittings on their floor, turned to face the way the spec says', () => {
-    const lv = { ...studio.levels[0], fixtures: [
+    const lv = { ...studio.levels[0], openings: [], fixtures: [ // no door, whose leaf is a thing too
       { kind: 'chair', at: [3, 2] as Point, size: [0.5, 0.5] as [number, number], rot: 90 }, // faces +x, so its back is on the -x side
       { kind: 'stair', at: [1, 2] as Point, size: [1, 3] as [number, number], from: 0, to: 1.4 }, // rot 0: climbs towards -y
     ] };
@@ -157,6 +157,23 @@ describe('building from numbers', () => {
     near(top.center[1] + top.size[1] / 2, 1.4); // the flight ends at its "to" height
     expect(-top.center[2]).toBeLessThan(2); // and its top step is at the -y end
     expect(problems({ ...b, levels: [{ ...lv, fixtures: [{ kind: 'spaceship', at: [1, 1], size: [1, 1] }] }] })[0]).toMatch(/unknown kind "spaceship"/);
+  });
+
+  it('hangs a door where its numbers say, and draws none that nobody knows the swing of', () => {
+    const door = (extra: object) => leavesOf(wallsOf(studio.levels[0])[0], { wall: 0, at: 1, width: 0.9, height: 2.1, kind: 'door', ...extra }, 0.2);
+    // wall 0 runs from [0, 0] to [6, 0], so its left is up the plan, into the room
+    expect(door({ door: 'single', hinge: 'start', opens: 'left' })).toEqual([{ hinge: [1, 0.1], tip: [1, 1], shut: [1.9, 0.1] }]);
+    const [out] = door({ door: 'single', hinge: 'end', opens: 'right' });
+    near(out.hinge[0], 1.9); near(out.hinge[1], -0.1); near(out.tip[1], -1); near(out.shut[0], 1);
+    expect(door({ door: 'double', opens: 'left' })).toHaveLength(2);
+    for (const e of [{}, { door: 'sliding' }, { door: 'folding' }, { door: 'single', hinge: 'start' }, { door: 'single', opens: 'left' }]) expect(door(e)).toEqual([]);
+    const leaf = pieces(studio).filter((p): p is Box => p.kind === 'thing');
+    expect(leaf).toHaveLength(1);
+    const { lo, hi } = bounds(leaf);
+    near(lo[0], 1); near(hi[0], 1.04); near(-hi[2], 0.1); near(-lo[2], 1); near(hi[1], 2.1); // inside the hole, standing into the room
+    const odd = structuredClone(studio);
+    Object.assign(odd.levels[0].openings![0], { hinge: 'left' });
+    expect(problems(odd)[0]).toMatch(/hinge must be "start" or "end"/);
   });
 
   it('measures floor area inside the centrelines', () => {

@@ -52,13 +52,13 @@ The app has three pages, linked from the header. Switching pages never drops a m
 
 ### Buildings (`/buildings`)
 
-- **A building typed as measurements.** You describe the building as numbers in metres, in JSON (a plain text format for structured data): the outline of each floor, the inside walls (each may give its own thickness), the doors and windows, the floor heights, and optionally the grid lines. Code in `lib/building.ts` turns those numbers into exact walls, glass, window frames and floor slabs. No AI is involved here, so nothing is guessed. Three samples are built in: a studio, a two-bedroom bungalow and a two-storey house.
+- **A building typed as measurements.** You describe the building as numbers in metres, in JSON (a plain text format for structured data): the outline of each floor, the inside walls (each may give its own thickness), the doors and windows (a door may say how it opens), the floor heights, and optionally the grid lines. Code in `lib/building.ts` turns those numbers into exact walls, glass, window frames and floor slabs. No AI is involved here, so nothing is guessed. Three samples are built in: a studio, a two-bedroom bungalow and a two-storey house.
 - **Rooms.** Every space closed by walls is a room, listed with its area under its floor, and named from the labels in the numbers. A drawing's own room names and numbers are picked up from its text, with no AI. A room is measured to the inside faces of its walls, doorways closed; the floor's own area is measured inside the wall centrelines, so it is larger. Areas are exact for the numbers on the page. For a drawing they are only as good as the walls that were read: a missed wall turns two rooms into one, which then shows both names, and short notes inside a room can pass for its name.
-- **A floor plan with the rooms on it.** Switch the view from 3D to Plan to see one floor from above, to scale: walls at their thickness, windows, door openings, fittings, grid lines, and each room's number, name and area. Pick a room on the plan or in the list and it is marked in both. A room to check is highlighted in both. The plan can be made larger, and works with the arrow keys. A door is drawn as a gap, because which way it swings is not in the numbers.
+- **A floor plan with the rooms on it.** Switch the view from 3D to Plan to see one floor from above, to scale: walls at their thickness, windows, door openings, fittings, grid lines, and each room's number, name and area. Pick a room on the plan or in the list and it is marked in both. A room to check is highlighted in both. The plan can be made larger, and works with the arrow keys. A door is drawn with its swing when that is known, and as a gap when it is not.
 - **Room outlines as files.** Each floor's rooms download as `.dxf` (for CAD and space software) and `.geojson`, in metres from the building's own corner. The `.dxf` keeps fixed layers: `ROOM-OUTLINE`, `ROOM-HOLE`, `ROOM-NUMBER`, `ROOM-NAME` and `ROOM-AREA`. You choose whether rooms are measured to the inside faces of the walls or to their middle. Above each list, the page says what to check first and where: a space with two names or none, a room without a number, a label outside every room. Those rooms are marked in the list too, as with a highlighter. The two files are made in the browser, so they work in the static copy too.
 - **Mistakes in plain words.** If the numbers do not make a valid building (a window longer than its wall, say), the page lists what to fix and keeps showing the last version that worked.
 - **The 3D view.** True scale, the length of each outside wall labelled on the ground floor, the outside width, depth and height, a late-afternoon sun with shadows, lift the roof, show fewer floors, and download the building as `.glb`, or as `.ifc` for Revit. A per-floor summary gives each floor's area, walls, doors, windows and height.
-- **For Revit.** The `.ifc` download is IFC2X3, the open building-model format Revit links and opens. It carries what a Revit user sets out from: storeys at their levels, walls along their centrelines with a wall type per thickness, doors and windows sitting in holes in their walls, floor slabs, the flat roof, the rooms (number, name and area) and the grid lines. It leaves out furniture, stairs, the parapet, the site and colours. `tools/to_ifc.py` writes it with IfcOpenShell, on this machine, for free. Tested in Revit 2026.5 on 21 and 22 Nov 2026 with four buildings, up to twelve storeys: each opens as real Revit walls with their doors and windows in them and levels at the right heights. With the current grid, the house over a basement and the twelve-storey building each show one grid per line through every floor, and the house, linked into another project, gives its levels and grids to Copy/Monitor, which keeps watching them. Not yet tried in anyone else's Revit.
+- **For Revit.** The `.ifc` download is IFC2X3, the open building-model format Revit links and opens. It carries what a Revit user sets out from: storeys at their levels, walls along their centrelines with a wall type per thickness, doors and windows sitting in holes in their walls (with the drawing's tag, and for a door its hinge side and swing), floor slabs, the flat roof, the rooms (number, name and area) and the grid lines. It leaves out furniture, stairs, the parapet, the site and colours. `tools/to_ifc.py` writes it with IfcOpenShell, on this machine, for free. Tested in Revit 2026.5 on 21 and 22 Nov 2026 with four buildings, up to twelve storeys: each opens as real Revit walls with their doors and windows in them and levels at the right heights. With the current grid, the house over a basement and the twelve-storey building each show one grid per line through every floor, and the house, linked into another project, gives its levels and grids to Copy/Monitor, which keeps watching them. Not yet tried in anyone else's Revit.
 - **A sample drawing, in one click.** No drawing set to hand? This opens our own made-up clinic, read from its PDF drawings with no AI and no key, with its check pictures beside it. It works in the static copy too.
 - **From a drawing.** Upload a CAD drawing set as a PDF (up to 200 MB). Claude Opus 5.5 reads it floor by floor into the same numbers, and the building appears in the viewer. You choose which floors to read, with a price shown before anything costly starts. Each floor gets a check picture: the reading drawn in colour over the original plan (blue walls, orange doors, purple windows, red furniture), so you can see at a glance what was read right and what was missed.
 
@@ -128,6 +128,7 @@ The reader is one Python script, `tools/read_drawing.py`. The app starts it in t
 2. **Find each floor (no AI).** From the PDF's text layer (the real, selectable text inside a PDF, as opposed to a picture of text) it finds the grid bubbles (the lettered and numbered circles at the ends of the structural grid lines) and the dimension numbers written between them, and measures the scale from those. The scale written on the sheet is never trusted. It also reads each floor's level mark, such as +2.80.
 3. **Wait for you.** The page lists the floors found, with an estimated price, and waits for you to choose. Nothing costly starts unseen.
 4. **Walls, doors and windows.** One Claude reading per floor, given the floor's picture plus the measured grid and scale.
+5. **How doors open, and their sizes (no AI).** The hinge and the side a door opens to come from its swing, the quarter circle drawn beside it. A tag next to a door or window, such as D4, is looked up in the door or window schedule (a ruled table of tags and sizes), and the schedule's sizes win. The page lists where the two disagree, and tags with no door or window beside them. A door with no swing drawn is marked as not known, never guessed.
 5. **Furniture and fittings.** A second Claude reading per floor, given the walls already read, the drawing's tags and the legend pages.
 6. **Stack and check.** The floors are stacked by their levels into one building, with the grid lines measured in step 2, and each reading is drawn over its plan as a check picture.
 
@@ -354,7 +355,7 @@ A job given away costs nothing here, and its pictures go only to that server. Wi
 
 ### Drawing a building as a CAD PDF
 
-The reader's job backwards: this draws any building's numbers as an A2 drawing set, one sheet a level, with walls, door swings, windows, furniture, grid lines, dimensions in millimetres and level marks.
+The reader's job backwards: this draws any building's numbers as an A2 drawing set, one sheet a level, with walls, door swings, windows, tags, furniture, grid lines, dimensions in millimetres and level marks.
 
 ```bash
 uv run --quiet tools/draw_building.py public/samples/clinic.json clinic.pdf
@@ -483,6 +484,7 @@ instrumentation.ts              Runs when the server starts: deletes drawings pa
 types/3d-model.ts               Request types, and the lists of 3D models and picture models
 tools/read_drawing.py           The drawing reader (Python, run with uv)
 tools/read_lines.py             Reads a floor from the drawing's own lines, with no AI
+tools/schedules.py              Door and window tags on a plan, and the schedules with their sizes
 tools/pdf_walls.py              Walls measured from the drawing's own lines, with a self-check
 tools/draw_building.py          A building to a CAD-style PDF drawing set, with exact answers
 tools/test_drawings.py          Checks the reader's free steps and the no-AI reading on the demo clinic's drawings
@@ -530,7 +532,7 @@ This is the first sample, a 6 by 4 metre studio. Points are in metres on the pla
 
 - `outline`: the centrelines (the middle line through the wall's thickness) of the outside walls, corner by corner, as a closed loop.
 - `walls`: inside walls, each as a start point and an end point.
-- `openings`: `wall` is the wall's number (outline sides first, counting from 0, then inside walls), `at` is the distance along that wall to the opening's near edge, then `width`, `height`, and `sill` (the height of a window's bottom edge above the floor).
+- `openings`: a door can also have `door` (`single`, `double`, `sliding` or `folding`), `hinge` (`start` or `end`: the jamb nearer that end of the wall) and `opens` (`left` or `right` of the wall, looking from its start), each left out when it is not known; `tag` is its mark on the drawing. `wall` is the wall's number (outline sides first, counting from 0, then inside walls), `at` is the distance along that wall to the opening's near edge, then `width`, `height`, and `sill` (the height of a window's bottom edge above the floor).
 - `levels` stack from the bottom. A building can also have `fixtures` (furniture and fittings), `base` (a first floor below ground, for basements), `parapet` (a low wall round the roof edge), `balustrade` (glass on top of the parapet), `site` (ground levels around the building) and `colors`. The `Building` type in `lib/building.ts` describes every field.
 
 ## Costs and speed
@@ -592,7 +594,7 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 
 **Buildings**
 
-- Straight walls and flat roofs only. Doors are openings without door leaves. Furniture and fittings are simple boxes.
+- Straight walls and flat roofs only. A door whose swing is not known is an opening without a leaf, and sliding and folding doors have no leaf either. Furniture and fittings are simple boxes.
 - The ground around a building is cut out by its bounding box (the smallest rectangle that holds the whole plan), so an L-shaped plan leaves bare ground in its inner corner.
 
 **Drawings**

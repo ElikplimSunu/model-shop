@@ -559,6 +559,9 @@ def num(v):
     return isinstance(v, (int, float)) and math.isfinite(v)
 
 
+HOW = {'door': ('single', 'double', 'sliding', 'folding'), 'hinge': ('start', 'end'), 'opens': ('left', 'right')}  # how a door opens, when it is known
+
+
 def clean_walls(d, note):
     pt = lambda p: isinstance(p, list) and len(p) == 2 and all(num(v) for v in p)
     outline = [p for p in d['outline'] if pt(p)]
@@ -581,6 +584,7 @@ def clean_walls(d, note):
                 o['height'] = min(o['height'], 2.6 - o['sill'])
             else:
                 o['kind'] = 'door'
+                o.update({k: op[k] for k, ok in HOW.items() if op.get(k) in ok})
             lv['openings'].append(o)
         except (ValueError, TypeError, IndexError, KeyError):
             dropped += 1
@@ -608,7 +612,14 @@ def clean_fittings(items, note):
     return out
 
 
-def lines_floor(job, pdf, i, f):
+def from_text(f, lv, rows):
+    """The tags beside the doors and windows and their sizes in the schedule, from the text alone (no AI). Returns what to check."""
+    import schedules  # tools/schedules.py
+    words = [(w['text'].upper(), (x - f['X0']) / f['ppm'], (f['Y0'] - y) / f['ppm']) for w in f['words'] for x, y in [centre(w)]]
+    return schedules.apply(lv, words, walls_of(lv), rows)
+
+
+def lines_floor(job, pdf, i, f, rows):
     """A floor from the drawing's own lines alone; what it could not place is listed, never guessed."""
     import read_lines  # tools/read_lines.py
     im = render(pdf, f)
@@ -618,6 +629,7 @@ def lines_floor(job, pdf, i, f):
     with PDFIUM:  # one floor at a time: pdfplumber reads the shared file too
         lv, thick, doubts = read_lines.read(pdf.pages[f['page'] - 1], f['box'], f['X0'], f['Y0'], f['ppm'], (min(X), min(Y), max(X), max(Y)))
     lv = {**clean_walls({**lv, 'wallThickness': thick}, lambda m: job.log(f"{f['name']}: {m}"))[0], 'fixtures': []}
+    doubts += from_text(f, lv, rows)
     check(f, im, lv, job.dir / f"check-{i}.jpg")
     for d in doubts:
         job.log(f"{f['name']}: doubtful, {d}")
@@ -626,7 +638,7 @@ def lines_floor(job, pdf, i, f):
     return lv, thick
 
 
-def read_floor(job, client, pdf, i, f, legend):
+def read_floor(job, client, pdf, i, f, legend, rows):
     note = lambda m: job.log(f"{f['name']}: {m}")
     im = render(pdf, f)
     frame = frame_text(f, im)
@@ -648,15 +660,20 @@ def read_floor(job, client, pdf, i, f, legend):
         import read_lines  # tools/read_lines.py; here because only these two ways of reading need shapely
         with PDFIUM:  # one floor at a time: pdfplumber reads the shared file too
             page = pdf.pages[f['page'] - 1], f['box'], f['X0'], f['Y0'], f['ppm']
-            doors = read_lines.swings(*page)
-            segs = [s for s in pdf_walls.strokes(*page) if not read_lines.is_leaf(s[0], s[1], doors)]  # an open door's leaf is no wall face
+            sw = read_lines.swings(*page)
+            segs = [s for s in pdf_walls.strokes(*page) if not read_lines.is_leaf(s[0], s[1], sw)]  # an open door's leaf is no wall face
         merged, n = pdf_walls.merge_into(lv, read_lines.once(pdf_walls.pair_walls(segs)), segs)
         lv = {**clean_walls({**merged, 'wallThickness': thick}, note)[0], 'fixtures': lv['fixtures']}
         note(f"{n['pdf_walls']} walls measured from the drawing's lines, {n['claude_walls_kept']} of Claude's kept as read")
+        lines = walls_of(lv)
+        read_lines.hang(lv['openings'], lines, read_lines.find_doors(sw, [(*w, thick or 0.2) for w in lines], segs)[0])
     except Exception as e:  # never lose a paid reading to this step
         note(f"walls not measured from the drawing's lines ({type(e).__name__}: {e})")
+    doubts = from_text(f, lv, rows)
+    for d in doubts:
+        job.log(f"{f['name']}: doubtful, {d}")
     check(f, im, lv, job.dir / f"check-{i}.jpg")
-    job.floor(i, state='done', note=f"{len(lv['walls'])} inside walls, {sum(o['kind'] == 'door' for o in lv['openings'])} doors, "
+    job.floor(i, state='done', doubts=doubts, note=f"{len(lv['walls'])} inside walls, {sum(o['kind'] == 'door' for o in lv['openings'])} doors, "
                                     f"{sum(o['kind'] == 'window' for o in lv['openings'])} windows, {len(lv['fixtures'])} fittings")
     return lv, thick
 
@@ -853,12 +870,16 @@ def run(job, a):
     legend = ''
     for n in legends[:3]:
         legend += (pdf.pages[n - 1].extract_text() or '')[:3000] + '\n'
+    import schedules  # tools/schedules.py
+    rows = schedules.schedules(pdf)
+    if rows:
+        job.log(f"Door and window schedule: {len(rows)} tag(s) with their sizes (no AI)")
     job.log(f"Step 3 and 4: reading {len(chosen)} floor(s)", stage='read')
     results = {}
 
     def one(j):
         try:
-            results[j] = lines_floor(job, pdf, j, floors[j]) if a.lines else read_floor(job, client, pdf, j, floors[j], legend.strip())
+            results[j] = lines_floor(job, pdf, j, floors[j], rows) if a.lines else read_floor(job, client, pdf, j, floors[j], legend.strip(), rows)
         except Exception as e:  # a failed floor keeps its place in the stack; the others carry on
             msg = str(e) if isinstance(e, Stop) else f'{type(e).__name__}: {e}'
             job.floor(j, state='failed', note=msg)

@@ -16,8 +16,8 @@ const FOOT = 26; // and the scale bar under it all
 const wide = (text: string, px: number) => text.length * px * 0.56; // near enough to know whether a label fits its room
 
 /**
- * One floor from above, to scale, drawn from the same numbers as the 3D view. A door is a gap: which way it swings is not in
- * the numbers, so it is not drawn. One room at a time is in the tab order; the arrow keys go through them in the list's order.
+ * One floor from above, to scale, drawn from the same numbers as the 3D view. A door is
+ * drawn with its swing when the numbers say how it opens, and as a gap when they do not. One room at a time is in the tab order; the arrow keys go through them in the list's order.
  */
 export default function FloorPlan({ b, level, rule, picked, onPick, zoom }: { b: Building; level: number; rule: Rule; picked: Picked; onPick: (p: Picked) => void; zoom: number }) {
   const box = useRef<HTMLDivElement>(null);
@@ -78,30 +78,39 @@ export default function FloorPlan({ b, level, rule, picked, onPick, zoom }: { b:
           ? <g key={i} className="axis"><line x1={X(g.x)} x2={X(g.x)} y1={top - 14} y2={bottom + 6} /><circle cx={X(g.x)} cy={top - 26} r="12" /><text x={X(g.x)} y={top - 26}>{g.name}</text></g>
           : <g key={i} className="axis"><line x1={left - 6} x2={right + 14} y1={Y(g.y!)} y2={Y(g.y!)} /><circle cx={right + 26} cy={Y(g.y!)} r="12" /><text x={right + 26} y={Y(g.y!)}>{g.name}</text></g>)}
         {rooms.map((r, i) => {
-          const free = clear([r.outline, r.holes]), space = free.width * k - 8, area = `${r.area.toFixed(1)} m²`;
-          // the whole name if it fits, else over two lines, else the number alone; the area only under a name or number
-          const words = (r.name ?? '').split(' '), half = Math.ceil(words.length / 2);
-          const name = !r.name ? [] : wide(r.name, 13) <= space ? [r.name] : words.length > 1 ? [words.slice(0, half).join(' '), words.slice(half).join(' ')] : [r.name];
-          const fits = (t: string[]) => t.every((s) => wide(s, 13) <= space);
-          const ys = r.outline.map((p) => p[1]), tall = (Math.max(...ys) - Math.min(...ys)) * k - 8;
-          const full = [...(r.number ? [r.number] : []), ...(r.name ? name : r.number ? [] : ['No name']), area];
-          const lines = [full, [titleOf(r), area], [r.number ?? r.name ?? 'No name', area], [titleOf(r)], [r.number ?? '?']].find((t) => fits(t) && t.length * 16 <= tall) ?? [];
+          const area = `${r.area.toFixed(1)} m²`;
           return (
             <g key={keyOf(r)} data-room data-check={!!doubtOf(b, lv, r) || undefined} role="button" aria-pressed={i === on} tabIndex={i === Math.max(0, on) ? 0 : -1}
               aria-label={`${titleOf(r)}, ${area}${doubtOf(b, lv, r) ? ', to check' : ''}`} onKeyDown={(ev) => move(ev, i)} onClick={(ev) => { ev.stopPropagation(); pick(i); }}>
               <title>{`${titleOf(r)}, ${area}`}</title>
               <path className="space" fillRule="evenodd" d={[r.outline, ...r.holes].map(ring).join('')} />
-              {lines.map((t, n) => <text key={n} x={X(free.at[0])} y={Y(free.at[1]) + (n - (lines.length - 1) / 2) * 16} className={t === area ? 'num' : r.number && t.startsWith(r.number) ? 'no num' : ''}>{t}</text>)}
             </g>
           );
         })}
         <g className="things">{(lv.fixtures ?? []).map((f, i) => <path key={i} d={ring(footprint(f))} />)}</g>
         <path className="wall" d={plan.solid.map((s) => ring(s.corners)).join('')} />
-        <path className="door" d={plan.doors.map(({ corners: [a, c, d, f] }) => `M${X(a[0])} ${Y(a[1])}L${X(c[0])} ${Y(c[1])}M${X(d[0])} ${Y(d[1])}L${X(f[0])} ${Y(f[1])}`).join('')} />
+        <path className="door" d={plan.doors.filter((d) => !d.hung).map(({ corners: [a, c, d, f] }) => `M${X(a[0])} ${Y(a[1])}L${X(c[0])} ${Y(c[1])}M${X(d[0])} ${Y(d[1])}L${X(f[0])} ${Y(f[1])}`).join('')} />
+        <path className="leaf" d={plan.leaves.map(({ hinge, tip, shut }) => { // the leaf, and the quarter circle its edge sweeps
+          const [c, p, q] = [hinge, tip, shut].map(([x, y]) => [X(x), Y(y)]), r = Math.hypot(p[0] - c[0], p[1] - c[1]).toFixed(2);
+          return `M${c[0]} ${c[1]}L${p[0]} ${p[1]}A${r} ${r} 0 0 ${(p[0] - c[0]) * (q[1] - c[1]) - (p[1] - c[1]) * (q[0] - c[0]) > 0 ? 1 : 0} ${q[0]} ${q[1]}`;
+        }).join('')} />
         <path className="window" d={plan.windows.map(({ corners: q }) => { // its two faces, and the glass down the middle
           const mid = (m: Point, n: Point): Point => [(m[0] + n[0]) / 2, (m[1] + n[1]) / 2], [g, j] = [mid(q[0], q[3]), mid(q[1], q[2])];
           return `${ring(q)}M${X(g[0])} ${Y(g[1])}L${X(j[0])} ${Y(j[1])}`;
         }).join('')} />
+        <g className="labels" aria-hidden="true">
+          {rooms.map((r) => { // over the walls, fittings and door swings, so that none of them runs through a word
+            const free = clear([r.outline, r.holes]), space = free.width * k - 8, area = `${r.area.toFixed(1)} m²`;
+            // the whole name if it fits, else over two lines, else the number alone; the area only under a name or number
+            const words = (r.name ?? '').split(' '), half = Math.ceil(words.length / 2);
+            const name = !r.name ? [] : wide(r.name, 13) <= space ? [r.name] : words.length > 1 ? [words.slice(0, half).join(' '), words.slice(half).join(' ')] : [r.name];
+            const fits = (t: string[]) => t.every((s) => wide(s, 13) <= space);
+            const ys = r.outline.map((p) => p[1]), tall = (Math.max(...ys) - Math.min(...ys)) * k - 8;
+            const full = [...(r.number ? [r.number] : []), ...(r.name ? name : r.number ? [] : ['No name']), area];
+            const lines = [full, [titleOf(r), area], [r.number ?? r.name ?? 'No name', area], [titleOf(r)], [r.number ?? '?']].find((t) => fits(t) && t.length * 16 <= tall) ?? [];
+            return lines.map((t, n) => <text key={`${keyOf(r)} ${n}`} data-doubt={!!doubtOf(b, lv, r) || undefined} data-on={keyOf(r) === picked?.at || undefined} x={X(free.at[0])} y={Y(free.at[1]) + (n - (lines.length - 1) / 2) * 16} className={t === area ? 'num' : r.number && t.startsWith(r.number) ? 'no num' : ''}>{t}</text>);
+          })}
+        </g>
         {on >= 0 && <path className="ring" d={[rooms[on].outline, ...rooms[on].holes].map(ring).join('')} />}
         <g className="size num">
           <path d={`M${left} ${bottom + 20}H${right}M${left} ${bottom + 15}v10M${right} ${bottom + 15}v10M${left - 20} ${top}V${bottom}M${left - 25} ${top}h10M${left - 25} ${bottom}h10`} />

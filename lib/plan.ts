@@ -1,12 +1,12 @@
 // A floor seen from above, as flat shapes in plan metres: what app/components/FloorPlan.tsx draws.
-import { wallsOf, type Building, type Level, type Point } from './building.ts';
+import { leavesOf, wallsOf, type Building, type Level, type Point } from './building.ts';
 
-export type Strip = { corners: Point[]; wall: number };
-export type Plan = { solid: Strip[]; doors: Strip[]; windows: Strip[] };
+export type Strip = { corners: Point[]; wall: number; hung?: true }; // hung: a door known to swing
+export type Plan = { solid: Strip[]; doors: Strip[]; windows: Strip[]; leaves: ReturnType<typeof leavesOf> }; // leaves: only of doors known to swing
 
 /** Every wall cut at its openings, at its own thickness. Ends run on by half a thickness, so corners close as they do in 3D. */
 export function planOf(b: Building, lv: Level): Plan {
-  const out: Plan = { solid: [], doors: [], windows: [] };
+  const out: Plan = { solid: [], doors: [], windows: [], leaves: [] };
   wallsOf(lv).forEach((w, wall) => {
     if (!w.length) return;
     const h = (w.thickness ?? b.wallThickness) / 2, u = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length];
@@ -15,7 +15,9 @@ export function planOf(b: Building, lv: Level): Plan {
     let from = -h;
     for (const o of (lv.openings ?? []).filter((p) => p.wall === wall).sort((a, z) => a.at - z.at)) {
       if (o.at > from + 1e-6) out.solid.push(strip(from, o.at));
-      (o.kind === 'door' || o.sill === undefined ? out.doors : out.windows).push(strip(o.at, o.at + o.width));
+      const door = o.kind === 'door' || o.sill === undefined, leaves = door ? leavesOf(w, o, b.wallThickness) : [];
+      (door ? out.doors : out.windows).push({ ...strip(o.at, o.at + o.width), ...(leaves.length && { hung: true }) });
+      out.leaves.push(...leaves);
       from = Math.max(from, o.at + o.width);
     }
     if (w.length + h > from + 1e-6) out.solid.push(strip(from, w.length + h));
