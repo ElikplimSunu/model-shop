@@ -181,6 +181,21 @@ function Fit({ b }: { b: Building }) {
   return null;
 }
 
+/** The lengths of the outside walls, on the ground in front of each. One that the building stands before is left out: it would lie over another wall and read as that one's. */
+function Sizes({ labels, edge, top }: { labels: { pos: [number, number, number]; text: string }[]; edge: Point[]; top: number }) {
+  const spans = useRef<(HTMLSpanElement | null)[]>([]);
+  useFrame(({ camera: { position: eye } }) => labels.forEach(({ pos: [x, y, z] }, i) => {
+    const [dx, dy] = [eye.x - x, z - eye.z]; // on the plan, from the label to the eye
+    const behind = edge.some(([ax, ay], j) => {
+      const [bx, by] = edge[(j + 1) % edge.length], [sx, sy, px, py] = [bx - ax, by - ay, ax - x, ay + z], den = dx * sy - dy * sx;
+      const t = (px * sy - py * sx) / den, u = (px * dy - py * dx) / den; // how far along that line, and along this wall, they cross
+      return t > 0 && t < 1 && u >= 0 && u <= 1 && y + t * (eye.y - y) < top;
+    });
+    if (spans.current[i]) spans.current[i]!.style.visibility = behind ? 'hidden' : 'visible';
+  }));
+  return labels.map((l, i) => <Html key={i} position={l.pos} center zIndexRange={[10, 0]}><span ref={(el) => { spans.current[i] = el; }} className="dim-label num">{l.text}</span></Html>);
+}
+
 /** Roof and floors live in the page, so the assistant can change them too; hidden counts top floors, so a taller pasted building shows every floor. */
 type Look = { roof: boolean; setRoof: (on: boolean) => void; hidden: number; setHidden: (n: number) => void };
 /** The plan: which floor is shown from above (null: the 3D view), and the room picked on it. */
@@ -238,7 +253,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
     if (!start) { setIfc('There is no closed room to stand in.'); return; }
     way.current = startAt(start); setSpot(way.current.spot); setIfc(null); setTool(null); setWalking(true); setPlan(null);
   };
-  const parts = useMemo(() => (walk ? openPieces(b) : openPieces(shown).filter((p) => roof || !p.roof)), [b, walk, shown, roof]);
+  const parts = useMemo(() => (walk ? openPieces(b, true) : openPieces(shown, true).filter((p) => roof || !p.roof)), [b, walk, shown, roof]);
   // a default look (light render outside, white inside, tinted glass, dark aluminium frames), with the building's own colours where its drawings name them
   const colors = JSON.stringify(b.colors ?? {});
   const mats = useMemo(() => {
@@ -321,9 +336,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
         </group>
         {walk && inside && <Walker wayRef={way} place={inside.place} still={still} onMove={setSpot} />}
         {part && part.level < shownLevels && <Picked3D b={b} part={part} />}
-        {!walk && labels.map((l, i) => (
-          <Html key={i} position={l.pos} center zIndexRange={[10, 0]}><span className="dim-label num">{l.text}</span></Html>
-        ))}
+        {!walk && <Sizes labels={labels} edge={edge} top={Math.min(e.height, shown.roof?.eaves ?? Infinity)} />}
         <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={Math.PI / 2 - 0.02} />
         <Fit b={b} />{/* after the controls: its effect needs them registered (effects run in tree order) */}
       </Canvas>

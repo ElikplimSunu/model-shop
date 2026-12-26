@@ -222,7 +222,7 @@ def roof_of(b, f, ceiling):
     r, roof = b['roof'], f.by_type('IfcRoof')[0]
     slopes = roof.IsDecomposedBy[0].RelatedObjects
     boxes = [box(s) for s in slopes]
-    assert len(slopes) == (len(b['levels'][-1]['outline']) if r.get('hip') else 2) and (roof.PredefinedType if f.schema == 'IFC4' else roof.ShapeType) == ('HIP_ROOF' if r.get('hip') else 'GABLE_ROOF') and abs(max(z[2] for _, z in boxes) - r['ridge']) < 1e-6, boxes
+    assert len(slopes) == (len(b['levels'][-1]['outline']) if r.get('hip') else 4 if r.get('wings') else 2) and (roof.PredefinedType if f.schema == 'IFC4' else roof.ShapeType) == ('HIP_ROOF' if r.get('hip') else 'GABLE_ROOF') and abs(max(z[2] for _, z in boxes) - r['ridge']) < 1e-6, boxes
     for s, want in zip(sorted(slopes, key=lambda s: int(s.Name.split()[-1])), b['pitched']['slopes']):
         x, y = np.array(want['outline']).T
         got = ifcopenshell.util.shape.get_volume(ifcopenshell.geom.create_shape(settings, s).geometry)

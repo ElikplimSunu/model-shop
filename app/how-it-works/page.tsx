@@ -88,7 +88,7 @@ export default function HowItWorks() {
         <h2>What it cannot do yet</h2>
         <ul>
           <li>Scans as well as CAD files. Without AI, the lines are traced from the picture first, and more is missed: 0.82 against 1.00 on our own made-up drawings, and no real scan has been tried. A flat sheet at 200 dots per inch or more works best. A DWG has to be saved as a DXF first.</li>
-          <li>Curved walls read by AI: without AI they are read from the drawing’s lines, tried on made-up drawings only. A pitched roof is not read from a drawing at all, and can only be typed in, with a single ridge or hipped.</li>
+          <li>Curved walls read by AI: without AI they are read from the drawing’s lines, tried on made-up drawings only. A pitched roof is not read from a drawing at all, and can only be typed in, with a single ridge, hipped, or with a gable on each wing.</li>
           <li>Doors with no swing drawn, such as sliding and folding ones, are often missed without AI, so check the doors first.</li>
           <li>Heights. They come from the level marks on the plans, sections and elevations, and from the door and window schedules. What none of them gives is a usual height, and is marked as assumed.</li>
         </ul>

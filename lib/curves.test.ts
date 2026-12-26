@@ -148,6 +148,34 @@ describe('a pitched roof', () => {
     expect(problems(over([[0, 0], [12, 0], [9, 8], [0, 8]]))[0]).toMatch(/straight outside walls and square corners/);
   });
 
+  it('gives each wing its own ridge and a gable at its end, with a valley where they meet', () => {
+    const over = (outline: Point[], more = {}): Building => ({ name: 'Wings', wallThickness: 0.2, roof: { eaves: 3.1, ridge: 5.5, wings: true, overhang: 0.4, ...more }, levels: [{ name: 'Ground', height: 3, outline }] });
+    const L: Point[] = [[0, 0], [16, 0], [16, 8], [6, 8], [6, 14], [0, 14]], T: Point[] = [[0, 0], [15, 0], [15, 5], [10, 5], [10, 12], [5, 12], [5, 5], [0, 5]];
+    const H: Point[] = [[0, 0], [6, 0], [6, 8], [14, 8], [14, 0], [20, 0], [20, 20], [14, 20], [14, 13], [6, 13], [6, 20], [0, 20]];
+    for (const [outline, slopes, gables] of [[[[0, 0], [12, 0], [12, 8], [0, 8]], 2, 2], [L, 4, 3], [T, 5, 3], [H, 6, 4]] as [Point[], number, number][]) {
+      const h = over(outline), r = roofOf(h)!, wide = outline.reduce((s, [x, y], i) => { const [p, q] = outline[(i + 1) % outline.length]; return s + Math.hypot(p - x, q - y); }, 0) * 0.5 + 1;
+      expect(problems(h)).toEqual([]);
+      expect(r.slopes.length).toBe(slopes);
+      near(Math.max(...r.slopes.flatMap((s) => s.points.map((p) => p[2]))), 5.5, 1e-9);
+      near(r.slopes.reduce((v, s) => v + area(s.outline), 0), area(outline) + wide, 1e-4); // the plan and half a metre all round it, once
+      const high = new Set(r.gables.filter((g) => g.points.some((p) => p[2] > 3.1 + 1)).map((g) => g.wall));
+      expect(high.size).toBe(gables);
+      for (const s of [...r.slopes, ...r.gables]) {
+        const { volume, open } = solid(s), edges = s.faces.flatMap((f) => f.map((v, i) => `${v} ${f[(i + 1) % f.length]}`));
+        expect(volume).toBeGreaterThan(0); near(open, 0, 1e-9);
+        expect(new Set(edges).size).toBe(edges.length); expect(edges.every((e) => edges.includes(e.split(' ').reverse().join(' ')))).toBe(true);
+      }
+      const loft = energyOf({ ...h, levels: [{ ...h.levels[0], rooms: [{ name: 'All', at: [1, 1] }] }] });
+      expect(loft.doubts).toEqual([]); expect(loft.spaces.at(-1)!.name).toBe('Roof space');
+    }
+    const r = roofOf(over(L))!, fall = 2.2 / 4;
+    near(r.under([8, 4]), 5.3, 1e-6); near(r.under([0, 4]), 5.3, 1e-6); // the wide wing's ridge, right to its gable
+    near(r.under([3, 12]), 3.1 + 3 * fall, 1e-6); near(r.under([3, 14]), 3.1 + 3 * fall, 1e-6); // the narrow one's, lower, and its gable
+    for (const d of [0, 1, 2, 3]) near(r.under([6 - d, 8 - d]), 3.1 + fall * d, 1e-6); // the valley
+    near(r.under([3, 1]), 3.1 + fall, 1e-6); // and past the wide ridge there is one slope down, not another gable
+    expect(problems(over([[0, 0], [20, 0], [20, 6], [10, 6], [10, 10], [0, 10]], { along: 'x' }))[0]).toMatch(/not equally wide.*hip, true/);
+  });
+
   it('says what is wrong with a roof in plain words', () => {
     const say = (roof: object, more = {}) => problems({ ...b, ...more, roof: { ...b.roof!, ...roof } })[0];
     expect(say({ eaves: 2 })).toMatch(/eaves are below the top floor's ceiling, which is 3.00 m/);

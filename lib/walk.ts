@@ -36,9 +36,9 @@ export function wells(b: Building, level: number): Point[][] {
 }
 
 /** The pieces of a building, with its floors open where the stairs come through. A floor in two parts, or with a hole, is still one or more slabs. */
-export function openPieces(b: Building): Piece[] {
+export function openPieces(b: Building, covered = false): Piece[] {
   let level = 0;
-  return pieces(b).flatMap((p) => {
+  return pieces(b, covered).flatMap((p) => {
     if (p.kind !== 'slab' || p.roof) return [p];
     const cut = wells(b, level++);
     return cut.length ? shapes([p.outline], cut, FillRule.NonZero).map(([outline, holes]) => ({ ...p, outline, holes })) : [p];

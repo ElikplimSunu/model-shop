@@ -71,16 +71,20 @@ def compare(b, m, rooms):
 
 
 def under_roof(b, m):
-    """An L-shaped plan under a hipped roof, worked out here in another way: a point's height is its distance to the nearest wall, in the wing where that is most."""
-    (_, (w, _), (_, d), (w2, _), (_, d2), _), r, wall = b['levels'][0]['outline'], b['roof'], b['levels'][0]['height']
+    """An L-shaped plan under a hipped roof, or one with a gable at the end of each wing, worked out here in another way: a point's height is its distance
+    to the nearest wall it slopes up from, in the wing where that is most. With gables the wide wing slopes from its long sides only, and the other one stops at its ridge."""
+    (_, (w, _), (_, d), (w2, _), (_, d2), _), r, wall = b['levels'][-1]['outline'], b['roof'], sum(lv['height'] for lv in b['levels']) + b.get('slab', 0.2) * (len(b['levels']) - 1)
     fall = (r['ridge'] - 0.2 - r['eaves']) / (max(min(w, d), min(w2, d2)) / 2)
     inward = lambda x, y, W, D: max(0, min(x, y, W - x, D - y))
+    if r.get('wings'):
+        assert d >= w2, 'the wing along x is the wide one here'
+        inward = lambda x, y, W, D: max(0, min(y, D - y) if (W, D) == (w, d) else min(x, W - x) if y > d / 2 else 0) * (x < W and y < D)
     n, plan = 0.05, w * d + w2 * (d2 - d)
     loft = sum(max(inward(x, y, w, d), inward(x, y, w2, d2)) for x in (n * (i + 0.5) for i in range(round(w / n))) for y in (n * (k + 0.5) for k in range(round(d2 / n)))) * n * n * fall + plan * (r['eaves'] - wall)
     rooms = {s.nameString(): s.volume() for s in m.getSpaces()}
     assert abs(rooms.pop('loft') - loft) < 0.2 and abs(sum(rooms.values()) - plan * wall) < 0.01, (rooms, loft)
     roofs = [s for s in m.getSurfaces() if s.surfaceType() == 'RoofCeiling' and s.outsideBoundaryCondition() == 'Outdoors']
-    assert len(roofs) == 6 and all(abs(math.tan(s.tilt()) - fall) < 1e-3 for s in roofs), [(s.nameString(), s.tilt()) for s in roofs]
+    assert len(roofs) == (4 if r.get('wings') else 6) and all(abs(math.tan(s.tilt()) - fall) < 1e-3 for s in roofs), [(s.nameString(), s.tilt()) for s in roofs]
     assert abs(sum(s.grossArea() for s in roofs) - plan * math.hypot(1, fall)) < 0.01
 
 
@@ -128,9 +132,11 @@ if __name__ == '__main__':
         print('ok  the same with north 30 degrees to the right of up the sheet')
         log = year(m, d)
         print('ok  EnergyPlus runs a whole year on it, with', log.split('Successfully-- ')[-1].split(';')[0].strip())
-        hip = json.loads(subprocess.run(['node', '--input-type=module', '-e', "import { SAMPLES } from './lib/building.ts'; console.log(JSON.stringify(SAMPLES.find((s) => s.roof?.hip)))"], cwd=ROOT, capture_output=True, text=True, check=True).stdout)
-        under_roof(hip, m := read(hip, d))
-        print('ok  OpenStudio opens a bungalow with a hipped roof: the space under it is a room of its own, as big and as steep as the numbers say')
-        print('ok  EnergyPlus runs a whole year on that one, with', year(m, d).split('Successfully-- ')[-1].split(';')[0].strip())
+        samples = json.loads(subprocess.run(['node', '--input-type=module', '-e', "import { SAMPLES } from './lib/building.ts'; console.log(JSON.stringify(SAMPLES))"], cwd=ROOT, capture_output=True, text=True, check=True).stdout)
+        for kind, what in (('hip', 'a bungalow with a hipped roof'), ('wings', 'a house with two gabled wings')):
+            b = next(b for b in samples if b.get('roof', {}).get(kind))
+            under_roof(b, m := read(b, d))
+            print(f'ok  OpenStudio opens {what}: the space under it is a room of its own, as big and as steep as the numbers say')
+            print('ok  EnergyPlus runs a whole year on that one, with', year(m, d).split('Successfully-- ')[-1].split(';')[0].strip())
         if '--log' in sys.argv:
             print(log)

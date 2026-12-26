@@ -23,7 +23,7 @@ const view = () => screen.getByTestId('view').textContent;
 
 test('the assistant works the Buildings page through its own rules, and can undo', () => {
   const { unmount } = render(<Buildings />);
-  expect(page().getState()).toMatchObject({ sample: SAMPLES[FIRST].name, view: { roof_on: true, floors_shown: 1, floors: 1 } });
+  expect(page().getState()).toMatchObject({ sample: SAMPLES[FIRST].name, view: { roof_on: true, floors_shown: 2, floors: 2 } });
 
   // a sample by its exact name; an unknown name changes nothing
   expect(run('showSample', SAMPLES[2].name)).toMatchObject({ sample: SAMPLES[2].name, view: { floors: 2 } });
