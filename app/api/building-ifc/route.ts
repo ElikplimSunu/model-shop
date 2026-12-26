@@ -28,7 +28,7 @@ export async function POST(req: Request) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'model-shop-ifc-'));
   try {
     await writeFile(path.join(dir, 'building.json'), JSON.stringify(withRooms(b)));
-    await new Promise<void>((ok, fail) => execFile(process.env.UV_BIN ?? 'uv', ['run', '--quiet', SCRIPT, 'building.json', `${name}.ifc`],
+    await new Promise<void>((ok, fail) => execFile(/*turbopackIgnore: true*/ process.env.UV_BIN ?? 'uv', ['run', '--quiet', SCRIPT, 'building.json', `${name}.ifc`],
       { cwd: dir, timeout: 120_000 }, (e, _out, err) => (e ? fail(Object.assign(e, { stderr: err })) : ok())));
     return new Response(await readFile(path.join(dir, `${name}.ifc`)), {
       headers: { 'Content-Type': 'application/x-step', 'Content-Disposition': `attachment; filename="${name}.ifc"` },

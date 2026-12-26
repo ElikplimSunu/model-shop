@@ -422,6 +422,7 @@ python3 tools/pdf_walls.py
 uv run --quiet tools/test_text_check.py
 uv run --quiet tools/test_drawings.py
 uv run --quiet tools/test_models.py
+uv run --quiet tools/test_hostile.py
 ```
 
 These check the drawing reader's free steps: pairing lines into walls, stopping a PDF whose numbers are not text, and, on the demo clinic's own drawings, finding the grid lines, scale and levels and measuring every inside wall to within 2 cm of its place and 5 mm of its thickness. Then the whole clinic is read from its lines alone and every wall, door, window, room name and room number must come back, with none extra. The last one runs the whole reader with a stand-in for the AI model, so everything around the model is tested. No key, no cost.
@@ -493,6 +494,8 @@ instrumentation.ts              Runs when the server starts: deletes drawings pa
 types/3d-model.ts               Request types, and the lists of 3D models and picture models
 tools/read_drawing.py           The drawing reader (Python, run with uv)
 tools/read_lines.py             Reads a floor from the drawing's own lines, with no AI
+tools/shut_in.py                The walls round the process that opens a PDF: no key, no network, limits
+tools/test_hostile.py           Damaged, oversized and trapped PDFs, and a program that tries to get out
 tools/schedules.py              Door and window tags on a plan, and the schedules with their sizes
 tools/pdf_walls.py              Walls measured from the drawing's own lines, with a self-check
 tools/draw_building.py          A building to a CAD-style PDF drawing set, with exact answers
@@ -585,6 +588,7 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 - **No GPU starts for a stranger.** The Modal endpoints are public web addresses, so each one first checks the shared key on a small CPU machine. The check uses a constant-time comparison (one that takes the same time however close a guess is, so the key cannot be worked out by timing). A wrong or missing key gets an error, and no GPU starts. Empty or oversized requests are refused the same way, also before any GPU starts.
 - **No keys in the repository.** Keys live in `.env.local` and in the Modal secret, and git ignores every `.env*` file. Only the server reads the keys; none is sent to the browser.
 - **What leaves your computer.** Photos and approved pictures go to your Modal apps (or to the Hugging Face Space, in the fallback). Descriptions go to your Modal Z-Image app or to NVIDIA. For a drawing, pictures of every page, and then of each floor you choose, go to the Claude API with the drawing's tags and legend text, unless you tick **This drawing must not leave this computer**. [DATA.md](DATA.md) says what each feature sends, to whom and for how long.
+- **A drawing is opened shut in.** The process that opens the PDF has no key, no network and nothing of yours to read, and is stopped when it takes too much memory or time. Damaged, locked and oversized files end with a plain message. [SECURITY.md](SECURITY.md) says how, how it is tested, and how to report a problem.
 - **Uploaded drawing files stay on your computer.** The PDF, its progress, its building and its check pictures are saved under `.drawings/`, which git ignores. The server accepts only files that start like a PDF, reads one drawing at a time, and serves back only check pictures whose names match the expected pattern.
 - **Uploaded drawings can be deleted for good.** The Open a drawing panel lists what is kept, where, and what was sent to whom. **Delete** stops the reader if it is still at work and removes the drawing's whole folder. `DRAWINGS_KEEP_DAYS` in `.env.local` does the same by age, when the app starts and then every hour. Setting it for the first time also deletes the older drawings already there.
 

@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["anthropic==2.4.0", "pdfplumber==0.11.10", "pillow==12.3.0", "shapely==2.2.0"]
+# dependencies = ["anthropic==2.4.0", "pdfplumber==0.11.10", "pillow==13.0.0", "shapely==2.2.0"]
 # ///
 """Reads an architectural drawing set (a CAD PDF with a text layer) into a Model Shop building, with Claude.
 
@@ -15,15 +15,18 @@ After step 2 it waits for the go (go.json in the job dir: which floors to read),
 --lines reads walls, doors and windows from the drawing's own lines instead (tools/read_lines.py): no model, no key, no
 cost, no furniture. It needs --boxes, since sorting the pages still takes Claude.
 Dev flags: --boxes <json> skips step 1 with known plan boxes; --only <names>; --stop-after sort|find; --yes; --cap <dollars>.
+The PDF is a stranger's file, so two processes share the work: this one holds the key and talks to the models, and starts the
+one that opens the PDF, shut in with no key and no network (tools/shut_in.py). That one asks for each reading over a pipe.
 The API key comes from ANTHROPIC_API_KEY (the app passes it on from .env.local).
 Another model can do any of the three jobs (sort, walls, furniture): DRAWING_MODELS names a server that speaks the OpenAI
 chat format, as llama-server, vLLM and Ollama do, for example  DRAWING_MODELS="walls=http://127.0.0.1:8080/v1#its-name".
 """
-import argparse, base64, faulthandler, hashlib, io, json, math, os, re, signal, statistics, sys, threading, time, urllib.request
+import argparse, base64, faulthandler, hashlib, io, json, math, os, re, signal, statistics, subprocess, sys, threading, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pdf_walls  # tools/pdf_walls.py, beside this script
+import shut_in  # tools/shut_in.py
 
 MODEL, PRICE_IN, PRICE_OUT = 'claude-opus-5-5', 4 / 1e6, 20 / 1e6  # dollars per token; thinking is billed as output
 MAX_OUT, SIDE, PER_FLOOR = 32000, 2576, 0.50  # output cap per call; picture side (Claude's full resolution); $ per floor (measured 17 Nov: two floors, walls and furniture, $0.98 and $1.02)
@@ -47,6 +50,7 @@ class Job:
         self.dir, self.cap, self.lock = folder, cap, threading.Lock()
         self.s = {'stage': 'start', 'log': [], 'cost': 0.0, 'cap': cap, 'floors': [], 'done': False, 'error': None, 'sent': {}}
         self.reserved, self.models = 0.0, {}
+        self.reply = None  # who answers a question: the models themselves, or the process outside that holds the key
 
     def save(self):
         tmp = self.dir / 'status.tmp'
@@ -150,11 +154,23 @@ def other_model(job: Job, url: str, content: list) -> str:
     return text or ''
 
 
-def ask(job: Job, client, what: str, content: list, check, tokens_in: int):
+def set_up(job: Job, jobs: set):
+    """Who does each job, and how: checked before anything is asked. Gives back the function that asks."""
+    job.models = models() if jobs else {}
+    client = None
+    if jobs - job.models.keys():
+        if not os.environ.get('ANTHROPIC_API_KEY'):
+            raise Stop('no ANTHROPIC_API_KEY: add it to .env.local and restart the app')
+        import anthropic
+        client = anthropic.Anthropic(max_retries=5)  # a new key's rate limits: four floors at once may hit them
+    return lambda what, content, tokens_in: other_model(job, job.models[what], content) if what in job.models else claude(job, client, content, tokens_in)
+
+
+def ask(job: Job, what: str, content: list, check, tokens_in: int):
     """One reading by the model that does this job; one retry when the answer is unusable. Returns the checked JSON."""
     for attempt in (1, 2):
         try:
-            d = parse(other_model(job, job.models[what], content) if what in job.models else claude(job, client, content, tokens_in))
+            d = parse(job.reply(what, content, tokens_in))
             check(d)
             return d
         except (ValueError, KeyError, TypeError, IndexError) as e:
@@ -177,7 +193,7 @@ Reply with only JSON:
 box: fractions from 0 to 1 of the page width and height, enclosing the whole plan with its grid bubbles and dimension lines, but no other drawing and not the title block. plans is [] on pages without floor plans. type "floor" is ONLY the general arrangement plan of a whole storey (walls, doors, furniture of the full floor); an enlarged or partial plan (one apartment, room, stair, toilet, foyer, core) is "part"; a finishes, flooring or furniture-layout plan of a storey is "finishes"; a reflected ceiling plan is "ceiling". If a storey has several whole-storey plans, only one of them is "floor"."""
 
 
-def sort_pages(job, client, pdf):
+def sort_pages(job, pdf):
     pages, project = [], None
     for start in range(0, len(pdf.pages), 20):
         content = []
@@ -187,7 +203,7 @@ def sort_pages(job, client, pdf):
             content += [{'type': 'text', 'text': f'Page {i + 1}:'}, picture(im, 75)]
         content.append({'type': 'text', 'text': SORT})
         job.log(f'Sorting pages {start + 1} to {min(start + 20, len(pdf.pages))} of {len(pdf.pages)}')
-        d = ask(job, client, 'sort', content, lambda d: d['pages'][0]['kind'], tokens_in=1600 * (len(content) // 2) + 1500)
+        d = ask(job, 'sort', content, lambda d: d['pages'][0]['kind'], tokens_in=1600 * (len(content) // 2) + 1500)
         pages += d['pages']
         project = project or d.get('project')
     plans = []
@@ -363,6 +379,30 @@ def measure_scale(words, gx):
             if 1.5 <= bay / unit <= 15:
                 return unit / r, len(g), {1000: 'mm', 100: 'cm', 1: 'm'}[unit]
     raise Stop('no dimension between the grid lines reads as a grid bay of 1.5 to 15 m')
+
+
+MAX_PAGES = 600
+
+
+def open_pdf(path):
+    """The drawing set, or a plain reason why it cannot be opened."""
+    import pdfplumber, pypdfium2 as pdfium
+    try:
+        doc = pdfium.PdfDocument(path)
+        n = len(doc)
+        doc.close()
+        if n > MAX_PAGES:
+            raise Stop(f'this PDF has {n} pages, and at most {MAX_PAGES} are read. Send the floor plans alone')
+        pdf = pdfplumber.open(path)
+        if not n or not pdf.pages:
+            raise Stop('this PDF has no pages')
+        return pdf
+    except (Stop, MemoryError):
+        raise
+    except Exception as e:  # whatever two PDF readers can say about a bad file
+        if 'password' in f'{type(e).__name__} {e}'.lower():
+            raise Stop('this PDF is locked with a password. Save a copy without one and send that')
+        raise Stop('this file is damaged, or is not really a PDF, so it cannot be opened. Export it from the CAD program again')
 
 
 def text_check(path):
@@ -643,13 +683,13 @@ def lines_floor(job, pdf, i, f, rows):
     return lv, thick
 
 
-def read_floor(job, client, pdf, i, f, legend, rows):
+def read_floor(job, pdf, i, f, legend, rows):
     note = lambda m: job.log(f"{f['name']}: {m}")
     im = render(pdf, f)
     frame = frame_text(f, im)
     job.floor(i, state='walls')
     head = 'You are reading one floor plan of a building into an exact 3D building spec. Work from the picture.\n\n' + frame
-    d = ask(job, client, 'walls', [picture(im), {'type': 'text', 'text': head + '\n' + WALLS}], lambda d: clean_walls(d, lambda m: None), 11000)
+    d = ask(job, 'walls', [picture(im), {'type': 'text', 'text': head + '\n' + WALLS}], lambda d: clean_walls(d, lambda m: None), 11000)
     lv, thick = clean_walls(d, note)
     job.floor(i, state='furniture')
     t = tags(f)
@@ -659,7 +699,7 @@ def read_floor(job, client, pdf, i, f, legend, rows):
              + (f'\n\nText of the drawing set\'s legend or schedule pages (tag meanings):\n{legend}' if legend else '')
              + '\n\nThe walls already read (do not change them; use them to place things):\n```json\n' + json.dumps(lv) + '\n```\n'
              + FITTINGS.replace('FLOOR_TO_FLOOR', f"{f.get('storey', 3.0):.2f}"))
-    items = ask(job, client, 'furniture', [picture(im), {'type': 'text', 'text': brief}], lambda d: d if isinstance(d, list) else d['items'], 16000)
+    items = ask(job, 'furniture', [picture(im), {'type': 'text', 'text': brief}], lambda d: d if isinstance(d, list) else d['items'], 16000)
     lv['fixtures'] = clean_fittings(items if isinstance(items, list) else items['items'], note)
     try:  # the drawing's own lines: measured wall positions and thickness, plus walls Claude missed (free)
         import read_lines  # tools/read_lines.py; here because only these two ways of reading need shapely
@@ -738,6 +778,119 @@ def check(f, im, lv, path):
 
 # ---------- the whole run ----------
 
+class Outside:
+    """In the shut-in process: hands each question to the process outside, which holds the key, and waits for its answer."""
+    def __init__(self, job, asks, answers):
+        self.job, self.out, self.n, self.waiting, self.lock = job, os.fdopen(asks, 'w'), 0, {}, threading.Lock()
+        threading.Thread(target=self.listen, args=(os.fdopen(answers),), daemon=True).start()
+
+    def listen(self, answers):
+        for line in answers:
+            d = json.loads(line)
+            box = self.waiting.pop(d['id'])
+            box[1].update(d)
+            box[0].set()
+
+    def send(self, **q):
+        come, d = threading.Event(), {}
+        with self.lock:
+            self.n += 1
+            self.waiting[self.n] = come, d
+            self.out.write(json.dumps({**q, 'id': self.n}) + '\n')
+            self.out.flush()
+        come.wait()
+        with self.job.lock:  # what it cost and who got pictures, as counted outside
+            self.job.s.update(cost=d['cost'], sent=d['sent'])
+            self.job.save()
+        if 'stop' in d:
+            raise Stop(d['stop'])
+        if 'bad' in d:
+            raise ValueError(d['bad'])
+        return d['ok']
+
+    def ready(self, jobs):
+        return self.send(do='ready', jobs=sorted(jobs))
+
+    def __call__(self, what, content, tokens_in):
+        return self.send(do='ask', what=what, content=content, tokens_in=tokens_in)
+
+
+def answer(job, q):
+    """Outside: one question from the shut-in process. It may have been taken over by the PDF, so nothing in it is taken on trust."""
+    try:
+        if q['do'] == 'ready':
+            job.reply = set_up(job, set(q['jobs']) & {'sort', 'walls', 'furniture'})
+            return {'ok': job.models}
+        content, pictures, letters = [], 0, 0
+        for c in q['content'][:100]:
+            if c['type'] == 'text':
+                content.append({'type': 'text', 'text': str(c['text'])}); letters += len(content[-1]['text'])
+            else:
+                data = base64.b64decode(c['source']['data'], validate=True)
+                content.append({'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/jpeg', 'data': base64.b64encode(data).decode()}}); pictures += 1
+        if q['what'] not in ('sort', 'walls', 'furniture') or not job.reply:
+            raise Stop('the reader asked for something it may not')
+        return {'ok': job.reply(q['what'], content, max(int(q['tokens_in']), 1500 * pictures + letters // 4))}
+    except Stop as e:
+        return {'stop': str(e)}
+    except Exception as e:
+        return {'bad' if isinstance(e, (ValueError, KeyError, TypeError, IndexError)) else 'stop': f'{type(e).__name__}: {e}' if not isinstance(e, ValueError) else str(e)}
+
+
+def outside(job, a):
+    """Starts the process that opens the PDF, answers its questions, and has the last word in status.json."""
+    job.save = lambda: None  # the one inside writes the progress
+    (asks, asks_in), (answers_out, answers) = os.pipe(), os.pipe()
+    # the plan boxes may lie outside the folder, so that one file is opened up too
+    args = [Path(v).resolve() if v in (str(a.job), str(a.boxes)) else v for v in sys.argv[1:]]  # it starts in another folder
+    child = shut_in.start(Path(__file__).resolve(), args, job.dir, [a.boxes.resolve()] if a.boxes else [], (asks_in, answers_out), {'READER_PIPES': f'{asks_in},{answers_out}'})
+    os.close(asks_in); os.close(answers_out)
+    said, lock, cancelled = shut_in.watch(child), threading.Lock(), []
+
+    def stop(*_):
+        cancelled.append(1)
+        child.terminate()
+    signal.signal(signal.SIGTERM, stop)
+
+    def one(line):
+        q = json.loads(line)
+        d = json.dumps({**answer(job, q), 'id': q['id'], 'cost': job.s['cost'], 'sent': job.s['sent']}).encode() + b'\n'
+        with lock:
+            try:
+                while d:
+                    d = d[os.write(answers, d):]
+            except OSError:
+                pass  # it is gone
+    pool = ThreadPoolExecutor(4)
+
+    def listen():
+        with os.fdopen(asks) as f:
+            for line in f:
+                pool.submit(one, line)
+    threading.Thread(target=listen, daemon=True).start()
+    while child.poll() is None:
+        try:
+            child.wait(3 if cancelled else None)
+        except subprocess.TimeoutExpired:
+            child.kill()
+    try:
+        s = json.loads((job.dir / 'status.json').read_text())
+        assert isinstance(s, dict)
+    except (OSError, ValueError, AssertionError):
+        s = dict(job.s)
+    if cancelled:
+        s.update(error='Cancelled.', done=True)
+    elif not s.get('done'):
+        s.update(done=True, error='This PDF needs more memory than a drawing should, so reading it was stopped.' if said else
+                 'This PDF takes far longer to read than a drawing should, so it was stopped.' if child.returncode in (-signal.SIGXCPU, -signal.SIGKILL) else
+                 'This PDF made the reader stop, so nothing was read from it. It may be damaged: export it from the CAD program again.')
+    s.update(cost=job.s['cost'], sent=job.s['sent'])  # as counted here, whatever the one inside wrote
+    job.s = s
+    Job.save(job)
+    sys.stdout.flush()
+    os._exit(1 if s.get('error') else 0)  # a model's answer that is still on its way is not waited for
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('job', type=Path)
@@ -749,6 +902,12 @@ def main():
     ap.add_argument('--lines', action='store_true', help="no AI and nothing sent anywhere: find the plans from their text and read them from the drawing's own lines")
     a = ap.parse_args()
     job = Job(a.job.resolve(), a.cap)
+    pipes = os.environ.get('READER_PIPES')
+    if not pipes:
+        outside(job, a)
+    held = shut_in.confine(job.dir, [a.boxes.resolve()] if a.boxes else [])
+    print(f'Shut in by {held}', flush=True)
+    job.reply = Outside(job, *map(int, pipes.split(',')))
 
     def cancelled(*_):  # no lock here: the main thread may hold it; the atomic replace keeps the file whole
         job.s.update(error='Cancelled.', done=True)
@@ -759,6 +918,8 @@ def main():
         run(job, a)
     except Stop as e:
         job.log(f'Stopped: {e}', error=str(e)[0].upper() + str(e)[1:] + '.', done=True)
+    except MemoryError:
+        job.log('Out of memory', error='This PDF needs more memory than a drawing should, so reading it was stopped.', done=True)
     except Exception as e:  # anything unexpected still ends the run visibly
         job.log(f'Failed: {type(e).__name__}: {e}', error=f'Something went wrong: {type(e).__name__}: {e}', done=True)
         raise
@@ -768,21 +929,17 @@ def main():
 
 
 def run(job, a):
-    import pdfplumber
-    pdf = pdfplumber.open(job.dir / 'input.pdf')
     job.s['lines'] = a.lines  # no AI: the page says so from the start, and nothing below makes a client or picks a model
     job.log('Checking that the numbers are text (free)', stage='check')
+    pdf = open_pdf(job.dir / 'input.pdf')
     text_check(job.dir / 'input.pdf')
-    client = None
-    job.models = {} if a.lines else models()
+    jobs = set() if a.lines else ({'sort'} if not a.boxes else set()) | ({'walls', 'furniture'} if not a.stop_after else set())
+    if isinstance(job.reply, Outside):
+        job.models = job.reply.ready(jobs)
+    elif not job.reply:
+        job.reply = set_up(job, jobs)
     for what, url in job.models.items():
         job.log(f"The {what} job goes to the model at {url.partition('#')[0]}, not to Claude")
-    jobs = set() if a.lines else ({'sort'} if not a.boxes else set()) | ({'walls', 'furniture'} if not a.stop_after else set())
-    if jobs - job.models.keys():
-        if not os.environ.get('ANTHROPIC_API_KEY'):
-            raise Stop('no ANTHROPIC_API_KEY: add it to .env.local and restart the app')
-        import anthropic
-        client = anthropic.Anthropic(max_retries=5)  # a new key's rate limits: four floors at once may hit them
 
     # 1. sort the pages
     if a.boxes:
@@ -795,7 +952,7 @@ def run(job, a):
                        'each plan, and a title such as First floor plan')
     else:
         job.log(f'Step 1: sorting {len(pdf.pages)} pages', stage='sort')
-        project, plans, legends = sort_pages(job, client, pdf)
+        project, plans, legends = sort_pages(job, pdf)
     job.log(f"Found {len(plans)} floor plan(s): {', '.join(p['name'] for p in plans) or 'none'}")
     if not plans:
         raise Stop('no floor plans found in this drawing')
@@ -913,7 +1070,7 @@ def run(job, a):
 
     def one(j):
         try:
-            results[j] = lines_floor(job, pdf, j, floors[j], rows) if a.lines else read_floor(job, client, pdf, j, floors[j], legend.strip(), rows)
+            results[j] = lines_floor(job, pdf, j, floors[j], rows) if a.lines else read_floor(job, pdf, j, floors[j], legend.strip(), rows)
         except Exception as e:  # a failed floor keeps its place in the stack; the others carry on
             msg = str(e) if isinstance(e, Stop) else f'{type(e).__name__}: {e}'
             job.floor(j, state='failed', note=msg)
