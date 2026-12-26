@@ -99,6 +99,8 @@ def build(b):
             props |= {'DrawingSHA256': src['file'], 'ReadBy': f"Model Shop {src['app']}", 'ReadOn': src['read']}
         pset(el, 'ModelShop_Source', props)
 
+    if ok := b.get('accepted'):  # the app passes it on only while the numbers are the ones that were accepted
+        pset(building, 'ModelShop_Acceptance', {'AcceptedBy': ok['by'], 'AcceptedOn': ok['on'], 'Version': ok['version']})
     floor = b.get('base', 0)
     for li, lv in enumerate(b['levels']):
         storey = api.root.create_entity(f, 'IfcBuildingStorey', name=lv['name'])
