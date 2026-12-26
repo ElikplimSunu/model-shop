@@ -16,8 +16,10 @@ After step 2 it waits for the go (go.json in the job dir: which floors to read),
 cost, no furniture. It needs --boxes, since sorting the pages still takes Claude.
 Dev flags: --boxes <json> skips step 1 with known plan boxes; --only <names>; --stop-after sort|find; --yes; --cap <dollars>.
 The API key comes from ANTHROPIC_API_KEY (the app passes it on from .env.local).
+Another model can do any of the three jobs (sort, walls, furniture): DRAWING_MODELS names a server that speaks the OpenAI
+chat format, as llama-server, vLLM and Ollama do, for example  DRAWING_MODELS="walls=http://127.0.0.1:8080/v1#its-name".
 """
-import argparse, base64, faulthandler, io, json, math, os, re, signal, statistics, sys, threading, time
+import argparse, base64, faulthandler, io, json, math, os, re, signal, statistics, sys, threading, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -44,7 +46,7 @@ class Job:
     def __init__(self, folder: Path, cap: float):
         self.dir, self.cap, self.lock = folder, cap, threading.Lock()
         self.s = {'stage': 'start', 'log': [], 'cost': 0.0, 'cap': cap, 'floors': [], 'done': False, 'error': None}
-        self.reserved = 0.0
+        self.reserved, self.models = 0.0, {}
 
     def save(self):
         tmp = self.dir / 'status.tmp'
@@ -79,7 +81,7 @@ class Job:
             self.save()
 
 
-# ---------- Claude ----------
+# ---------- the models: Claude, or another one for any of the jobs ----------
 
 def picture(im, quality=88) -> dict:
     buf = io.BytesIO()
@@ -98,24 +100,54 @@ def parse(text: str):
     raise ValueError('the answer was not valid JSON')
 
 
-def ask(job: Job, client, content: list, check, tokens_in: int):
-    """One Claude reading; one retry when the answer is unusable. Returns the checked JSON."""
+def models() -> dict:
+    """Which jobs another model does instead of Claude, from DRAWING_MODELS: {job: url#name}."""
+    out = {}
+    for part in filter(None, (p.strip() for p in os.environ.get('DRAWING_MODELS', '').split(','))):
+        what, _, url = part.partition('=')
+        if what not in ('sort', 'walls', 'furniture') or not url.startswith(('http://', 'https://')):
+            raise Stop(f'DRAWING_MODELS has "{part}": write it as sort=, walls= or furniture= and the address of a model server')
+        out[what] = url
+    return out
+
+
+def claude(job: Job, client, content: list, tokens_in: int) -> str:
+    worst = job.book(tokens_in)
+    cost = 0.0
+    try:
+        with client.messages.stream(model=MODEL, max_tokens=MAX_OUT, output_config={'effort': 'high'},
+                                    messages=[{'role': 'user', 'content': content}]) as s:
+            m = s.get_final_message()
+        cost = m.usage.input_tokens * PRICE_IN + m.usage.output_tokens * PRICE_OUT
+    finally:
+        job.settle(worst, cost)
+    if m.stop_reason == 'refusal':
+        raise Stop('Claude declined to read this page')
+    if m.stop_reason == 'max_tokens':
+        raise ValueError('the answer was cut off at the length limit')
+    return ''.join(b.text for b in m.content if b.type == 'text')
+
+
+def other_model(url: str, content: list) -> str:
+    base, _, name = url.partition('#')
+    parts = [c if c['type'] == 'text' else {'type': 'image_url', 'image_url': {'url': f"data:{c['source']['media_type']};base64,{c['source']['data']}"}} for c in content]
+    body = json.dumps({'model': name or 'default', 'max_tokens': MAX_OUT, 'messages': [{'role': 'user', 'content': parts}]}).encode()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(base.rstrip('/') + '/chat/completions', body, {'Content-Type': 'application/json'}), timeout=900) as r:
+            c = json.load(r)['choices'][0]
+        text = c['message']['content']
+    except (OSError, ValueError, LookupError, TypeError) as e:
+        raise Stop(f'the model at {base} did not answer ({type(e).__name__}: {e})')
+    if c.get('finish_reason') == 'length':
+        raise ValueError('the answer was cut off at the length limit')
+    return text or ''
+
+
+def ask(job: Job, client, what: str, content: list, check, tokens_in: int):
+    """One reading by the model that does this job; one retry when the answer is unusable. Returns the checked JSON."""
     for attempt in (1, 2):
-        worst = job.book(tokens_in)
-        cost = 0.0
         try:
-            with client.messages.stream(model=MODEL, max_tokens=MAX_OUT, output_config={'effort': 'high'},
-                                        messages=[{'role': 'user', 'content': content}]) as s:
-                m = s.get_final_message()
-            cost = m.usage.input_tokens * PRICE_IN + m.usage.output_tokens * PRICE_OUT
-        finally:
-            job.settle(worst, cost)
-        if m.stop_reason == 'refusal':
-            raise Stop('Claude declined to read this page')
-        try:
-            if m.stop_reason == 'max_tokens':
-                raise ValueError('the answer was cut off at the length limit')
-            d = parse(''.join(b.text for b in m.content if b.type == 'text'))
+            d = parse(other_model(job.models[what], content) if what in job.models else claude(job, client, content, tokens_in))
             check(d)
             return d
         except (ValueError, KeyError, TypeError, IndexError) as e:
@@ -148,7 +180,7 @@ def sort_pages(job, client, pdf):
             content += [{'type': 'text', 'text': f'Page {i + 1}:'}, picture(im, 75)]
         content.append({'type': 'text', 'text': SORT})
         job.log(f'Sorting pages {start + 1} to {min(start + 20, len(pdf.pages))} of {len(pdf.pages)}')
-        d = ask(job, client, content, lambda d: d['pages'][0]['kind'], tokens_in=1600 * (len(content) // 2) + 1500)
+        d = ask(job, client, 'sort', content, lambda d: d['pages'][0]['kind'], tokens_in=1600 * (len(content) // 2) + 1500)
         pages += d['pages']
         project = project or d.get('project')
     plans = []
@@ -458,7 +490,7 @@ def read_floor(job, client, pdf, i, f, legend):
     frame = frame_text(f, im)
     job.floor(i, state='walls')
     head = 'You are reading one floor plan of a building into an exact 3D building spec. Work from the picture.\n\n' + frame
-    d = ask(job, client, [picture(im), {'type': 'text', 'text': head + '\n' + WALLS}], lambda d: clean_walls(d, lambda m: None), 11000)
+    d = ask(job, client, 'walls', [picture(im), {'type': 'text', 'text': head + '\n' + WALLS}], lambda d: clean_walls(d, lambda m: None), 11000)
     lv, thick = clean_walls(d, note)
     job.floor(i, state='furniture')
     t = tags(f)
@@ -468,7 +500,7 @@ def read_floor(job, client, pdf, i, f, legend):
              + (f'\n\nText of the drawing set\'s legend or schedule pages (tag meanings):\n{legend}' if legend else '')
              + '\n\nThe walls already read (do not change them; use them to place things):\n```json\n' + json.dumps(lv) + '\n```\n'
              + FITTINGS.replace('FLOOR_TO_FLOOR', f"{f.get('storey', 3.0):.2f}"))
-    items = ask(job, client, [picture(im), {'type': 'text', 'text': brief}], lambda d: d if isinstance(d, list) else d['items'], 16000)
+    items = ask(job, client, 'furniture', [picture(im), {'type': 'text', 'text': brief}], lambda d: d if isinstance(d, list) else d['items'], 16000)
     lv['fixtures'] = clean_fittings(items if isinstance(items, list) else items['items'], note)
     try:  # the drawing's own lines: measured wall positions and thickness, plus walls Claude missed (free)
         with PDFIUM:  # one floor at a time: pdfplumber reads the shared file too
@@ -547,10 +579,14 @@ def run(job, a):
     client = None
     if a.lines and not a.boxes:
         raise Stop('--lines needs --boxes: sorting the pages still takes Claude')
-    if not a.lines and (not a.boxes or not a.stop_after):
-        import anthropic
+    job.models = {} if a.lines else models()
+    for what, url in job.models.items():
+        job.log(f"The {what} job goes to the model at {url.partition('#')[0]}, not to Claude")
+    jobs = set() if a.lines else ({'sort'} if not a.boxes else set()) | ({'walls', 'furniture'} if not a.stop_after else set())
+    if jobs - job.models.keys():
         if not os.environ.get('ANTHROPIC_API_KEY'):
             raise Stop('no ANTHROPIC_API_KEY: add it to .env.local and restart the app')
+        import anthropic
         client = anthropic.Anthropic(max_retries=5)  # a new key's rate limits: four floors at once may hit them
 
     # 1. sort the pages
@@ -635,7 +671,7 @@ def run(job, a):
             f.setdefault('notes', []).append('scale taken from the other floors')
     job.s['floors'] = [{'name': f['name'], 'level': f['level'], 'page': f['page'], 'state': 'waiting', 'note': ', '.join(f.get('notes', [])),
                         'pick': not any(n == 'scale uncertain' or n.startswith('same level') for n in f.get('notes', []))} for f in floors]
-    job.s['estimate'] = 0 if a.lines else round(len(floors) * PER_FLOOR, 2)
+    job.s['estimate'] = 0 if a.lines else round(len(floors) * PER_FLOOR * len({'walls', 'furniture'} - job.models.keys()) / 2, 2)
     job.s['project'] = project
     job.save()
     if a.stop_after == 'find':

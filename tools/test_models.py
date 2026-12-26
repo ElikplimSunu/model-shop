@@ -1,0 +1,89 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["pdfplumber==0.11.10", "pillow==12.3.0", "reportlab==5.1.0", "shapely==2.2.0"]
+# ///
+"""The whole drawing reader with a stand-in for the AI model, free:  uv run --quiet tools/test_models.py
+
+A small server here speaks the OpenAI chat format, as llama-server, vLLM and Ollama do, and answers each job with the
+demo clinic's own numbers (its first walls answer is no JSON, to test the retry). So this checks everything around the
+model: the pages sorted, the prompts and pictures sent, the answers cleaned, the walls measured from the lines, the floors
+stacked. It says nothing about how well any real model reads.
+"""
+import argparse, base64, json, os, tempfile, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import draw_building
+import read_drawing as rd
+
+ROOT = Path(__file__).resolve().parent.parent
+b = json.loads((ROOT / 'public/samples/clinic.json').read_text())
+asked, boxes, lock = [], [], threading.Lock()
+
+
+def answer(text):
+    if text.startswith('Page 1:'):
+        W, H = draw_building.W, draw_building.H
+        return 'sort', {'project': b['name'], 'pages': [{'page': p['page'], 'kind': 'floor plans', 'plans': [
+            {'name': p['name'], 'type': 'floor', 'level': p['level'], 'furniture': True, 'box': [p['box'][0] / W, p['box'][1] / H, p['box'][2] / W, p['box'][3] / H]}]} for p in boxes]}
+    lv = next(lv for lv in b['levels'] if f"The picture: {lv['name']} plan" in text)
+    if 'You are adding the furniture' in text:
+        return 'furniture', lv['fixtures']
+    return 'walls', {'wallThickness': b['wallThickness'], **{k: lv[k] for k in ('outline', 'walls', 'openings')}}
+
+
+class Model(BaseHTTPRequestHandler):
+    def do_POST(self):
+        q = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        parts = q['messages'][0]['content']
+        assert self.path == '/v1/chat/completions' and q['model'] == 'stand-in'
+        for p in parts:
+            if p['type'] == 'image_url':
+                assert base64.b64decode(p['image_url']['url'].removeprefix('data:image/jpeg;base64,'))[:2] == b'\xff\xd8'  # a JPEG
+        what, d = answer('\n'.join(p['text'] for p in parts if p['type'] == 'text'))
+        with lock:
+            spoil = what == 'walls' and 'walls' not in asked
+            asked.append(what)
+        text = 'I cannot read this.' if spoil else f'Here it is.\n```json\n{json.dumps(d)}\n```'
+        out = json.dumps({'choices': [{'message': {'content': text}, 'finish_reason': 'stop'}]}).encode()
+        self.send_response(200); self.send_header('Content-Length', str(len(out))); self.end_headers(); self.wfile.write(out)
+
+    def log_message(self, *_):
+        pass
+
+
+server = ThreadingHTTPServer(('127.0.0.1', 0), Model)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+url = f'http://127.0.0.1:{server.server_port}/v1#stand-in'
+os.environ.pop('ANTHROPIC_API_KEY', None)  # nothing here may reach Claude
+how = dict(boxes=None, only=None, stop_after=None, yes=True, cap=0, lines=False)
+
+with tempfile.TemporaryDirectory() as d:
+    job = rd.Job(Path(d), cap=0)
+    boxes += draw_building.draw(b, job.dir / 'input.pdf')
+    os.environ['DRAWING_MODELS'] = f'sort={url},walls={url},furniture={url}'
+    rd.run(job, argparse.Namespace(**how))
+    assert job.s['cost'] == 0 and job.s['estimate'] == 0 and [f['state'] for f in job.s['floors']] == ['done', 'done'], job.s
+    assert sorted(asked) == ['furniture', 'furniture', 'sort', 'walls', 'walls', 'walls'], asked  # one walls answer asked for again
+    got = json.loads((job.dir / 'building.json').read_text())
+    for lv, back in zip(b['levels'], got['levels'], strict=True):
+        assert (len(back['openings']), back['fixtures']) == (len(lv['openings']), lv['fixtures']), back['name']
+        assert back['height'] == lv['height'] or lv is b['levels'][-1], back['name']  # no plan gives the top floor's height: it is assumed
+        print(f"ok  {lv['name']}: {len(back['walls'])} inside walls (the drawing has {len(lv['walls'])}), {len(back['openings'])} doors and windows, {len(back['fixtures'])} pieces of furniture")
+
+    # one job left to Claude and no key: it says so instead of starting
+    for setting, why in ((f'walls={url}', 'no ANTHROPIC_API_KEY'), ('wall=http://127.0.0.1', 'DRAWING_MODELS'), ('walls=claude', 'DRAWING_MODELS')):
+        os.environ['DRAWING_MODELS'] = setting
+        try:
+            rd.run(rd.Job(Path(d), cap=0), argparse.Namespace(**how))
+            raise SystemExit(f'"{setting}" should have stopped the reader')
+        except rd.Stop as e:
+            assert why in str(e), e
+    # a model that is not there: the floor fails in plain words
+    os.environ['DRAWING_MODELS'] = ','.join(f'{w}=http://127.0.0.1:9/v1' for w in ('sort', 'walls', 'furniture'))
+    try:
+        rd.run(rd.Job(Path(d), cap=0), argparse.Namespace(**how))
+        raise SystemExit('a missing model server should have stopped the reader')
+    except rd.Stop as e:
+        assert 'did not answer' in str(e), e
+print('ok  the model setting: wrong names, a missing key and a missing server each stop with a reason')

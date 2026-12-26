@@ -139,7 +139,7 @@ export default function Buildings() {
 
       <dl className="titleblock">
         <div><dt>Project</dt><dd>{drawn ? good.name : 'Model Shop'}</dd></div>
-        <div><dt>Method</dt><dd>{sampled ? 'Read from a drawing\'s lines · no AI · check it' : drawn ? 'Read from a drawing by Claude · check it' : 'Built from measurements · no AI'}</dd></div>
+        <div><dt>Method</dt><dd>{sampled ? 'Read from a drawing\'s lines · no AI · check it' : drawn ? 'Read from a drawing by AI · check it' : 'Built from measurements · no AI'}</dd></div>
         <div><dt>Units</dt><dd>Metres</dd></div>
         <div><dt>Scale</dt><dd>True size</dd></div>
         <div><dt>Drawn</dt><dd suppressHydrationWarning>{new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</dd></div>
