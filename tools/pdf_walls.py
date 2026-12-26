@@ -52,6 +52,25 @@ def strokes(page, box, X0, Y0, ppm, min_w=0.0, colours=dark, tag=None):
     return out
 
 
+def words_on(page):
+    """The words of a page, those written up or down it too. pdfplumber gives the letters of such a word one by one."""
+    from pdfplumber.utils import extract_words
+    W, H = page.width, page.height
+    # each way turned to read level, and its words turned back again
+    ways = {1: (lambda x0, x1, top, bottom: (H - bottom, H - top, x0, x1), lambda x0, x1, top, bottom: (top, bottom, H - x1, H - x0)),
+            -1: (lambda x0, x1, top, bottom: (top, bottom, W - x1, W - x0), lambda x0, x1, top, bottom: (W - bottom, W - top, x0, x1))}
+    level, aside, sides = [], {1: [], -1: []}, ('x0', 'x1', 'top', 'bottom')
+    for c in page.chars:
+        a, b = c['matrix'][:2]
+        way = (b > 0) - (b < 0) if abs(a) < 0.02 * abs(b) else 0
+        (aside[way] if way else level).append({**c, **dict(zip(sides, ways[way][0](*(c[k] for k in sides)))), 'size': c['x1'] - c['x0'], 'upright': True} if way else c)
+    out = extract_words(level, extra_attrs=['size', 'upright'])
+    for way, chars in aside.items():
+        for w in extract_words(chars, extra_attrs=['upright']):
+            out.append({**w, 'size': w['bottom'] - w['top'], **dict(zip(sides, ways[way][1](*(w[k] for k in sides)))), 'upright': len(w['text']) == 1})  # one letter in a bubble is a grid line's name either way
+    return out
+
+
 def _line(a, b):
     """Direction angle in [0, pi), unit vector, normal offset and the along-line interval."""
     th = math.atan2(b[1] - a[1], b[0] - a[0]) % math.pi

@@ -12,7 +12,7 @@ import { Studio, useDark } from './ModelViewer';
 import { Pad, Rooms, startAt, useStill, Walker, Where, type Way } from './Walk';
 import SheetView, { nextAfter, type Tool } from './SheetView';
 import { extents, grounds, outlineOf, pointOn, wallsOf, type Building, type Piece, type Point } from '@/lib/building';
-import { accept, ends, exists, floorsOf, heightOf, markOf, nameOf, partAt, remove, setBow, setOpening, setThickness, why, type Part } from '@/lib/edit';
+import { accept, ends, exists, floorsOf, heightOf, loose, markOf, nameOf, partAt, remove, setBow, setOpening, setThickness, why, type Part } from '@/lib/edit';
 import Metres from './Metres';
 import { energyOf, toGbXml } from '@/lib/gbxml';
 import { doubtOf } from '@/lib/outlines';
@@ -332,7 +332,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
       </div>
 
       {walk && inside && spot ? <Where b={b} all={inside.all} spot={spot} still={still} /> : here && size ? (
-        <p className="sizes" role="status"><b>{nameOf(b.levels[here.level], here)}, <span className="num">{size.length.toFixed(2)} m</span></b>{plan === null && ` on ${b.levels[here.level].name}`}. {mark?.sure === false && !mark.checked && <><mark>To check</mark> </>}{why(b.levels[here.level], here)}{here.kind === 'opening' && ` ${heightOf(b.levels[here.level].openings![here.i]).replace(/^./, (c) => c.toUpperCase())}`}</p>
+        <p className="sizes" role="status"><b>{nameOf(b.levels[here.level], here)}, <span className="num">{size.length.toFixed(2)} m</span></b>{plan === null && ` on ${b.levels[here.level].name}`}. {((mark?.sure === false && !mark.checked) || loose(b.levels[here.level], here)) && <><mark>To check</mark> </>}{why(b.levels[here.level], here)}{here.kind === 'opening' && ` ${heightOf(b.levels[here.level].openings![here.i]).replace(/^./, (c) => c.toUpperCase())}`}</p>
       ) : onSheet && tool ? (
         <p className="sizes" role="status">{TOOLS[tool]}</p>
       ) : onSheet ? (
@@ -346,7 +346,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
       {!walk && (here || onSheet) && (
         <div className="viewbar fixbar">
           {here ? <>
-            {(here.kind === 'maybe' || !mark?.checked) && <button type="button" onClick={() => settle(accept(b, here))}>{here.kind === 'maybe' ? 'It is a wall' : 'It is right'}</button>}
+            {(here.kind === 'maybe' || !mark?.checked) && <button type="button" onClick={() => settle(accept(b, here))}>{here.kind !== 'maybe' ? 'It is right' : loose(b.levels[here.level], here) ? 'Put it in' : 'It is a wall'}</button>}
             {!outer && <button type="button" onClick={() => settle(remove(b, here))}>Delete</button>}
             {here.kind === 'opening' && <Metres label="Width" value={b.levels[here.level].openings![here.i].width} onSet={(width) => reading!.onEdit(setOpening(b, here, { width }))} />}
             {here.kind === 'opening' && <Metres label="Height" value={b.levels[here.level].openings![here.i].height} onSet={(height) => reading!.onEdit(setOpening(b, here, { height }))} />}

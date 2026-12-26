@@ -2,12 +2,13 @@
 
 A schedule is a ruled table with a column of tags and a width and a height, or a size such as 900 x 2100. Where a tag on
 the plan has a row in it, the row's sizes win over what was measured, because it is what the door is ordered from.
-ponytail: ruled tables with text only; one drawn as pictures of each door type is not read.
+A schedule may also be a row of pictures, each door or window drawn with its tag over or under it and its size written along it.
 """
 import math
 import re
 from collections import Counter
 
+import pdf_walls
 import scale
 
 TAG = {'door': re.compile(r'(?:[EFI]?D|DR)[-.]?\d{1,3}[A-Z]?'), 'window': re.compile(r'(?:[EFI]?W|WD|WN)[-.]?\d{1,3}[A-Z]?')}
@@ -50,6 +51,78 @@ def rows_of(table):
     return {}
 
 
+SIZE = re.compile(r'(\d[\d,.]*)\s*[xX×]\s*(\d[\d,.]*)')
+
+
+def pictured(page, words=None):
+    """{tag: {width, height}} from a sheet where each type is drawn, its tag over or under the picture. The size is what is written: 900 x 2100 beside the
+    tag, or else the longest dimension along the picture and the longest up it. A dimension counts when its line has the length that its number
+    says, at the one scale that most of the sheet's dimensions share. Metres, centimetres or millimetres: whichever makes most of them a door's or a window's."""
+    if words is None:
+        words = pdf_walls.words_on(page)
+    tags = [(w['text'].replace(' ', '').upper(), (w['x0'] + w['x1']) / 2, (w['top'] + w['bottom']) / 2, w) for w in words if any(k.fullmatch(w['text'].replace(' ', '').upper()) for k in TAG.values())]
+    if not tags:
+        return {}
+    rows = []  # tags side by side at one height: the types of one row
+    for t in sorted(tags, key=lambda t: t[2]):
+        if rows and t[2] - rows[-1][-1][2] < 6:
+            rows[-1].append(t)
+        else:
+            rows.append([t])
+    rows = [sorted(r, key=lambda t: t[1]) for r in rows]
+    number = lambda t: float(t.replace(',', '')) if re.fullmatch(r'\d[\d,]*(?:\.\d+)?', t) else None
+    flat, up = [], []
+    for (ax, ay), (bx, by), *_ in pdf_walls.strokes(page, [0, 0, page.width, page.height], 0, 0, 1, colours=lambda c: True):
+        if abs(ay - by) < 0.3 and abs(ax - bx) > 6:
+            flat.append((min(ax, bx), max(ax, bx), -ay))
+        elif abs(ax - bx) < 0.3 and abs(ay - by) > 6:
+            up.append((-max(ay, by), -min(ay, by), ax))
+    votes, spots = Counter(), []
+    for w in words:
+        v = number(w['text'])
+        if not v or v < 0.3:
+            continue
+        cx, cy = (w['x0'] + w['x1']) / 2, (w['top'] + w['bottom']) / 2
+        level = w.get('upright', True)
+        mid, at, lines, half = (cx, cy, flat, (w['x1'] - w['x0']) / 2) if level else (cy, cx, up, (w['bottom'] - w['top']) / 2)
+        # its line: just under or over it, or left or right of one that is turned, and with the number at its middle
+        near = {round((z - a) / v, 4) for a, z, d in lines if abs(d - at) < 14 and abs((a + z) / 2 - mid) < 2 and z - a > half}
+        spots.append((level, cx, cy, v, near))
+        votes.update({round(math.log(k) * 100) for k in near})
+    if votes:
+        best = max(votes, key=lambda k: (sum(votes[k + d] for d in (-1, 0, 1)), -abs(k)))
+        spots = [s[:4] for s in spots if any(abs(math.log(k) * 100 - best) < 2 for k in s[4])]
+        if len(spots) < 2:
+            spots = []
+    found = {}
+    for i, row in enumerate(rows):
+        low, high = rows[i - 1][0][2] if i else 0, rows[i + 1][0][2] if i + 1 < len(rows) else page.height
+        for j, (tag, x, y, _) in enumerate(row):
+            # its column: halfway to the tags beside it when they stand in the middle of theirs, or from its own left edge to the next one's
+            left, right = (row[j - 1][1] + x) / 2 if j else -math.inf, (row[j + 1][1] + x) / 2 if j + 1 < len(row) else math.inf
+            starts = [x - 25, row[j + 1][1] - 25 if j + 1 < len(row) else x + (x - row[j - 1][1] if j else 400)]
+            for a, z in ((left, right), starts):
+                for top, bottom in ((y, high), (low, y)):
+                    here = lambda cx, cy: a < cx < z and top < cy < bottom
+                    size = next((m for w in words for m in [SIZE.search(w['text'])] if m and here((w['x0'] + w['x1']) / 2, (w['top'] + w['bottom']) / 2)), None)
+                    wide, tall = [v for l, cx, cy, v in spots if l and here(cx, cy)], [v for l, cx, cy, v in spots if not l and here(cx, cy)]
+                    got = (number(size[1]), number(size[2])) if size else (max(wide), max(tall)) if wide and tall else None
+                    if got and all(got):
+                        found.setdefault((a == starts[0], top == y), {}).setdefault(tag, []).append(got)
+    # one way of standing for the whole sheet: the one that gives the most types a size, a size written out before one measured
+    best = max(found.values(), key=len, default={})
+    unit = max((1, 0.01, 0.001), key=lambda k: sum(0.35 <= w * k <= 6 and 0.35 <= h * k <= 6 for s in best.values() for w, h in s))
+    out = {}
+    for tag, sizes in best.items():
+        fits = {(round(w * unit, 3), round(h * unit, 3)) for w, h in sizes if 0.35 <= w * unit <= 6 and 0.35 <= h * unit <= 6}
+        if len(fits) == 1:
+            w, h = fits.pop()
+            if h < 1.8 and TAG['door'].fullmatch(tag):
+                continue  # a panel of it, or a vent: the whole height was not among the numbers
+            out[tag] = {'width': w, 'height': h}
+    return out
+
+
 def schedules(pdf, path):
     """Every tag with its sizes, from the pages that name a schedule. A tag given two different sizes is left out: which is meant is a guess."""
     import pypdfium2
@@ -57,10 +130,10 @@ def schedules(pdf, path):
     named = [i for i in range(len(doc)) for t in [doc[i].get_textpage().get_text_range().upper()] if 'SCHEDULE' in t and re.search(r'DOOR|WINDOW', t)]
     doc.close()
     for page in (pdf.pages[i] for i in named):
-        for table in page.extract_tables():
-            for tag, row in rows_of(table).items():
-                if out.setdefault(tag, row) != row:
-                    twice.add(tag)
+        rows = [r for table in page.extract_tables() for r in rows_of(table).items()]
+        for tag, row in rows or pictured(page).items():
+            if out.setdefault(tag, row) != row:
+                twice.add(tag)
     return {tag: row for tag, row in out.items() if tag not in twice}
 
 
@@ -83,6 +156,37 @@ def tagged(words, openings, lines, rows, which=False):
         if i not in given and j not in used:
             given.add(i); used.add(j); out.append((i, j if which else words[j][0]))
     return out
+
+
+POST = 0.15  # metres: panes no further apart than this may be one window, with a post between them
+
+
+def panes(lv, words, lines):
+    """A window drawn as several panes, with a post or a line between them, comes out as several windows. Where one tag stands at the middle of
+    a row of panes and not of any one, the row is one window. Two tags over a row share it out."""
+    tags = [w for w in words if TAG['window'].fullmatch(w[0])]
+    for wall in {o['wall'] for o in lv['openings'] if o['kind'] == 'window'}:
+        a, b = lines[wall][:2]
+        L = math.dist(a, b)
+        u = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+        at = sorted(s for _, x, y in tags for s, d in [((x - a[0]) * u[0] + (y - a[1]) * u[1], (y - a[1]) * u[0] - (x - a[0]) * u[1])] if abs(d) < REACH and 0 < s < L)
+        row = sorted((o for o in lv['openings'] if o['wall'] == wall and o['kind'] == 'window'), key=lambda o: o['at'])
+        runs = []
+        for o in row:
+            if runs and o['at'] - runs[-1][-1]['at'] - runs[-1][-1]['width'] <= POST:
+                runs[-1].append(o)
+            else:
+                runs.append([o])
+        for run in runs:
+            here = [s for s in at if run[0]['at'] - 0.1 < s < run[-1]['at'] + run[-1]['width'] + 0.1]
+            for s in here:
+                own = [o for o in run if min(here, key=lambda t: abs(t - o['at'] - o['width'] / 2)) == s]
+                if len(own) < 2:
+                    continue
+                low, high = own[0]['at'], own[-1]['at'] + own[-1]['width']
+                if abs((low + high) / 2 - s) < 0.12 and high - low <= 6:
+                    own[0].update(at=round(low, 3), width=round(high - low, 3))
+                    lv['openings'] = [o for o in lv['openings'] if not any(o is q for q in own[1:])]
 
 
 def repeats(lv, words, lines, rows):
@@ -135,6 +239,10 @@ def untagged(lv, placed):
 def apply(lv, words, lines, rows):
     """Write the tags on the level's openings and give them their schedule's sizes, the middle staying where it was measured.
     What to check: a tag with no row, and a row that is far from what the plan shows."""
+    plain = lambda t: re.sub(r'[-.\s]', '', t)  # W11 on the plan is W-11 in the schedule
+    known = {plain(t): row for t, row in rows.items()}
+    rows = rows | {t: known[plain(t)] for t, *_ in words if plain(t) in known and any(k.fullmatch(t) for k in TAG.values())}
+    panes(lv, words, lines)
     doubts = repeats(lv, words, lines, rows)
     placed = tagged(words, lv['openings'], lines, rows)
     for i, tag in placed:

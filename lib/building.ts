@@ -39,7 +39,7 @@ export type Level = {
   outline: Point[]; // exterior wall centrelines, as a closed loop
   sides?: number[]; // thickness of each outside wall, in the outline's order, when they are not all the building's
   walls?: [Point, Point, number?, Mark?][]; // interior walls, centrelines; an optional third number is that wall's own thickness
-  maybe?: [Point, Point, number][]; // pairs of lines the reader took for furniture and left out: not built, but a person may want one back
+  maybe?: [Point, Point, number, 'door'?][]; // what the reader left out, not built, but a person may want it back: pairs of lines taken for furniture, and doors with no wall to stand in
   curves?: { wall: number; bow: number }[]; // walls that are arcs, numbered as openings number them; bow: how far the wall's middle stands to the left of the straight line from its start to its end, in metres (to the right when negative)
   openings?: Opening[];
   fixtures?: Fixture[];
@@ -227,7 +227,7 @@ export function problems(b: Building): string[] {
     (lv.walls ?? []).forEach((w, wi) => {
       if (w.length > 4 || (w.length >= 3 && !(Number.isFinite(w[2]) && w[2]! > 0))) out.push(`${where}, inside wall ${wi + 1}: the third number is its thickness, a positive number of metres.`);
     });
-    if (lv.maybe !== undefined && !(Array.isArray(lv.maybe) && lv.maybe.every((w) => Array.isArray(w) && w.length === 3 && [...(w[0] ?? []), ...(w[1] ?? []), w[2]].every(Number.isFinite)))) out.push(`${where}: maybe must be a list of [[x, y], [x, y], thickness], in metres.`);
+    if (lv.maybe !== undefined && !(Array.isArray(lv.maybe) && lv.maybe.every((w) => Array.isArray(w) && (w.length === 3 || (w.length === 4 && w[3] === 'door')) && [...(w[0] ?? []), ...(w[1] ?? []), w[2]].every(Number.isFinite)))) out.push(`${where}: maybe must be a list of [[x, y], [x, y], thickness], in metres, with 'door' after it for a door in no wall.`);
     if (lv.sheet !== undefined && !(lv.sheet && [...(lv.sheet.size ?? []), ...(lv.sheet.at ?? []), lv.sheet.scale, lv.sheet.picture].filter(Number.isFinite).length === 6 && lv.sheet.scale > 0)) out.push(`${where}: sheet says where the plan is on the drawing; leave it as it was read, or take it out.`);
     if (lv.curves !== undefined && !Array.isArray(lv.curves)) return out.push(`${where}: curves must be a list of { wall, bow }.`);
     const straight = wallsOf({ ...lv, curves: undefined }), bent = new Set<number>();

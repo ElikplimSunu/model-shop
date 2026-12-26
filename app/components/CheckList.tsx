@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { accept, day, report, standing } from '@/lib/accept';
 import { wallsOf, type Building } from '@/lib/building';
-import { assumedOn, ends, markOf, nameOf, same, setStorey, toCheck, type Part } from '@/lib/edit';
+import { assumedOn, ends, linesOut, markOf, nameOf, same, setStorey, toCheck, type Part } from '@/lib/edit';
 import { useAccount } from '../account';
 import Metres from './Metres';
 import { download, slug } from '@/lib/save';
@@ -35,7 +35,7 @@ export default function CheckList({ b, part, onPick, saved, onStartAgain, onEdit
         : seen ? <>Nothing is left to check. You looked at {seen} of {every.length} walls, doors and windows.</>
         : <>Nothing stands out: each wall, door and window has a second sign in the drawing that it is there. That is no proof, so look it over. Pick anything on the drawing to see why it was trusted.</>}</p>
       {b.levels.map((lv, level) => {
-        const todo = toCheck(lv, level), out = lv.maybe ?? [], heights = assumedOn(lv);
+        const todo = toCheck(lv, level), out = linesOut(lv, level), heights = assumedOn(lv);
         if (!todo.length && !out.length && !heights) return null;
         return (
           <section className="floor" key={level}>
@@ -44,10 +44,10 @@ export default function CheckList({ b, part, onPick, saved, onStartAgain, onEdit
             {heights && <p className="hint">{heights}</p>}
             {lv.assumed && <Metres label="Floor to ceiling" value={lv.height} onSet={(h) => onEdit(setStorey(b, level, h))} />}
             {out.length > 0 && (
-              <details open={part?.kind === 'maybe' && part.level === level ? true : undefined}>
+              <details open={out.some((p) => same(p, part)) ? true : undefined}>
                 <summary>{out.length} {out.length === 1 ? 'pair of lines' : 'pairs of lines'} left out</summary>
                 <p className="hint">Taken for furniture, stairs or finishes, and shown dashed on the drawing. Some may be walls.</p>
-                <ul className="checks">{out.map((_, i) => row({ level, kind: 'maybe', i }))}</ul>
+                <ul className="checks">{out.map(row)}</ul>
               </details>
             )}
           </section>

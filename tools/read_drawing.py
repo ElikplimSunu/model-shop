@@ -552,7 +552,7 @@ def together(words):
 
 def turned_words(page, there, turn):
     """The words of a turned page: those written along the plan, which are level there, and those that were level on the sheet."""
-    return level_words(there) + [w for g in together(level_words(page)) for w in moved(g, page, there, turn)]
+    return level_words(there) + [w for w in pdf_walls.words_on(there) if not w['upright']] + [w for g in together(level_words(page)) for w in moved(g, page, there, turn)]
 
 
 TURNED, TURNING = {}, threading.Lock()
@@ -792,7 +792,7 @@ def within(words, box):
 
 
 def words_in(pdf, page, plan, box):
-    return within(turned_words(pdf.pages[plan['page'] - 1], page, plan['turn']) if plan.get('turn') else page.extract_words(extra_attrs=['size', 'upright']), box)
+    return within(turned_words(pdf.pages[plan['page'] - 1], page, plan['turn']) if plan.get('turn') else pdf_walls.words_on(page), box)
 
 
 def find_floor(pdf, plan, own=None):
@@ -1558,7 +1558,7 @@ def run(job, a):
 
     keep = ('lines', 'pages', 'seen', 'scan', 'warning', 'left_out', 'floors', 'estimate', 'project')
     saved = {'how': how, 'floors': floors, 'legends': legends, 'project': project, 'dxf': bool(said), 'shared': lx is not None and ly is not None, 's': {k: job.s[k] for k in keep if k in job.s},
-             'openings': [[*key, sorted(sizes)] for key, sizes in said_up['openings'].items()]}
+             'openings': [[*key, sorted(sizes)] for key, sizes in said_up['openings'].items()], 'sides': said_up['sides']}
     job.keep('steps.json', saved)
     run_floors(job, a, pdf, saved)
 
@@ -1626,7 +1626,7 @@ def run_floors(job, a, pdf, saved):
     # 5. stack: one level per chosen floor, in level order; a failed floor keeps its place with the outline below or above it
     slab = 0.2
     import levels as heights, read_lines  # tools/levels.py, tools/read_lines.py
-    drawn_up = {'openings': {(name, kind): sizes for name, kind, sizes in saved.get('openings', [])}}
+    drawn_up = {'openings': {(name, kind): sizes for name, kind, sizes in saved.get('openings', [])}, 'sides': saved.get('sides', [])}
     thick = read_lines.wall_types([lv for lv, _ in results.values()], statistics.median([t for _, t in results.values() if t] or [0.2]))
     levels = []
     for j in chosen:
