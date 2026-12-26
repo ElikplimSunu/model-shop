@@ -77,7 +77,7 @@ test('the sample drawing opens its saved reading, and the page says how it was r
   expect(screen.getByText(/No AI took part/)).toBeTruthy();
   const rooms = screen.getAllByText(/^9 rooms, /); // one list for each floor
   expect(rooms).toHaveLength(2);
-  expect(rooms[1].parentElement!.textContent).toMatch(/201 Open office39\.\d m².*209 WC5\.\d m²$/);
+  expect(rooms[1].parentElement!.textContent).toMatch(/201 Open office39\.\d m².*209 WC5\.\d m²/);
   expect(page().getState()).toMatchObject({ read_from_a_drawing: true, numbers_box_problems: [] });
 
   // choosing a sample building again leaves nothing of the drawing on the page

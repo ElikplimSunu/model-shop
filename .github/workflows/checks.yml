@@ -55,3 +55,4 @@ jobs:
       - run: uv run --quiet tools/test_drawings.py
       - run: uv run --quiet tools/test_models.py
       - run: uv run --quiet tools/check_ifc.py
+      - run: uv run --quiet tools/check_outlines.py

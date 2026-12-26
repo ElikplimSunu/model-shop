@@ -54,6 +54,7 @@ The app has three pages, linked from the header. Switching pages never drops a m
 
 - **A building typed as measurements.** You describe the building as numbers in metres, in JSON (a plain text format for structured data): the outline of each floor, the inside walls (each may give its own thickness), the doors and windows, the floor heights, and optionally the grid lines. Code in `lib/building.ts` turns those numbers into exact walls, glass, window frames and floor slabs. No AI is involved here, so nothing is guessed. Three samples are built in: a studio, a two-bedroom bungalow and a two-storey house.
 - **Rooms.** Every space closed by walls is a room, listed with its area under its floor, and named from the labels in the numbers. A drawing's own room names and numbers are picked up from its text, with no AI. A room is measured to the inside faces of its walls, doorways closed; the floor's own area is measured inside the wall centrelines, so it is larger. Areas are exact for the numbers on the page. For a drawing they are only as good as the walls that were read: a missed wall turns two rooms into one, which then shows both names, and short notes inside a room can pass for its name.
+- **Room outlines as files.** Each floor's rooms download as `.dxf` (for CAD and space software) and `.geojson`, in metres from the building's own corner. The `.dxf` keeps fixed layers: `ROOM-OUTLINE`, `ROOM-HOLE`, `ROOM-NUMBER`, `ROOM-NAME` and `ROOM-AREA`. You choose whether rooms are measured to the inside faces of the walls or to their middle. Above the downloads, the page lists what to check first and where: a space with two names or none, a room without a number, a label outside every room. The two files are made in the browser, so they work in the static copy too.
 - **Mistakes in plain words.** If the numbers do not make a valid building (a window longer than its wall, say), the page lists what to fix and keeps showing the last version that worked.
 - **The 3D view.** True scale, the length of each outside wall labelled on the ground floor, the outside width, depth and height, a late-afternoon sun with shadows, lift the roof, show fewer floors, and download the building as `.glb`, or as `.ifc` for Revit. A per-floor summary gives each floor's area, walls, doors, windows and height.
 - **For Revit.** The `.ifc` download is IFC2X3, the open building-model format Revit links and opens. It carries what a Revit user sets out from: storeys at their levels, walls along their centrelines with a wall type per thickness, doors and windows sitting in holes in their walls, floor slabs, the flat roof, the rooms (number, name and area) and the grid lines. It leaves out furniture, stairs, the parapet, the site and colours. `tools/to_ifc.py` writes it with IfcOpenShell, on this machine, for free. Tested in Revit 2026.5 on 21 and 22 Nov 2026 with four buildings, up to twelve storeys: each opens as real Revit walls with their doors and windows in them and levels at the right heights. With the current grid, the house over a basement and the twelve-storey building each show one grid per line through every floor, and the house, linked into another project, gives its levels and grids to Copy/Monitor, which keeps watching them. Not yet tried in anyone else's Revit.
@@ -400,7 +401,13 @@ This runs the tests for `lib/building.ts`: they measure the built pieces (wall l
 uv run --quiet tools/check_ifc.py
 ```
 
-This checks the `.ifc` writer on the three samples, the demo clinic and three harder buildings (thin inside walls with grid lines; three storeys over a basement; a room inside a room). Each file must pass IfcOpenShell's validator with the IFC2X3 rules, and read back as 3D at the right size and height, with every wall on its floor at its own thickness, every door and window inside its own hole, each grid line at its place with its name, and each room named, on its floor and as big as it says. It needs `pnpm install` first, because the rooms are worked out in `lib/rooms.ts`. The rooms have not been opened in Revit yet. Give it building files to check those instead.
+This checks the `.ifc` writer on the three samples, the demo clinic and three harder buildings (thin inside walls with grid lines; three storeys over a basement; a room inside a room). Each file must pass IfcOpenShell's validator with the IFC2X3 rules, and read back as 3D at the right size and height, with every wall on its floor at its own thickness, every door and window inside its own hole, each grid line at its place with its name, and each room named, on its floor and as big as it says. It needs `pnpm install` first, because the rooms are worked out in `lib/rooms.ts`. The rooms have not been opened in Revit yet.
+
+```bash
+uv run --quiet tools/check_outlines.py
+```
+
+This opens the `.dxf` and `.geojson` files of the samples and the demo clinic with programs that are not ours (ezdxf and Shapely) and checks that they need no repair and give back every room's name, number, outline and area, by both ways of measuring. Give it building files to check those instead.
 
 ```bash
 python3 tools/pdf_walls.py
@@ -453,6 +460,7 @@ app/
   components/InputHandler.tsx   Photo or description input, picture model, 3D model, Draft or High
   components/ModelViewer.tsx    3D view for objects (React Three Fiber)
   components/BuildingViewer.tsx 3D view for buildings: true scale, labels, sun, GLB and IFC downloads
+  components/FloorRooms.tsx     A floor's room list, what to check, and the outline downloads
   components/SampleDrawing.tsx  The Sample drawing button: a saved reading of the demo clinic's drawings
   components/DrawingUpload.tsx  The From a drawing panel: upload, choose floors, progress, check pictures
   components/Notes.tsx          The How it works sheet
@@ -462,7 +470,8 @@ lib/
   building.ts                   A building as numbers, turned into exact 3D pieces; plain-word checks
   building.test.ts              Tests for building.ts
   rooms.ts                      The rooms: what is left of a floor once its walls are cut away, with names and areas
-  rooms.test.ts                 Tests for rooms.ts, against areas worked out by hand
+  outlines.ts                   Room outlines as DXF and GeoJSON, and the list of rooms to check
+  rooms.test.ts                 Tests for rooms.ts and outlines.ts, against areas worked out by hand
   agent.ts                      What the assistant reads about a building; the Numbers box's check
   drawings.ts                   The drawings kept on disk: their state, stopping a reader, deleting, the time limit
   drawings.test.ts              Tests for deleting and the time limit, in a temporary folder
@@ -479,6 +488,7 @@ tools/test_models.py            Runs the whole reader with a stand-in for the AI
 tools/test_text_check.py        Checks the stop for PDFs whose numbers are not text
 tools/to_ifc.py                 A building to IFC2X3 for Revit (IfcOpenShell, run with uv)
 tools/check_ifc.py              Checks to_ifc.py on seven buildings: validator rules, sizes, walls, holes, rooms, grids
+tools/check_outlines.py         Opens the room outline files with other programs and compares
 tools/test_agent.mjs            Runs the assistant's network with a scripted model
 trellis_modal.py                TRELLIS.2 on Modal, with Draft and High
 trellis1_modal.py               TRELLIS v1 on Modal (and the unused text model)

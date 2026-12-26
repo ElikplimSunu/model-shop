@@ -307,6 +307,9 @@ button, input, textarea { font: inherit; color: inherit; }
 .rooms { margin: 4px 0 0; padding: 0; list-style: none; }
 .rooms li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-top: 1px solid var(--rule); }
 .rooms li span:last-child { white-space: nowrap; }
+.doubts { margin: 8px 0 0; padding-left: 14px; list-style: square; color: var(--ink); }
+.doubts li { padding: 2px 0; }
+.facts .files { margin: 8px 0 0; }
 .block.grow { display: flex; flex-direction: column; flex: 1 1 auto; }
 .spec {
   width: 100%; min-height: 340px; flex: 1 1 auto; resize: vertical; padding: 10px 12px;

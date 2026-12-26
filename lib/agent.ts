@@ -1,4 +1,5 @@
 import { area, extents, problems, SAMPLES, wallsOf, type Building } from './building';
+import { roomDoubts, RULES } from './outlines';
 import { roomsOf } from './rooms';
 
 /** Read the Numbers box (or anything the assistant sends): the building, or everything wrong with it. */
@@ -25,6 +26,8 @@ export function describe(b: Building, view: { roof: boolean; floors: number }, p
   return {
     building: b,
     levels: levelFacts(b),
+    rooms_measured: RULES.faces, // the page can also show them to the middle of the walls
+    rooms_to_check: b.levels.flatMap((lv) => roomDoubts(b, lv).map((d) => `${lv.name}: ${d}`)),
     outside_m: { width: +e.width.toFixed(2), depth: +e.depth.toFixed(2), height_ground_to_roof_top: +(e.height - e.ground).toFixed(2) },
     view: { roof_on: view.roof, floors_shown: view.floors, floors: b.levels.length },
     sample: page.sample,
