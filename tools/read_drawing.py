@@ -638,7 +638,7 @@ def see(job, pages, lines):
     os.replace(tmp, job.dir / 'seen.pdf')
 
 
-ROOM_NO = re.compile(r'([A-Z]{1,2}[-.]?|\d{1,2}[-.])?\d{1,4}[A-Z]?')  # G01, 201, 2.14, B-03
+ROOM_NO = re.compile(r'([A-Z]{1,2}[-.]?|\d{1,2}[-.])?\d{1,4}[A-Z]?|[A-Z0-9]{1,4}(-[A-Z0-9]{1,4}){0,2}-[A-Z]{0,4}\d{1,4}')  # G01, 201, 2.14, B-03, L2-GF-COM02
 CODE = re.compile(r'[B-DF-HJ-NP-TV-XZ ]+')  # capitals without a vowel are a door's or a cupboard's tag, not a name
 NOT_ROOMS = {'UP', 'DN', 'DOWN', 'VOID', 'PLAN', 'SCALE', 'NOTE', 'NOTES', 'NORTH', 'SECTION', 'ELEVATION', 'DETAIL', 'TYP', 'TYPICAL'}
 
