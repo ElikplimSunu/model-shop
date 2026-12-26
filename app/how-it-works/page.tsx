@@ -84,7 +84,7 @@ export default function HowItWorks() {
         <ul>
           <li>Scans, and PDFs whose text was turned into shapes. It needs a PDF exported from CAD, with real text in it.</li>
           <li>Curved walls and pitched roofs.</li>
-          <li>Which way a door swings. Doors are the weakest part of a reading, so check them first.</li>
+          <li>Doors with no swing drawn, such as sliding and folding ones, are often missed without AI. Doors are the weakest part of a reading, so check them first.</li>
           <li>Heights. A floor with no level mark is placed between its neighbours by guesswork, and the page says so.</li>
         </ul>
       </section>
