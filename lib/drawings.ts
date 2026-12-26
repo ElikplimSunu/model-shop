@@ -12,7 +12,7 @@ export const at = (id: string, ...file: string[]) => path.join(/*turbopackIgnore
 export const ID = /^[0-9a-z]{6,12}-[0-9a-f]{8}$/;
 
 export type Status = { place?: number; done?: boolean; error?: string | null; stage?: string; lines?: boolean; sent?: Record<string, number>; [k: string]: unknown };
-export type Kept = { id: string; name: string; state: 'waiting' | 'reading' | 'asks' | 'read' | 'failed'; place?: number; at: number; bytes: number; lines: boolean; sent: Record<string, number> | null };
+export type Kept = { id: string; name: string; state: 'waiting' | 'reading' | 'asks' | 'read' | 'failed'; place?: number; at: number; bytes: number; lines: boolean; sent: Record<string, number> | null; by?: string };
 
 const alive = (pid: number) => { if (!(pid > 0)) return false; try { process.kill(pid, 0); return true; } catch { return false; } }; // kill(0) would test our own group
 const pidOf = (id: string) => { try { return Number(readFileSync(at(id, 'pid'), 'utf8')) || 0; } catch { return 0; } };
@@ -21,6 +21,9 @@ const ids = () => (existsSync(JOBS) ? readdirSync(JOBS).filter((id) => ID.test(i
 
 /** What the uploaded file was called. */
 export function nameOf(id: string) { try { return readFileSync(at(id, 'name.txt'), 'utf8') || 'drawing.pdf'; } catch { return 'drawing.pdf'; } } // an upload cut short has none
+
+/** The access key it came in with through the API (lib/keys.ts), or null when it was opened on the page. */
+export function byOf(id: string): { key: string; name: string; dollars: number } | null { try { return JSON.parse(readFileSync(at(id, 'by.json'), 'utf8')); } catch { return null; } }
 
 export function statusOf(id: string): Status | null {
   if (!existsSync(at(id))) return null;
@@ -89,8 +92,9 @@ const hit = (pid: number, signal: NodeJS.Signals | 0) => { try { process.kill(-p
 
 function start(id: string, lines: boolean) {
   const log = openSync(at(id, 'log.txt'), 'a');
+  const by = byOf(id);
   // the job folder is passed as an argument; the script runs from the project, never from inside the upload's folder
-  const child = spawn(/*turbopackIgnore: true*/ process.env.UV_BIN ?? 'uv', ['run', '--quiet', path.join(/*turbopackIgnore: true*/ process.cwd(), 'tools', 'read_drawing.py'), at(id), ...(lines ? ['--lines'] : [])], {
+  const child = spawn(/*turbopackIgnore: true*/ process.env.UV_BIN ?? 'uv', ['run', '--quiet', path.join(/*turbopackIgnore: true*/ process.cwd(), 'tools', 'read_drawing.py'), at(id), ...(lines ? ['--lines'] : []), ...(by ? ['--cap', String(by.dollars)] : [])], {
     cwd: process.cwd(), detached: true, stdio: ['ignore', log, log], env: process.env,
   });
   closeSync(log);
@@ -155,6 +159,6 @@ export function kept(): Kept[] {
     const s = statusOf(id);
     const bytes = readdirSync(at(id)).reduce((n, f) => n + (statSync(at(id, f), { throwIfNoEntry: false })?.size ?? 0), 0);
     const state = s?.stage === 'queued' ? 'waiting' : !s?.done && pidOf(id) ? (asks(id, s) ? 'asks' : 'reading') : !s?.done || s.error || !existsSync(at(id, 'building.json')) ? 'failed' : 'read';
-    return { id, name: nameOf(id), state, place: s?.place, at: uploaded(id), bytes, lines: !!s?.lines, sent: s?.sent ?? null };
+    return { id, name: nameOf(id), state, place: s?.place, at: uploaded(id), bytes, lines: !!s?.lines, sent: s?.sent ?? null, by: byOf(id)?.name };
   }).sort((a, b) => b.at - a.at);
 }

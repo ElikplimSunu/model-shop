@@ -17,6 +17,8 @@ Written for the person who has to approve this app for a company's drawings. It 
 
 **What stays on the computer that runs the app.** The drawing file, the check pictures and the building, in a folder per drawing under `.drawings/`. The page lists them, with what was sent to whom. They stay until you delete them there, or for the number of days in `DRAWINGS_KEEP_DAYS` if you set it. Deleting removes the whole folder, not to the bin. It does not reach what was already sent to a model, files you downloaded, or backups of the computer (Time Machine, for example). The files are not encrypted by the app.
 
+**Drawings sent in by another program** ([the API](docs/API.md)) are read without AI, unless that program names an amount to spend and its key allows it. The page lists them with the others, under the name of the key.
+
 **How the no-AI way is kept honest.** The reader is started without a model and without a key. A test on every pull request reads a two-storey set with the network shut and fails if anything tries to connect. The first run on a new computer does download the Python packages the reader is made of; nothing about a drawing is in those requests.
 
 ## Everything else
@@ -36,4 +38,4 @@ The site at https://elikplimsunu.github.io/model-shop/ is plain files on GitHub 
 
 ## Not there yet
 
-No sign-in and no record of who did what. The app listens only to the computer it runs on for that reason. See the [open issues](https://github.com/ElikplimSunu/model-shop/milestones) under Ready for an organization.
+No sign-in for people and no record of who did what. The app listens only to the computer it runs on for that reason. See the [open issues](https://github.com/ElikplimSunu/model-shop/milestones) under Ready for an organization.
