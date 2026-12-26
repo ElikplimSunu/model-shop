@@ -186,12 +186,25 @@ def wall_weights(segs, fixtures, share=0.1):
     return {round(wt, 2) for a, b, wt, _ in segs} - {k for k, v in F.items() if v >= share * total} if total else set()
 
 
+def inside(w, o, near=0.3):
+    """The part of wall w that is in the building with outline o, or within 30 cm of it: None when under 40 cm is left."""
+    edges = [(o[i], o[(i + 1) % len(o)]) for i in range(len(o))]
+    def in_it(p):
+        odd = sum((a[1] > p[1]) != (b[1] > p[1]) and p[0] < a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]) for a, b in edges) % 2
+        return odd or any(seg_dist(p, *e) <= near for e in edges)
+    s = [p for p in _samples(w[0], w[1]) if in_it(p)]
+    if len(s) == len(_samples(w[0], w[1])):
+        return w
+    return ([round(v, 3) for v in s[0]], [round(v, 3) for v in s[-1]], *w[2:]) if s and math.dist(s[0], s[-1]) >= 0.4 else None
+
+
 def merge_into(lv, vec, strokes_=None, near=0.2):
     """Claude's level with the PDF's walls: outline unchanged; inside walls = the PDF's walls not on the outline, plus
     Claude's inside walls the PDF's do not cover. Openings on the outline keep their place; openings on inside walls
     follow their wall, or move to the nearest new wall running the same way."""
     o = lv['outline']
     edges = [(o[i], o[(i + 1) % len(o)]) for i in range(len(o))]
+    vec = [w for w in (inside(w, o) for w in vec) if w]  # a line drawn on past the outside would make the building bigger
     cand = [w for w in vec if _cover(w[0], w[1], edges, 0.15) < 0.6]  # Claude's own outside walls already stand there
     claude = [(w[0], w[1]) for w in lv.get('walls') or []]
     # PDF walls on Claude's walls only correct position and thickness: always taken. A PDF wall Claude did not read is
@@ -267,4 +280,6 @@ if __name__ == '__main__':  # self-check on a made-up plan: 10 m square, one wal
     assert abs(a[1] - 7.1) < 1e-6 and abs(a[0] + door['at'] - 2.0) < 1e-6, (out['walls'], door)  # door still starts at x 2
     assert merge_into(lv, walls, None)[1]['pdf_walls'] == 1  # without the stroke census: corrections only
     assert dark(0) and dark((0,)) and dark((0, 0, 0)) and dark((0, 0, 0, 1)) and not dark(0.6) and not dark((0, 0, 0, 0)) and not dark(None)
+    wide = merge_into({**lv, 'walls': [[[5, 0], [5, 10]]], 'openings': []}, [((5, -2), (5, 14), 0.2, (0.6,)), ((12, 3), (15, 3), 0.2, (0.6,))], segs)[0]['walls']
+    assert len(wide) == 1 and wide[0][0][1] >= -0.31 and wide[0][1][1] <= 10.31, wide  # cut at the outside; the one beyond it is gone
     print('pdf_walls self-check passed')
