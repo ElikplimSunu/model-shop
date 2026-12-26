@@ -20,6 +20,8 @@ CLOSE = 0.5  # gaps in the wall bodies up to twice this are closed to find the o
 GAP = 0.6, 1.9  # how wide a door is that shows only as a gap in its wall
 EPS = 1e-4  # what lands on a line between two steps counts as past it, on every computer
 OPEN = 4.0  # the widest window or door that joins two pieces of one wall
+SIDES = 'left', 'bottom', 'right', 'top'
+SHORT = 'the outline: it does not reach the outer grid lines'
 REACH = 1.5  # an outline further than this from the outermost grid lines is doubtful
 LONG = 2.0  # an inside wall this long may end in the open; a shorter one must meet something at both ends
 
@@ -628,9 +630,11 @@ def read(page, box, X0, Y0, ppm, span=None):
     maybe = [w for w, (_, out) in zip(walls, ok) if out]  # not built; the page can show them for a person to decide
     walls, sure = [w for w in walls if w not in maybe], [p for p, out in ok if not out]
     lines, openings, doubts = level_sides + walls, [], []
-    short = [side for side, off in zip(('left', 'bottom', 'right', 'top'), (abs(g - o) for g, o in zip(span or face.bounds, face.bounds))) if off > REACH]
-    if short:
-        doubts.append(f"the outline: it does not match the outer grid lines ({', '.join(short)})")
+    past = [(side, (g - o) * way) for side, g, o, way in zip(SIDES, span or face.bounds, face.bounds, (1, 1, -1, -1))]  # how far each side stands out past its grid line
+    if short := [side for side, by in past if by < -REACH]:
+        doubts.append(f"{SHORT} ({', '.join(short)})")
+    if wide := [side for side, by in past if by > REACH]:
+        doubts.append(f"the outline: it stands out past the outer grid lines ({', '.join(wide)})")
     doubts += [f'a door at {x:.1f}, {y:.1f}: its swing stands in no wall' for x, y in lost if face.buffer(0.5).contains(Point(x, y))]
 
     def opening(a, b, kind, **size):

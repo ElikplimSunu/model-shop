@@ -72,11 +72,39 @@ Today's result on the published floors in full:
 | outlined | 8 | 8 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
 | All | 64 | 64 | 0.97 | 0.98 | 0.98 | 0.95 | 0.98 |
 
+| How far off, in mm | Half are within | 95% are within | Missed | Not there |
+|---|---|---|---|---|
+| Walls | 0 | 0 | 138 of 9470 m | 0 m |
+| Doors and windows, the middle | 0 | 0 | 56 of 1400 | 22 |
+| Doors and windows, the width | 0 | 0 | | |
+
+**In millimetres.** The score only says whether a part was found. The second table says how far from its place it was put, taken every 10 cm along every wall. A CAD file holds exact lines, so what is found there is exact, once the place of the grid is right: until 26 December 2026 the grid was taken from the middle of its letters and not from its lines, which put everything 1.7 to 3.3 cm off. A drawing by hand, or a scan, is never that exact.
+
 **Words drawn as shapes** (*outlined*) scored 0 until 26 December 2026. They are now recognised on this computer first, and their numbers are believed only when a row of dimensions adds up to its total. Those eight drawings were in view while that was made; the fresh ones were not.
 
 **Printed in layer colours** (*coloured*) was added on the same day, after a real set printed that way gave no walls. So this style was made to fix a known fault, and a score of 1.00 on it says less than the others do. The *All* row counts it from then on.
 
 **Where it fails.** On hairline drawings it takes some wall faces and glass lines for each other. Where most windows are tagged it leaves out those that are not.
+
+## Scans
+
+`uv run --quiet tools/benchmark.py ours --scan 200` prints the same drawings, lays them on a pretend scanner (200 dots per inch, up to 1.6 degrees askew, with folds, uneven light, grain and dust, saved as JPEG) and reads the pictures. No text and no lines are left to go by.
+
+| Style | The published drawings | Fresh floors (201 to 208) |
+|---|---|---|
+| plain | 0.98 | 0.94 |
+| hatched | 0.94 | 0.98 |
+| solid | 0.83 | 0.86 |
+| busy | 0.82 | 0.88 |
+| bare | 0.66 | 0.66 |
+| patchy | 0.69 | 0.82 |
+| coloured | 0.68 | 0.66 |
+| outlined | 0.98 | 0.92 |
+| All | 0.82 | 0.84 |
+
+Every one of the 128 was read. The scan reader was made with the published drawings in view; nobody had looked at scans of the fresh floors. (The fresh floors were scored just before the grid was taken from its lines; no style of the published ones moved by 0.01 with that change.) On the published drawings, half of the walls that were found lie within 8 mm of their place, and 95% within 46 mm. A seventh of the wall length was missed, and a quarter of the doors and windows. At 150 dots per inch the loss is larger: 0.75 on four drawings that score 0.97 at 200.
+
+**No real scan has been read yet.** A real one has creases, stamps, pencil notes and copies of copies. Expect less than these numbers.
 
 **The reading with Claude has not been run here**, because it costs money. Results from other readers are welcome: open a pull request that adds a row, and say how many runs it took.
 

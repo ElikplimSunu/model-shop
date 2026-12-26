@@ -6,7 +6,7 @@
 
 The demo clinic is exported twice, with its text as text and as outlines, and must come back as the same building on the same grid
 at the same scale, also when its pages are stored on their side. A number read wrong has to be noticed by its sum, and the floor
-refused with the reason. A scan is refused in plain words. No API key and no cost.
+refused with the reason. Scans have their own test, tools/test_scans.py. No API key and no cost.
 """
 import argparse, contextlib, io, json, os, sys, tempfile
 from concurrent.futures import ProcessPoolExecutor
@@ -52,13 +52,6 @@ def on_its_side(path):  # the same sheets with their content turned and the page
     os.replace(str(path) + '.new', path)
 
 
-def as_scan(path):
-    doc = pdfium.PdfDocument(path)
-    pages = [p.render(scale=150 / 72).to_pil().convert('L') for p in doc]
-    doc.close()
-    pages[0].save(path, 'PDF', resolution=150, save_all=True, append_images=pages[1:])
-
-
 def middle_bay(look):  # the second of the three 6000s across is taken for an 8000
     def wrong(*a):
         out = look(*a)
@@ -69,7 +62,7 @@ def middle_bay(look):  # the second of the three 6000s across is taken for an 80
 
 CASES = {
     'text': ({},), 'outlines': ({'outlined': True},), 'outlines, pages on their side': ({'outlined': True}, on_its_side),
-    'one bay misread': ({'outlined': True}, None, middle_bay), 'a scan': ({}, as_scan),
+    'one bay misread': ({'outlined': True}, None, middle_bay),
 }
 
 if __name__ == '__main__':
@@ -97,9 +90,6 @@ if __name__ == '__main__':
     why, s, _ = got['one bay misread']
     assert '6000 + 8000 + 6000 does not come to the 18000 written beside it' in why, why
     print('ok  a number misread:', why)
-    why, *_ = got['a scan']
-    assert why.startswith('this PDF is a scan'), why
-    print('ok  a scan is refused:', why)
 
     # the sum itself, on a row of three bays of 5, 6 and 7 m at 10 points per metre
     gx, page = {'A': 0, 'B': 50, 'C': 110, 'D': 180}, type('Page', (), {})()

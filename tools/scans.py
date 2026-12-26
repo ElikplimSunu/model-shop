@@ -1,0 +1,415 @@
+"""Draws a scanned sheet again as lines, so that it can be measured like a drawing exported from CAD (used by tools/read_drawing.py).
+
+A scan is a picture. Each page is straightened, its words are read on this computer (tools/see_text.py), and the rest of its ink is
+thinned to the middle of each stroke and put together again as straight lines and parts of circles, each with the width it was drawn
+in. The PDF this writes shows the straightened scan; the lines lie under the picture and the words over it, both unseen, and every
+later step reads them as if they had been there all along. No AI model sees the drawing and nothing is sent.
+"""
+import io
+import math
+
+import numpy as np
+
+DPI = 300  # every page is worked on at this many dots per inch, whatever it was scanned at
+MM = DPI / 25.4
+INK, FAINT = 0.7, 0.82  # darker than the first share of the paper round it is ink, and so is anything darker than the second that hangs on to it
+PALE = 10  # of 255: how much darker than the paper on both its sides a pale line is, taken over its length
+LEAN = 8  # degrees: how far from straight a sheet may lie on the glass
+SOLID = 0.9 * MM  # ink wider than this is a filled shape, of which the edges count and not the middle
+
+
+def flat(grey):
+    """The picture with its paper evenly white. Shadows and yellowed paper change slowly; a fold is narrow, but wider than a line and paler than ink."""
+    import cv2
+
+    def paper(k, wide, soft):  # the picture without anything dark that is narrower than this
+        small = cv2.resize(grey, None, fx=1 / k, fy=1 / k, interpolation=cv2.INTER_AREA)
+        small = cv2.GaussianBlur(cv2.morphologyEx(small, cv2.MORPH_CLOSE, np.ones((wide, wide), np.uint8)), (0, 0), soft)
+        return cv2.resize(small, grey.shape[::-1], interpolation=cv2.INTER_LINEAR)
+    broad, close = paper(8, 25, 6), paper(2, round(MM * 0.7) | 1, 1)
+    under = np.where(close > 0.75 * broad, np.minimum(close, broad), broad)
+    return cv2.divide(grey, np.maximum(under, 40).astype(np.uint8), scale=255)
+
+
+def ink(white):
+    """Where there is ink on a flat picture, without specks of dust."""
+    import cv2
+    soft = cv2.GaussianBlur(white, (0, 0), 0.7)
+    on = (soft < FAINT * 255).astype(np.uint8)
+    n, label, stats, _ = cv2.connectedComponentsWithStats(on, connectivity=8)
+    good = np.bincount(label[soft < INK * 255], minlength=n) >= 3
+    good &= np.maximum(stats[:, 2], stats[:, 3]) >= 0.6 * MM
+    good[0] = False
+    return good[label].astype(np.uint8)
+
+
+def pale(white, on):
+    """Level and upright lines too pale to tell from the paper dot by dot, as a light grey or yellow pen leaves: along a few millimetres of one the noise of
+    the scan evens out and the line does not. The dots of ink are looked past, so this finds nothing where the ink itself has been found."""
+    import cv2
+    free = (cv2.GaussianBlur(white, (0, 0), 0.7) >= FAINT * 255).astype(np.float32)
+    free = cv2.erode(free, np.ones((9, 9), np.uint8))
+    out, long, aside = np.zeros_like(on), round(3.5 * MM) | 1, 5
+    for way in ((long, 1), (1, long)):
+        share = cv2.blur(free, way)
+        even = cv2.blur(white * free, way) / np.maximum(share, 0.01)
+        even[share < 0.35] = 255
+        beside = lambda d: np.minimum(np.roll(even, d, 0 if way[1] == 1 else 1), np.roll(even, -d, 0 if way[1] == 1 else 1)) - even
+        near = beside(aside)
+        line = ((near > PALE) & (beside(12) < 1.5 * near) & (share >= 0.35)).astype(np.uint8)  # what still grows paler further off is a fold
+        half = np.ones([max(1, k // 2) for k in way[::-1]], np.uint8)  # a line half as long as that still shows
+        beside_ink = cv2.dilate(cv2.morphologyEx(on, cv2.MORPH_OPEN, half), np.ones([1 if k > 1 else 15 for k in way[::-1]], np.uint8))  # where a dark line's own soft edge would pass for one
+        out |= cv2.morphologyEx(line, cv2.MORPH_OPEN, half) & (1 - beside_ink)
+    long = [sum(int(max(b[2], b[3])) for way in ((round(15 * MM), 1), (1, round(15 * MM)))
+                for b in cv2.connectedComponentsWithStats(cv2.morphologyEx(v, cv2.MORPH_OPEN, np.ones(way, np.uint8)))[2][1:]) for v in (out, on)]
+    return out if long[0] > 0.25 * long[1] else np.zeros_like(on)  # a sheet with no pale pen has only stray bits of this: dashes of its grid, the edge of a fold
+
+
+def clean(white, on):
+    """The picture with nothing on it but its ink: a speck of dust beside a figure would make it another figure, or another size."""
+    import cv2
+    return np.where(cv2.dilate(on, np.ones((3, 3), np.uint8)) > 0, white, 255).astype(np.uint8)
+
+
+def lean(on):
+    """How many degrees the sheet lies turned, from its longest straight lines; 0 when they do not agree on it."""
+    lines = []
+    for P in chains(thinned(on)):
+        pieces(P, lines, [])
+    L = mended(lines, 7)
+    a, long = (np.degrees(np.arctan2(L[:, 3] - L[:, 1], L[:, 2] - L[:, 0])) + 45) % 90 - 45, np.hypot(L[:, 2] - L[:, 0], L[:, 3] - L[:, 1])
+    keep = (np.abs(a) < LEAN) & (long > 15 * MM)
+    if not keep.any() or long[keep].sum() < 0.4 * long[long > 15 * MM].sum():
+        return 0.0
+    order = np.argsort(a[keep])
+    a, long = a[keep][order], long[keep][order]
+    return float(a[np.searchsorted(np.cumsum(long), long.sum() / 2)])
+
+
+def straight(grey):
+    """The page turned so that its lines run level, and by how many degrees."""
+    import cv2
+    h, w = grey.shape
+    edge = int(np.median(np.r_[grey[::50, 5], grey[::50, -5], grey[5, ::50], grey[-5, ::50]]))
+    turned = lambda a: cv2.warpAffine(grey, cv2.getRotationMatrix2D((w / 2, h / 2), a, 1), (w, h), flags=cv2.INTER_CUBIC, borderValue=edge)
+    a = lean(ink(flat(grey)))
+    if abs(a) < 0.02:
+        return grey, 0.0
+    out = turned(a)
+    more = lean(ink(flat(out)))  # a second look, now that no line runs in steps
+    return (out, a) if abs(more) < 0.02 else (turned(a + more), a + more)
+
+
+def thinned(on):
+    """The middle lines of the ink, one dot wide (Zhang and Suen's way, looking only at dots still there)."""
+    B = np.pad(on, 1).astype(np.uint8)
+    W, flat = B.shape[1], B.ravel()
+    round_ = np.array([-W, -W + 1, 1, W + 1, W, W - 1, -1, -W - 1])  # clockwise from the one above
+    at = np.flatnonzero(flat)
+    while True:
+        gone = 0
+        for first in (True, False):
+            edge = at[(flat[at - W] & flat[at + W] & flat[at - 1] & flat[at + 1]) == 0]
+            P = flat[edge[None, :] + round_[:, None]]
+            n, turns = P.sum(0), ((P == 0) & (np.roll(P, -1, 0) == 1)).sum(0)
+            a, b, c, d = P[0], P[2], P[4], P[6]
+            ends = (a & b & c, b & c & d) if first else (a & b & d, a & c & d)
+            drop = edge[(n >= 2) & (n <= 6) & (turns == 1) & (ends[0] == 0) & (ends[1] == 0)]
+            flat[drop] = 0
+            gone += len(drop)
+            at = at[flat[at] == 1]
+        if not gone:
+            break
+    for a, b, others in ((-W, 1, (-1, W, W - 1)), (1, W, (-W, -1, -W - 1)), (W, -1, (1, -W, -W + 1)), (-1, -W, (W, 1, W + 1))):  # the steps of a slanted line: a dot at the inside of a corner is one too many
+        at = np.flatnonzero(flat)
+        flat[at[((flat[at + a] & flat[at + b]) == 1) & (sum(flat[at + o] for o in others) == 0)]] = 0
+    return B[1:-1, 1:-1]
+
+
+def chains(thin):
+    """The middle lines cut apart where they meet: each an array of dots (x, y) from one end to the other."""
+    import cv2
+    near = cv2.filter2D(thin, cv2.CV_8U, np.ones((3, 3), np.uint8), borderType=cv2.BORDER_CONSTANT)
+    y, x = np.nonzero(thin & (near <= 3))  # a dot, the one before it and the one after
+    alone = np.zeros_like(thin); alone[y, x] = 1
+    left, out = {(int(a), int(b)) for a, b in zip(x, y)}, []
+    round_ = ((1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1))
+
+    def walk(p):
+        line = [p]
+        while True:
+            q = next(((p[0] + dx, p[1] + dy) for dx, dy in round_ if (p[0] + dx, p[1] + dy) in left), None)
+            if q is None:
+                return line
+            left.discard(q); line.append(q); p = q
+    for p in zip(x.tolist(), y.tolist()):
+        if p in left:
+            left.discard(p)
+            one = walk(p)
+            out.append(np.array(walk(p)[:0:-1] + one, float))
+    return out
+
+
+def ring(P):
+    """The circle that fits some dots best: middle, radius, and how far the worst is off."""
+    at = P.mean(0)
+    Q = P - at
+    fit = np.linalg.lstsq(np.c_[2 * Q, np.ones(len(Q))], (Q ** 2).sum(1), rcond=None)[0]
+    r = math.sqrt(max(0, fit[2] + fit[:2] @ fit[:2]))
+    return fit[:2] + at, r, float(np.abs(np.hypot(*(Q - fit[:2]).T) - r).max())
+
+
+def pieces(P, lines, arcs, off=1.3):
+    """A chain of dots as straight lines and parts of circles, no dot further than `off` from them."""
+    if len(P) < 4:
+        return
+    chord = P[-1] - P[0]
+    long = math.hypot(*chord)
+    away = np.abs((P[:, 0] - P[0, 0]) * chord[1] - (P[:, 1] - P[0, 1]) * chord[0]) / long if long > 2 else np.hypot(*(P - P[0]).T)
+    if long > 2:
+        for part, near in ((P, off), (P[5:-5], 0.8)) if len(P) >= 18 else ((P, off),):  # the second: straight but for its ends, which bend to the stroke they meet
+            at = part.mean(0)
+            u = np.linalg.svd(part - at, full_matrices=False)[2][0]
+            away_ = np.abs((P - at) @ (-u[1], u[0]))
+            if away_.max() <= max(off, 4 * (part is not P)) and np.abs((part - at) @ (-u[1], u[0])).max() <= near:
+                s = (P - at) @ u
+                lines.append((*(at + u * s.min()), *(at + u * s.max())))
+                return
+    if len(P) >= 12:
+        c, r, worst = ring(P)
+        if worst <= (off * 1.2 if len(P) > 5 * MM else 0.8) and r < 600 * MM:  # so short a piece round a corner would pass for a circle
+            a = np.unwrap(np.arctan2(P[:, 1] - c[1], P[:, 0] - c[0]))
+            if abs(a[-1] - a[0]) > math.radians(12):
+                arcs.append((c[0], c[1], r, a[0], a[-1]))
+                return
+    k = int(np.argmax(away))
+    k = k if 2 <= k <= len(P) - 3 else len(P) // 2
+    pieces(P[:k + 1], lines, arcs, off); pieces(P[k:], lines, arcs, off)
+
+
+def mended(L, gap, solid=None):
+    """Lines that go on in one another across a gap put together, the longest first: a stroke is cut wherever another meets it. solid: filled
+    shapes, such as columns, which a line goes on behind."""
+    L = np.array(L, float).reshape(-1, 4)
+    L = L[np.any(L[:, :2] != L[:, 2:], axis=1)]
+    size = np.hypot(L[:, 2] - L[:, 0], L[:, 3] - L[:, 1])
+    L, size = L[np.argsort(-size)], np.sort(size)[::-1]
+    free, out = np.ones(len(L), bool), []
+    for i in range(len(L)):
+        if not free[i]:
+            continue
+        free[i] = False
+        mine = [i]
+        a, z = L[i, :2], L[i, 2:]
+        while True:
+            u = (z - a) / math.hypot(*(z - a)); n = np.array([-u[1], u[0]])
+            j = np.flatnonzero(free)
+            A, Z = L[j, :2] - a, L[j, 2:] - a
+            slack = 2.2
+            close = (np.abs(A @ n) < slack) & (np.abs(Z @ n) < slack)
+            j, A, Z = j[close], A[close], Z[close]
+            s, e, far = np.minimum(A @ u, Z @ u), np.maximum(A @ u, Z @ u), math.hypot(*(z - a))
+            take = (s < far + gap) & (e > -gap)
+            if solid is not None:
+                for i_ in np.flatnonzero(~take & (s < far + 15 * MM) & (e > -15 * MM)):
+                    p, q = (far, s[i_]) if s[i_] > far else (e[i_], 0)
+                    at = np.round(a + np.linspace(p + 6, q - 6, 12)[:, None] * u).astype(int)
+                    take[i_] = solid[np.clip(at[:, 1], 0, solid.shape[0] - 1), np.clip(at[:, 0], 0, solid.shape[1] - 1)].all()
+            if not take.any():
+                break
+            free[j[take]] = False
+            mine += j[take].tolist()
+            P, w = L[mine].reshape(-1, 2), np.repeat(size[mine], 2)
+            at = (P * w[:, None]).sum(0) / w.sum()
+            u = np.linalg.svd((P - at) * np.sqrt(w)[:, None], full_matrices=False)[2][0]
+            t = (P - at) @ u
+            a, z = at + u * t.min(), at + u * t.max()
+        out.append((*a, *z))
+    return np.array(out).reshape(-1, 4)
+
+
+def dashed(L, on):
+    """Which lines are the dashes of a broken line: four or more short ones in a row, most of which touch nothing. Pale dashes get lost, so the gaps may be wide."""
+    size = np.hypot(L[:, 2] - L[:, 0], L[:, 3] - L[:, 1])
+    short = (size < 9 * MM) & (size > 0.5 * MM)
+    U = (L[:, 2:] - L[:, :2]) / size[:, None]
+    N = np.c_[-U[:, 1], U[:, 0]]
+
+    def blank(P):
+        P = np.round(P).astype(int)
+        return on[np.clip(P[:, 1], 0, on.shape[0] - 1), np.clip(P[:, 0], 0, on.shape[1] - 1)] == 0
+    free = short.copy()
+    for end, way in ((L[:, :2], -1), (L[:, 2:], 1)):
+        for ahead, aside in ((8, 0), (7, 4), (7, -4), (-2, 9), (-2, -9)):
+            free &= blank(end + way * ahead * U + aside * N)
+    yes = np.zeros(len(L), bool)
+    for i in np.flatnonzero(short & (size > 1.5 * MM)):
+        if yes[i]:
+            continue
+        a, u = L[i, :2], U[i]
+        u = np.round(u) if np.abs(u).min() < 0.05 else u  # so short a line does not say its own direction well
+        n = np.array([-u[1], u[0]])
+        near = np.flatnonzero((np.abs((L[:, :2] - a) @ n) < 3.5) & (np.abs((L[:, 2:] - a) @ n) < 3.5) & short)
+        s = np.sort(np.c_[(L[near, :2] - a) @ u, (L[near, 2:] - a) @ u], axis=1)
+        order = np.argsort(s[:, 0])
+        near, s = near[order], s[order]
+        for run in np.split(near, np.flatnonzero(s[1:, 0] - s[:-1, 1] > 90 * MM) + 1):
+            if i in run and len(run) >= 4 and free[run].mean() > 0.5:
+                yes[run] = True
+    return yes
+
+
+def squared(L, reach=8):
+    """Lines that are level or upright but for a dot or two made exactly so, and their ends drawn on to the line they stop at: a stroke's
+    middle line bends away and ends short where it meets another."""
+    L = L.copy()
+    D = np.abs(L[:, 2:] - L[:, :2])
+    level, plumb = (D[:, 1] <= 3) & (D[:, 0] > 8), (D[:, 0] <= 3) & (D[:, 1] > 8)
+    for which, k in ((level, 1), (plumb, 0)):
+        L[which, k] = L[which, k + 2] = (L[which, k] + L[which, k + 2]) / 2
+    for mine, other, k in ((level, plumb, 0), (plumb, level, 1)):  # k: the way these lines run
+        O = L[other]
+        if not len(O):
+            continue
+        lo, hi = np.minimum(O[:, 1 - k], O[:, 3 - k]) - reach, np.maximum(O[:, 1 - k], O[:, 3 - k]) + reach
+        for i in np.flatnonzero(mine):
+            for e in (k, k + 2):
+                far = np.where((lo <= L[i, 1 - k]) & (L[i, 1 - k] <= hi), np.abs(O[:, k] - L[i, e]), 99)
+                j = int(np.argmin(far))
+                if far[j] <= reach and abs(O[j, k] - L[i, (k + 2) if e == k else k]) > 6:
+                    L[i, e] = O[j, k]
+    return L
+
+
+def doubled(L, white):
+    """Two lines so close together that their ink runs into one, as the glass of a window does, told apart by the paler middle: two where there was one. Beside the lines, whether each is one of two."""
+    import cv2
+    out, two, across = [], [], np.arange(-6, 6.01, 0.5)
+    for x0, y0, x1, y1 in L:
+        long = math.hypot(x1 - x0, y1 - y0)
+        if long > 3 * MM:
+            u, v = (x1 - x0) / long, (y1 - y0) / long
+            t = np.linspace(0.04, 0.96, min(400, int(long)))[None, :]
+            X, Y = x0 + (x1 - x0) * t - v * across[:, None], y0 + (y1 - y0) * t + u * across[:, None]
+            dark = 255 - cv2.remap(white, X.astype(np.float32), Y.astype(np.float32), cv2.INTER_LINEAR).astype(float)
+            dark = np.percentile(dark, 20, axis=1)  # not the middle one: the dashes of a grid line may fill the gap for more than half of the way
+            a, b = int(np.argmax(dark[:12])), 13 + int(np.argmax(dark[13:]))
+            low = a + int(np.argmin(dark[a:b + 1]))
+            if across[b] - across[a] >= 2.5 and dark[low] < 0.85 * min(dark[a], dark[b]) and min(dark[a], dark[b]) > 0.5 * max(dark[a], dark[b]) and 0 < a and b < len(across) - 1:
+                out += [(x0 - v * d, y0 + u * d, x1 - v * d, y1 + u * d) for d in (across[a], across[b])]
+                two += [True, True]
+                continue
+        out.append((x0, y0, x1, y1)); two.append(False)
+    return np.array(out).reshape(-1, 4), two
+
+
+def rejoined(arcs):
+    """Parts of one circle put together again."""
+    out = []
+    for x, y, r, a, z in sorted(arcs, key=lambda c: -abs(c[4] - c[3]) * c[2]):
+        a, z = min(a, z), max(a, z)
+        for o in out:
+            if math.hypot(o[0] - x, o[1] - y) < 0.06 * o[2] + 1.5 and abs(o[2] - r) < 0.05 * o[2] + 1.5:
+                turn = 2 * math.pi * round(((o[3] + o[4]) - (a + z)) / 4 / math.pi)
+                if a + turn < o[4] + 0.35 and z + turn > o[3] - 0.35:
+                    o[3], o[4] = min(o[3], a + turn), max(o[4], z + turn)
+                    break
+        else:
+            out.append([x, y, r, a, z])
+    return [c if c[4] - c[3] < 2 * math.pi - 0.3 else [*c[:3], 0, 2 * math.pi] for c in out]
+
+
+def traced(white, on, words):
+    """The ink of a page as (lines, arcs, edges of filled shapes): x0, y0, x1, y1, width and x, y, radius, from, to, width, all in dots."""
+    import cv2
+    on = on.copy()
+    n, label, box, _ = cv2.connectedComponentsWithStats(on, connectivity=8)
+    letters = np.zeros(n, bool)
+    for l, t, r, b in words:  # the letters go, and a line that runs through between them stays
+        near = np.unique(label[max(0, int(t) - 1):int(b) + 2, max(0, int(l) - 1):int(r) + 2])
+        x, y, w, h = box[near, :4].T
+        letters[near[(x >= l - 4) & (y >= t - 4) & (x + w <= r + 5) & (y + h <= b + 5)]] = True
+    letters[0] = False
+    on[letters[label]] = 0
+    k = int(SOLID) | 1
+    solid = cv2.morphologyEx(on, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (k, k)))
+    faint = pale(white, on)
+    on |= faint
+    edges = []
+    for ring_ in cv2.findContours(solid, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)[0]:
+        q = cv2.approxPolyDP(ring_, 1.8, True).reshape(-1, 2).astype(float)
+        if len(q) >= 3:
+            edges += [(*a, *b) for a, b in zip(q, np.roll(q, -1, 0)) if math.dist(a, b) > MM]
+    solid = cv2.dilate(solid, np.ones((9, 9), np.uint8))
+    on[solid > 0] = 0
+    lines, arcs = [], []
+    for P in chains(thinned(on)):
+        pieces(P, lines, arcs)
+    lines = mended(lines, 16 if faint.any() else 10, solid)  # a pale line is not seen near ink, so it ends further from what it meets
+    lines = lines[np.hypot(lines[:, 2] - lines[:, 0], lines[:, 3] - lines[:, 1]) > 0.5 * MM]
+    lines = lines[~dashed(lines, on)]  # grid lines and hidden edges: nothing is measured from them, and inside a wall they would pass for its hatching
+
+    lines, two = doubled(squared(lines, 16 if faint.any() else 8), white)
+    dark = np.clip(1 - white / 255 - 0.06, 0, None)
+
+    def width(x, y, nx, ny):  # all the ink across the stroke, from some places along it, most of which a wall takes up even where windows break it: that stays the same however blurred it is
+        d = np.arange(-4, 5)[:, None]
+        q = np.clip(np.round(y + ny * d).astype(int), 0, on.shape[0] - 1), np.clip(np.round(x + nx * d).astype(int), 0, on.shape[1] - 1)
+        return max(0.4, float(np.percentile(dark[q].sum(0), 75)))
+    t = np.linspace(0.05, 0.95, 15)
+
+    def of_line(x0, y0, x1, y1):
+        long = math.hypot(x1 - x0, y1 - y0)
+        return width(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, (y0 - y1) / long, (x1 - x0) / long)
+
+    def of_arc(x, y, r, a, z):
+        c, k = np.cos(a + (z - a) * t), np.sin(a + (z - a) * t)
+        return width(x + r * c, y + r * k, c, k)
+    if faint.any():  # each layer in its own colour: how dark a line is says nothing of how thick it was drawn
+        of_line = of_arc = lambda *_: 2.0
+    lines = [(*l, of_line(*l) / (2 if b else 1)) for l, b in zip(lines, two)]  # what lies across one of two is the ink of both
+    arcs = [(*c, of_arc(*c)) for c in rejoined(arcs) if c[2] > 0.8 * MM]
+    return lines, arcs, mended(edges, 3) if edges else []
+
+
+def redraw(source, out, note=lambda i, words, lines, turned: None):
+    """Write `out`: the scan `source` straightened, with its lines and its words in it. Gives the words found on each page."""
+    import pypdfium2 as pdfium
+    from PIL import Image
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen import canvas
+
+    import see_text
+    doc, buf, told = pdfium.PdfDocument(source), io.BytesIO(), []
+    c, k = canvas.Canvas(buf), 72 / DPI
+    for i in range(len(doc)):
+        page = doc[i]
+        scale = min(DPI / 72, see_text.MOST / max(page.get_size()))
+        grey = np.asarray(page.render(scale=scale).to_pil().convert('RGB')).min(axis=2)  # a pale colour is dark in one of its three parts
+        page.close()
+        grey, turned = straight(grey)
+        white = flat(grey)
+        on = ink(white)
+        look = lambda: see_text.words_in(Image.fromarray(clean(white, on)), scale)
+        words = look()
+        if sum(w['up'] for w in words) > 0.7 * len(words) > 3:  # it lay on its side
+            grey, white, on = (np.ascontiguousarray(np.rot90(v, 3)) for v in (grey, white, on))
+            words = look()
+        lines, arcs, edges = traced(white, on, [(w['l'], w['t'], w['r'], w['b']) for w in words])
+        h, w = grey.shape
+        k = 1 / scale
+        c.setPageSize((w * k, h * k))
+        up = lambda y: (h - y) * k
+        c.setStrokeGray(0)
+        for x0, y0, x1, y1, wide in [*lines, *((*e, 0.7 / k) for e in edges)]:
+            c.setLineWidth(wide * k); c.line((x0 + 0.5) * k, up(y0 + 0.5), (x1 + 0.5) * k, up(y1 + 0.5))
+        for x, y, r, a, z, wide in arcs:
+            c.setLineWidth(wide * k); x += 0.5; y += 0.5
+            c.arc((x - r) * k, up(y + r), (x + r) * k, up(y - r), -math.degrees(z), math.degrees(z - a))
+        c.drawImage(ImageReader(Image.fromarray(grey)), 0, 0, w * k, h * k)
+        c.showPage()
+        told.append((words, scale))
+        note(i, len(words), len(lines) + len(arcs) + len(edges), turned)
+    c.save()
+    doc.close()
+    return see_text.add_text(buf.getvalue(), out, told=told)
