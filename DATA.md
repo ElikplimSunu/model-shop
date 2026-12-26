@@ -30,6 +30,10 @@ Written for the person who has to approve this app for a company's drawings. It 
 
 How long Modal, NVIDIA, Hugging Face and Otari keep what they receive has not been checked for this page.
 
+## The public copy
+
+The site at https://elikplimsunu.github.io/model-shop/ is plain files on GitHub Pages. It has no server, no key and no upload: it cannot read a drawing or make an object. Its buildings stay in your browser. The assistant there talks from your browser straight to the AI provider you connect, and keeps that key in your browser's storage for `elikplimsunu.github.io`. Every site on that address shares that storage, so press **Delete setup** in the assistant's AI model settings when you are done. GitHub sees each visitor's address, as any web host does.
+
 ## Not there yet
 
 No sign-in, no record of who did what, and no protection against a PDF made to attack the reader. The app listens only to the computer it runs on for that reason. See the [open issues](https://github.com/ElikplimSunu/model-shop/milestones) under Ready for an organization.
