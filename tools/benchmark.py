@@ -8,16 +8,17 @@
     uv run --quiet tools/benchmark.py score <folder>          # scores <folder>/<name>.json against the answers
     uv run --quiet tools/benchmark.py score <folder> --show report.html     # and draws where each floor went wrong
     uv run --quiet tools/benchmark.py ours                    # reads them all with our own reader, no AI, and scores that
+    uv run --quiet tools/benchmark.py ours --scan 200          # the same from scans of them, folded and askew, at so many dots per inch
     uv run --quiet tools/benchmark.py ours --floors 101-108    # the same on other floors, drawn on the spot: any numbers will do
 
 benchmark/README.md says what an answer looks like and how the score is worked out.
 """
-import html, json, math, random, subprocess, sys, tempfile
+import html, json, math, random, subprocess, sys, tempfile, threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from shapely import unary_union
-from shapely.geometry import LineString, Polygon
+from shapely.geometry import LineString, Point, Polygon
 
 from draw_building import PENS
 
@@ -168,6 +169,48 @@ def f1(hit_r, all_r, hit_g, all_g):
     return 2 * r * p / (r + p) if r + p else 0.0
 
 
+def off(R, G):
+    """How far off, in millimetres, are the parts that were found: every 10 cm of every wall, outside walls too, from the middle line of the wall read there; the
+    middle of each door and window; and its width. And metres of wall missed, and read where there is none."""
+    out = {'walls': [], 'places': [], 'widths': []}
+    r, g = segments(R), segments(G)
+    read = unary_union([LineString(w) for w in g])
+    for a, z in r:
+        n = max(1, int(math.dist(a, z) / 0.1))
+        away = [read.distance(Point(a[0] + (z[0] - a[0]) * i / n, a[1] + (z[1] - a[1]) * i / n)) for i in range(n + 1)]
+        out['walls'] += [d * 1000 for d in away if d <= WALL_NEAR]
+    for kind in ('door', 'window'):
+        wide = lambda lv: [o['width'] for o in lv.get('openings') or [] if (o.get('kind') or ('window' if o.get('sill') else 'door')) == kind]
+        P, Q = spots(R, kind), spots(G, kind)
+        for i, j in pairs(P, Q)[0]:
+            out['places'].append(math.dist(P[i], Q[j]) * 1000)
+            out['widths'].append(abs(wide(R)[i] - wide(G)[j]) * 1000)
+    long = lambda lost: sum(math.dist(*w) for w in lost)
+    return out, long(cover(r, g)[2]), long(cover(g, r)[2])
+
+
+def in_mm(floors):
+    """The same as a table, for floors as (true one, what was read or None)."""
+    all_, missed, extra, spots_ = {'walls': [], 'places': [], 'widths': []}, 0, 0, [0, 0, 0]
+    for R, G in floors:
+        for kind in ('door', 'window'):
+            P, Q = spots(R, kind), spots(G, kind) if G else []
+            spots_ = [a + b for a, b in zip(spots_, (len(P), *map(len, pairs(P, Q)[1:])))]
+        if not G:
+            missed += sum(math.dist(*w) for w in segments(R))
+            continue
+        one, m, e = off(R, G)
+        missed, extra = missed + m, extra + e
+        for k in all_:
+            all_[k] += one[k]
+    share = lambda v, q: f'{sorted(v)[min(len(v) - 1, int(q * len(v)))]:.0f}' if v else '-'
+    total = sum(math.dist(*w) for R, _ in floors for w in segments(R))
+    return '\n'.join(['| How far off, in mm | Half are within | 95% are within | Missed | Not there |', '|---|---|---|---|---|',
+                      f"| Walls | {share(all_['walls'], 0.5)} | {share(all_['walls'], 0.95)} | {missed:.0f} of {total:.0f} m | {extra:.0f} m |",
+                      f"| Doors and windows, the middle | {share(all_['places'], 0.5)} | {share(all_['places'], 0.95)} | {spots_[1]} of {spots_[0]} | {spots_[2]} |",
+                      f"| Doors and windows, the width | {share(all_['widths'], 0.5)} | {share(all_['widths'], 0.95)} | | |"])
+
+
 def rooms_of(b, lv):
     t = b.get('wallThickness', 0.2)
     o = lv['outline']
@@ -200,7 +243,7 @@ def score_floor(ref, got):
 
 
 def score(folder, show=None):
-    results, pictures = {}, []
+    results, pictures, both = {}, [], []
     for name in names():
         ref = json.loads((HOME / 'answers' / f"{name.split('-')[0]}.json").read_text())
         try:
@@ -212,11 +255,13 @@ def score(folder, show=None):
             print(f'{name}: the answer is not in the right form ({type(e).__name__}: {e}), so it counts as not read')
             results[name], wrong = score_floor(ref, None)
         pictures.append((name, ref, wrong, results[name]))
+        both.append((ref['levels'][0], got['levels'][0] if results[name]['read'] else None))
     mean = lambda rows, k: sum(r[k] for r in rows) / len(rows)
     lines = ['| Style | Floors | Read | Score | Walls | Doors | Windows | Rooms |', '|---|---|---|---|---|---|---|---|']
     for style in [*STYLES, 'All']:
         rows = [r for n, r in results.items() if style in ('All', n.split('-')[1])]
         lines.append(f"| {style} | {len(rows)} | {sum(r['read'] for r in rows)} | " + ' | '.join(f'{mean(rows, k):.2f}' for k in ('score', 'walls', 'doors', 'windows', 'rooms')) + ' |')
+    lines += ['', in_mm(both)]
     print('\n'.join(lines))
     if show:
         Path(show).write_text(report(pictures))
@@ -247,14 +292,21 @@ def report(pictures):
 
 # ---------- our own reader ----------
 
-def ours(keep=None):
+def ours(keep=None, dpi=None):
     """Reads every drawing with tools/read_drawing.py and no AI, from the PDF alone, as an upload is read."""
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(keep or tmp).resolve(); out.mkdir(exist_ok=True)
+        one_at_a_time = threading.Lock()
 
         def one(name):
             job = Path(tmp) / f'job-{name}'; job.mkdir()
-            (job / 'input.pdf').write_bytes((HOME / 'drawings' / f'{name}.pdf').read_bytes())
+            if dpi:
+                import pretend_scan
+                k = sorted(names()).index(name)
+                with one_at_a_time:  # the PDF library takes no two threads
+                    pretend_scan.scan(HOME / 'drawings' / f'{name}.pdf', job / 'input.pdf', dpi, turn=(1.2, -0.7, 0.4, -1.6)[k % 4], seed=k, colour='-coloured' in name)
+            else:
+                (job / 'input.pdf').write_bytes((HOME / 'drawings' / f'{name}.pdf').read_bytes())
             subprocess.run([sys.executable, str(ROOT / 'tools/read_drawing.py'), str(job), '--lines', '--yes'], capture_output=True)
             if (job / 'building.json').exists():
                 (out / f'{name}.json').write_bytes((job / 'building.json').read_bytes())
@@ -277,7 +329,7 @@ if __name__ == '__main__':
     elif what == 'score' and len(sys.argv) > 2:
         score(sys.argv[2], sys.argv[4] if '--show' in sys.argv else None)
     elif what == 'ours':
-        table, floors = ours(sys.argv[sys.argv.index('--keep') + 1] if '--keep' in sys.argv else None)
+        table, floors = ours(sys.argv[sys.argv.index('--keep') + 1] if '--keep' in sys.argv else None, int(sys.argv[sys.argv.index('--scan') + 1]) if '--scan' in sys.argv else None)
         if '--save' in sys.argv:
             (HOME / 'results.json').write_text(json.dumps({'reader': 'tools/read_drawing.py --lines', 'floors': floors}, indent=1) + '\n')
         if '--check' in sys.argv:  # the published result, on this computer too

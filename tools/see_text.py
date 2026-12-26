@@ -148,8 +148,13 @@ def look(im, k=1):
 def words(page):
     """The writing on a page (pypdfium2's), in dots of the picture it was read from: dicts with text, its ink's l, t, r and b, size, up and foot."""
     scale = min(DPI * CLOSER / 72, MOST / max(page.get_size()))
+    return words_in(page.render(scale=scale).to_pil(), scale), scale
+
+
+def words_in(im, scale):
+    """The same from a picture of the page, of `scale` dots to a point."""
     out, k = [], 1 / scale
-    for text, l, t, r, b, up in look(page.render(scale=scale).to_pil(), CLOSER):
+    for text, l, t, r, b, up in look(im, CLOSER):
         text = plain(text)
         if not text:
             continue
@@ -167,7 +172,7 @@ def words(page):
             w['size'] = size
     for w in out:
         w['foot'] = (w['r'] if w['up'] else w['b']) - (0.21 * w['size'] * scale if w['tail'] else 0)
-    return out, scale
+    return out
 
 
 def plain(text):
@@ -186,16 +191,16 @@ def scanned(path):
     return out
 
 
-def add_text(source, out, note=lambda i, found: None):
+def add_text(source, out, note=lambda i, found: None, told=None):
     """Write `out`: the PDF `source` with the words that can be seen on its pages laid over them as text nobody sees, as a searchable scan has.
-    Gives the number of words on each page."""
+    Gives the number of words on each page. told: what words() gives for each page, when that is known already."""
     import pypdfium2 as pdfium
     import pypdfium2.raw as raw
     doc = pdfium.PdfDocument(source)
     font, counts = raw.FPDFText_LoadStandardFont(doc, b'Helvetica'), []
     for i in range(len(doc)):
         page = doc[i]
-        found, scale = words(page)
+        found, scale = told[i] if told else words(page)
         W, H = (round(v * scale) for v in page.get_size())
 
         def at(x, y):  # from the picture to the page's own coordinates, whichever way round the page is

@@ -48,7 +48,7 @@ export default function AddDrawings({ all, sending, stays, setStays, readers, no
         <input type="file" multiple accept="application/pdf,.pdf,.dxf,.dwg" className="sr-only" disabled={!!sending}
           onChange={(e) => { upload([...e.target.files ?? []]); e.target.value = ''; }} />
         <strong>{sending || (all ? 'Choose drawing sets (PDF or DXF)' : 'Choose a drawing set (PDF or DXF)')}</strong>
-        <small>CAD drawings, not scans. {all ? 'Choose as many as you like.' : 'Several can wait in line.'}</small>
+        <small>{here ? 'A scan works too, with more to check.' : 'CAD drawings, not scans.'} {all ? 'Choose as many as you like.' : 'Several can wait in line.'}</small>
       </label>
       {here ? (
         <p className="hint">{noAi && 'No AI is set up in this copy of the app. '}Nothing is sent anywhere, and it is free. Walls, doors and windows are measured from the drawing&apos;s own lines, with no AI. Each plan needs a title, such as First floor plan, and its dimensions. Where the file holds its words as shapes they are recognised first, which takes some 10 seconds a page. Expect more to correct: on real plans it misses about half the doors, takes some desks and stairs for walls, and reads no furniture.</p>
