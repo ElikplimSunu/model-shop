@@ -17,6 +17,7 @@ from pdf_walls import seg_dist
 
 CLOSE = 0.5  # gaps in the wall bodies up to twice this are closed to find the outline
 GAP = 0.6, 1.9  # how wide a door is that shows only as a gap in its wall
+EPS = 1e-4  # what lands on a line between two steps counts as past it, on every computer
 OPEN = 4.0  # the widest window or door that joins two pieces of one wall
 REACH = 1.5  # an outline further than this from the outermost grid lines is doubtful
 LONG = 2.0  # an inside wall this long may end in the open; a shorter one must meet something at both ends
@@ -259,7 +260,7 @@ def glazing(a, b, t, segs, step=0.05):
         (s0, d0), (s1, d1) = (((v[0] - a[0]) * u[0] + (v[1] - a[1]) * u[1], (v[0] - a[0]) * n[0] + (v[1] - a[1]) * n[1]) for v in (p, q))
         if min(s0, s1) < -0.5 or max(s0, s1) > L + 0.5 or min(abs(d0), abs(d1)) > t / 2 + 0.03:
             continue  # off this wall, or running on past its end as a grid line does
-        lo, hi = max(0, int(min(s0, s1) / step)), int(max(s0, s1) / step) + 1
+        lo, hi = max(0, int(min(s0, s1) / step + EPS)), int(max(s0, s1) / step + EPS) + 1
         if abs(d1 - d0) < 0.02 * abs(s1 - s0):  # along the wall
             if max(abs(d0), abs(d1)) < t / 2 - 0.03 and abs(s1 - s0) >= 0.3:
                 glass[lo:hi] = True
@@ -269,7 +270,7 @@ def glazing(a, b, t, segs, step=0.05):
         elif max(abs(d0), abs(d1)) <= t / 2 + 0.05:
             hatch[lo:hi] = True
     out, i, open_ = [], 0, glass & ~hatch
-    cuts = {int(j / step) for j in jambs}
+    cuts = {int(j / step + EPS) for j in jambs}
     while i < N:
         if not open_[i]:
             i += 1; continue
@@ -304,6 +305,8 @@ def read(page, box, X0, Y0, ppm, span=None):
     t = next((th for i, (th, _) in enumerate(outer) if sum(l for _, l in outer[:i + 1]) >= half), 0.2)  # the median, by length
     inner = face.buffer(-t / 2, join_style='mitre')
     outline = [[round(float(v), 3) for v in p] for p in Polygon(inner.exterior).simplify(0.02).exterior.coords][:-1]
+    low = min(range(len(outline)), key=lambda i: (round(sum(outline[i]), 1), outline[i][0]))
+    outline = outline[low:] + outline[:low]  # always from the same corner, the lower left one: walls are numbered from it, and shapely may start anywhere
     sides = [(outline[i], outline[(i + 1) % len(outline)], t) for i in range(len(outline))]
     inside = [w for w in carried(pairs, find_doors(sw, pairs, segs)[0], segs) if pdf_walls._cover(w[0], w[1], [s[:2] for s in sides], 0.25) < 0.6 and inner.buffer(0.3).contains(LineString(w[:2]))]
     doors, lost = find_doors(sw, inside + sides, segs)

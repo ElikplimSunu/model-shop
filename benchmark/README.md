@@ -48,14 +48,14 @@ Our own reader with no AI (`tools/read_drawing.py --lines`), from the PDF alone,
 | hatched | 0.98 | 0.98 | 0.95 |
 | solid | 0.99 | 1.00 | 0.99 |
 | busy | 0.98 | 0.98 | 0.95 |
-| bare | 0.00 | 0.83 | 0.91 |
+| bare | 0.00 | 0.83 | 0.90 |
 | patchy | 0.88 | 0.94 | 0.92 |
 | outlined | 0.00 | 0.00 | 0.00 |
 | All | 0.69 | 0.82 | 0.82 |
 
 - **First run:** the reader as it was before it had seen any of these drawings. It read none of the *bare* ones, and missed the doors without a swing in *patchy* ones.
 - **Published floors:** after fixing what the first run showed, on the same drawings. So this is not a clean test.
-- **Fresh floors:** the same reader on floors 201 to 208, which nobody had looked at, drawn in the same styles and scored once. Clean for the floors, not for the styles.
+- **Fresh floors:** the same reader on floors 201 to 208, which nobody had looked at, drawn in the same styles. Clean for the floors, not for the styles. They were scored a second time after a fix that makes every computer give the same answer; one style moved by 0.01.
 
 Today's result on the published floors in full:
 
@@ -66,7 +66,7 @@ Today's result on the published floors in full:
 | solid | 8 | 8 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
 | busy | 8 | 8 | 0.98 | 1.00 | 1.00 | 0.96 | 1.00 |
 | bare | 8 | 8 | 0.83 | 0.90 | 0.86 | 0.74 | 0.81 |
-| patchy | 8 | 8 | 0.94 | 1.00 | 1.00 | 0.83 | 1.00 |
+| patchy | 8 | 8 | 0.94 | 1.00 | 1.00 | 0.84 | 1.00 |
 | outlined | 8 | 0 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
 | All | 56 | 48 | 0.82 | 0.84 | 0.84 | 0.78 | 0.83 |
 

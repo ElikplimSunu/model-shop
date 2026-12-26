@@ -74,12 +74,12 @@
    },
    "extra": {
     "doors": 0,
-    "windows": 1
+    "windows": 2
    },
    "doors": 1.0,
-   "windows": 0.947,
+   "windows": 0.9,
    "rooms": 1.0,
-   "score": 0.982
+   "score": 0.967
   },
   "01-patchy": {
    "walls": 1.0,
@@ -614,12 +614,12 @@
    },
    "extra": {
     "doors": 0,
-    "windows": 11
+    "windows": 8
    },
    "doors": 1.0,
-   "windows": 0.703,
+   "windows": 0.765,
    "rooms": 1.0,
-   "score": 0.9
+   "score": 0.921
   },
   "06-patchy": {
    "walls": 0.997,
@@ -630,12 +630,12 @@
    },
    "extra": {
     "doors": 0,
-    "windows": 12
+    "windows": 9
    },
    "doors": 1.0,
-   "windows": 0.684,
+   "windows": 0.743,
    "rooms": 1.0,
-   "score": 0.894
+   "score": 0.913
   },
   "06-outlined": {
    "score": 0.0,
