@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory() as d:
     # the whole building from the lines alone: every wall, door and window of the clinic, and nothing else
     job = rd.Job(Path(d), cap=0)
     rd.run(job, argparse.Namespace(boxes=job.dir / 'input.boxes.json', only=None, stop_after=None, yes=True, cap=0, lines=True))
-    assert job.s['cost'] == 0 and all(f['state'] == 'done' and not f['doubts'] for f in job.s['floors']), job.s['floors']
+    assert job.s['cost'] == 0 and all(f['state'] == 'done' for f in job.s['floors']) and [len(f['doubts']) for f in job.s['floors']] == [0, 1] and 'how high' in job.s['floors'][1]['doubts'][0], job.s['floors']
     got = json.loads((job.dir / 'building.json').read_text())
 
     def parts(lv):  # each opening by its two ends, so neither the walls' order nor their direction matters

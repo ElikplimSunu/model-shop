@@ -1,6 +1,6 @@
 // A named person accepting a reading, and the one-page report that goes with it.
 import { wallsOf, type Building, type Level, type Mark } from './building.ts';
-import { ends, nameOf, toCheck, why } from './edit.ts';
+import { assumedOn, ends, nameOf, toCheck, why } from './edit.ts';
 import { doubtOf } from './outlines.ts';
 import { roomsOf } from './rooms.ts';
 
@@ -47,6 +47,7 @@ export function report(b: Building): string {
   const cell = (n: number) => `<td>${n || '–'}</td>`;
   const table = b.levels.map((lv, i) => rows[i].map((r, j) => `<tr>${j ? '' : `<th rowspan="3" scope="rowgroup">${esc(lv.name)}${lv.sheet ? `<small>page ${esc(lv.sheet.page)}${lv.sheet.name ? `, sheet ${esc(lv.sheet.name)}` : ''}</small>` : ''}</th>`}<th scope="row">${r.what}</th>${[r.all, r.sure, r.tag, r.checked, r.you, r.open].map(cell).join('')}</tr>`).join('')).join('');
   const list = doubts.slice(0, 12).map(({ lv, p }) => { const { from, to } = ends(lv, p); return `<li>${esc(lv.name)}: ${esc(nameOf(lv, p).replace(/^./, (c) => c.toLowerCase()))}, ${Math.hypot(to[0] - from[0], to[1] - from[1]).toFixed(2)} m. ${esc(why(lv, p))}</li>`; }).join('');
+  const heights = b.levels.map((lv) => [lv.name, assumedOn(lv)]).filter(([, t]) => t).map(([name, t]) => `<li>${esc(name)}: ${esc(t.replace(/^./, (c) => c.toLowerCase()))}</li>`).join('');
   const rooms = b.levels.map((lv) => { const list = roomsOf(b, lv); return `<tr><th scope="row">${esc(lv.name)}</th><td>${list.length}</td><td>${list.reduce((n, r) => n + r.area, 0).toFixed(1)} m²</td><td>${list.filter((r) => doubtOf(b, lv, r)).length || '–'}</td></tr>`; }).join('');
   return `<!doctype html><html lang="en"><meta charset="utf-8"><title>${esc(b.name)}: how it was read</title><style>
 @page{margin:16mm}body{max-width:176mm;margin:32px auto;padding:0 20px;font:14px/1.5 Archivo,"Helvetica Neue",Arial,sans-serif;color:#161817;background:#fff}
@@ -60,6 +61,7 @@ thead th:nth-child(n+3),.rooms th:nth-child(n+2){text-align:right}thead th{color
 <dl><dt>Version</dt><dd>${esc(versionOf(b))}</dd>${s ? `<dt>Read</dt><dd>${esc(day(s.read))}, by Model Shop ${esc(s.app)}, ${s.ai ? 'with an AI model, and from the drawing\'s own lines' : 'from the drawing\'s own lines, with no AI'}</dd><dt>Drawing file</dt><dd>SHA-256 ${esc(s.file)}</dd>` : ''}</dl>
 <h2>How each part was found</h2><table><thead><tr><th scope="col">Floor</th><th scope="col"></th><th scope="col">All</th><th scope="col">Read, with a second sign</th><th scope="col">Placed from a tag</th><th scope="col">Checked by a person</th><th scope="col">Drawn by a person</th><th scope="col">Still in doubt</th></tr></thead><tbody>${table}</tbody></table>
 <p>${sum('checked') + sum('you')} of ${sum('all')} parts were looked at or drawn by a person. ${open ? `${open} ${open === 1 ? 'is' : 'are'} still in doubt.` : 'None is still marked in doubt.'}</p>${open ? `<ul>${list}${open > 12 ? `<li>and ${open - 12} more, listed in the app</li>` : ''}</ul>` : ''}
+${heights && `<h2>Heights that were assumed</h2><ul>${heights}</ul>`}
 <h2>Rooms</h2><table class="rooms"><thead><tr><th scope="col">Floor</th><th scope="col">Rooms</th><th scope="col">Area inside the walls</th><th scope="col">To check</th></tr></thead><tbody>${rooms}</tbody></table>
 <h2>How accurate is it?</h2><p>That was not measured for this drawing, so no figure is given. A second sign in the drawing (hatching, a door's swing, a tag) makes a part more likely to be right, and is no proof. Something missed by the reader is not counted here: only a look at the drawing finds it. Parts a person deleted are not counted either.</p></html>`;
 }

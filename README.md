@@ -135,6 +135,7 @@ A DXF is first laid out as PDF pages (`tools/dxf_sheets.py`): each paper sheet t
 
 1. **Sort the pages.** Claude looks at small pictures of every sheet, 20 at a time, and lists the whole-floor plans and where each sits on its sheet.
 2. **Find each floor (no AI).** From the PDF's text layer (the real, selectable text inside a PDF, as opposed to a picture of text) it finds the grid bubbles (the lettered and numbered circles at the ends of the structural grid lines) and the dimension numbers written between them, and measures the scale from those. The scale written on the sheet is never trusted. Lines put in between later (B.1, A') are read too. A plan drawn at an angle on its sheet is turned until its grid is straight. A building with no grid at all is measured from its dimension lines and placed by the outer faces of its left and bottom walls; with several floors, that is listed as something to check. It also reads each floor's level mark, such as +2.80.
+   - **Heights.** Sections and elevations mark the level of each storey (`5.100 (1F)`, `+3.20 FIRST FLOOR`). `tools/levels.py` reads those marks and gives each floor its level and its height, up to the roof. Two drawings that disagree are listed, and the plan's own mark is kept. On an elevation the marks also give the scale upwards, so a window or a door found there by its width gets its real sill and head, if the schedule does not already give them.
    - **Words that are shapes.** Many programs export text as outlines, so the file holds no text at all. A small text recogniser (PP-OCRv6, about 30 MB, installed with the reader) then reads every page on this computer, in 5 to 20 seconds a page (`tools/see_text.py`). A misread digit would make a building of the wrong size, so the numbers are believed only when a row of dimensions adds up to the total written beside it, at the scale measured. Otherwise the floor is left out and the page says which sum failed. Room names and tags have no such check, and are listed as something to look at.
 3. **Wait for you.** The page lists the floors found, with an estimated price, and waits for you to choose, for as long as you like. Nothing costly starts unseen.
 4. **Walls, doors and windows.** One Claude reading per floor, given the floor's picture plus the measured grid and scale.
@@ -413,7 +414,7 @@ A job given away costs nothing here, and its pictures go only to that server. Wi
 
 ### Drawing a building as a CAD PDF
 
-The reader's job backwards: this draws any building's numbers as an A2 drawing set, one sheet a level, with walls, door swings, windows, tags, furniture, grid lines, dimensions in millimetres and level marks.
+The reader's job backwards: this draws any building's numbers as an A2 drawing set, one sheet a level, with walls, door swings, windows, tags, furniture, grid lines, dimensions in millimetres and level marks. With `how={'views': 'long'}` it adds elevations of the four sides and a section.
 
 ```bash
 uv run --quiet tools/draw_building.py public/samples/clinic.json clinic.pdf   # or clinic.dxf
@@ -482,6 +483,7 @@ uv run --quiet tools/test_text_check.py
 uv run --quiet tools/test_drawings.py
 uv run --quiet tools/test_grids.py
 uv run --quiet tools/test_seen.py
+uv run --quiet tools/test_levels.py
 uv run --quiet tools/test_dxf.py
 uv run --quiet tools/test_models.py
 uv run --quiet tools/test_hostile.py
@@ -647,6 +649,7 @@ This is the first sample, a 6 by 4 metre studio. Points are in metres on the pla
 - `outline`: the centrelines (the middle line through the wall's thickness) of the outside walls, corner by corner, as a closed loop.
 - `sides`: a thickness for each outside wall, in the outline's order. Leave it out when they are all `wallThickness`.
 - `walls`: inside walls, each as a start point and an end point, with an optional third number for its own thickness.
+- `assumed` on a door or window (`height`, or `sill` alone) and on a level (`true`): nothing in the drawing gives that height, and the usual one stands in.
 - `openings`: a door can also have `door` (`single`, `double`, `sliding` or `folding`), `hinge` (`start` or `end`: the jamb nearer that end of the wall) and `opens` (`left` or `right` of the wall, looking from its start), each left out when it is not known; `tag` is its mark on the drawing. `wall` is the wall's number (outline sides first, counting from 0, then inside walls), `at` is the distance along that wall to the opening's near edge, then `width`, `height`, and `sill` (the height of a window's bottom edge above the floor).
 - `levels` stack from the bottom. A building can also have `fixtures` (furniture and fittings), `base` (a first floor below ground, for basements), `parapet` (a low wall round the roof edge), `balustrade` (glass on top of the parapet), `site` (ground levels around the building) and `colors`. The `Building` type in `lib/building.ts` describes every field.
 
@@ -717,7 +720,7 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 
 - Only DXF files and PDFs exported from CAD. In a PDF whose text was turned into shapes the words are recognised first (up to 40 pages), and a floor is left out when no row of its dimensions adds up. A scan is refused without AI, because it has no lines to measure walls from; with AI it has not been tried on a real one.
 - The scale comes from the dimensions written on the plan, in millimetres, centimetres, metres, or feet and inches: from the numbers between grid lines and, separately, from the numbers on the dimension lines. When the two disagree the page says so and the floor is left unticked. A plan with neither gets a warning and is left unticked too.
-- A floor without a level mark is placed between its neighbours: a guess, and the page says so.
+- A floor whose level neither its plan nor a section or elevation gives is placed between its neighbours: a guess, and the page says so. So is a door or window height that no schedule and no elevation gives: the usual one stands in, marked as assumed in the app, the spreadsheet and the `.ifc`. Heights inside the building are never taken from an elevation, which does not show them.
 - Readings must be checked against the check pictures. Doors are the weakest part.
 - Inside-wall thickness is read wall by wall. On the scored set (three walls checked by eye per floor) it was right on one floor and 5 cm too thin on the other. An outside wall gets a thickness of its own only when it is drawn along at least two fifths of its length.
 - A building read from drawings is plainer than a hand-typed one: no site, colours or facade (outside face) details. A floor that fails keeps its place, with its neighbour's outline and no inside walls.

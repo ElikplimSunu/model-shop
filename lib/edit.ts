@@ -54,6 +54,16 @@ export function why(lv: Level, part: Part): string {
   return m.from === 'ai' ? 'Read by the AI model. Nothing in the drawing\'s own lines confirms it.' : o?.kind === 'window' ? 'Thin lines across a wall, with no window tag beside them.' : o ? 'A gap in a wall, with no door swing drawn in it.' : 'Two lines side by side, and little else to say that it is there.';
 }
 
+/** A door's or window's heights in words, and whether anything in the drawing gives them. */
+export const heightOf = (o: Opening) => `${o.height.toFixed(2)} m high${o.sill !== undefined ? `, ${o.sill.toFixed(2)} m above the floor` : ''}${o.assumed === 'height' ? ' (assumed)' : o.assumed ? ' (that last one is assumed)' : ''}.`;
+
+/** What of a floor's heights nothing in the drawing gives; empty when all are known. */
+export function assumedOn(lv: Level): string {
+  const n = (lv.openings ?? []).filter((o) => o.assumed).length, all = lv.openings?.length ?? 0;
+  const said = [lv.assumed && 'the height of the storey', n > 0 && (n === all ? 'how high its doors and windows are' : `how high ${n} of its ${all} doors and windows ${n === 1 ? 'is' : 'are'}`)].filter(Boolean).join(', nor ');
+  return said && `Nothing in the drawing says ${said}. The usual heights stand in.`;
+}
+
 const change = (b: Building, level: number, f: (lv: Level) => Partial<Level>): Building => ({ ...b, levels: b.levels.map((lv, i) => (i === level ? { ...lv, ...f(lv) } : lv)) });
 
 /** Openings keep their place in the building when their walls move. One that no longer fits its wall goes. */
@@ -108,14 +118,19 @@ export function moveWall(b: Building, { level, i }: Part, from: Point, to: Point
 
 export const setThickness = (b: Building, { level, i }: Part, t: number): Building => change(b, level, (lv) => (!(t >= 0.03 && t <= 1.5) ? {} : i < lv.outline.length ? { sides: lv.outline.map((_, j) => (j === i ? round(t) : lv.sides?.[j] ?? b.wallThickness)) } : { walls: lv.walls!.map((w, j) => (j === i - lv.outline.length ? [w[0], w[1], round(t), YOU] : w)) }));
 
-/** Move an opening along its wall or change its width, keeping it on the wall. */
-export function setOpening(b: Building, { level, i }: Part, next: { at?: number; width?: number }): Building {
+/** Move an opening along its wall or change its size, keeping it on the wall and under the ceiling. A height a person gives is no longer assumed. */
+export function setOpening(b: Building, { level, i }: Part, next: { at?: number; width?: number; height?: number; sill?: number }): Building {
   return change(b, level, (lv) => ({ openings: lv.openings!.map((o, j) => {
     if (j !== i) return o;
     const L = wallsOf(lv)[o.wall].length, width = Math.min(L, Math.max(0.3, next.width ?? o.width)), at = next.at ?? o.at + (o.width - width) / 2;
-    return { ...o, ...YOU, width: round(width), at: round(Math.max(0, Math.min(L - width, at))) };
+    const { assumed, ...rest } = o, up = o.sill !== undefined, sill = up ? Math.max(0, Math.min(lv.height - 0.3, next.sill ?? o.sill!)) : 0, height = Math.max(0.3, Math.min(lv.height - sill, next.height ?? o.height));
+    const left = next.height !== undefined ? (up && assumed && next.sill === undefined ? 'sill' : undefined) : next.sill !== undefined && assumed === 'sill' ? undefined : assumed;
+    return { ...rest, ...YOU, width: round(width), at: round(Math.max(0, Math.min(L - width, at))), height: round(height), ...(up && { sill: round(sill) }), ...(left && { assumed: left }) };
   }) }));
 }
+
+/** How high a storey is, floor to ceiling; never lower than its tallest door or window. */
+export const setStorey = (b: Building, level: number, height: number): Building => change(b, level, (lv) => ({ height: round(Math.max(1.5, Math.min(30, height), ...(lv.openings ?? []).map((o) => (o.sill ?? 0) + o.height))), assumed: undefined }));
 
 export const addWall = (b: Building, level: number, from: Point, to: Point, t = 0.12): Building => (dist(from, to) < 0.2 ? b : change(b, level, (lv) => ({ walls: [...(lv.walls ?? []), [near(from), near(to), t, YOU]] })));
 
