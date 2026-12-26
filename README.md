@@ -134,7 +134,7 @@ A DXF is first laid out as PDF pages (`tools/dxf_sheets.py`): each paper sheet t
 
 1. **Sort the pages.** Claude looks at small pictures of every sheet, 20 at a time, and lists the whole-floor plans and where each sits on its sheet.
 2. **Find each floor (no AI).** From the PDF's text layer (the real, selectable text inside a PDF, as opposed to a picture of text) it finds the grid bubbles (the lettered and numbered circles at the ends of the structural grid lines) and the dimension numbers written between them, and measures the scale from those. The scale written on the sheet is never trusted. It also reads each floor's level mark, such as +2.80.
-3. **Wait for you.** The page lists the floors found, with an estimated price, and waits for you to choose. Nothing costly starts unseen.
+3. **Wait for you.** The page lists the floors found, with an estimated price, and waits for you to choose, for as long as you like. Nothing costly starts unseen.
 4. **Walls, doors and windows.** One Claude reading per floor, given the floor's picture plus the measured grid and scale.
 5. **How doors open, and their sizes (no AI).** The hinge and the side a door opens to come from its swing, the quarter circle drawn beside it. A tag next to a door or window, such as D4, is looked up in the door or window schedule (a ruled table of tags and sizes), and the schedule's sizes win. The page lists where the two disagree, and tags with no door or window beside them. A door with no swing drawn is marked as not known, never guessed.
 5. **Furniture and fittings.** A second Claude reading per floor, given the walls already read, the drawing's tags and the legend pages.
@@ -334,6 +334,10 @@ modal run hunyuan3d_modal.py --images a.png,b.png
 modal run zimage_modal.py --prompts "a red chair|a brass lamp"
 ```
 
+### When a reading stops half way
+
+Each finished step, each floor and each good answer of a model is kept in the drawing's folder as soon as it is there. After a cancel, a failure or a restart, **Carry on reading** picks up from that point, and **Read the failed floor again** reads that floor alone. Nothing is asked or paid for twice, and floors you have corrected stay as you left them. A new version of the reader starts over, but still uses the answers that were paid for, as long as it would ask the same questions.
+
 ### Running the drawing reader from the command line
 
 The page runs the reader for you. To run it by hand, make a job folder that holds the drawing set as `input.pdf` or `input.dxf`, then:
@@ -342,7 +346,7 @@ The page runs the reader for you. To run it by hand, make a job folder that hold
 uv run tools/read_drawing.py <job folder>
 ```
 
-It needs `ANTHROPIC_API_KEY` in the environment and writes `status.json`, `building.json` and `check-<n>.jpg` into the job folder. Development flags: `--stop-after sort` or `--stop-after find` stops early, `--yes` reads every floor found without waiting, `--only <names>` reads only the named plans, `--cap <dollars>` changes the spending cap (15 dollars unless you set it), and `--boxes <json>` skips step 1 with plan positions you already know.
+It needs `ANTHROPIC_API_KEY` in the environment and writes `status.json`, `building.json` and `check-<n>.jpg` into the job folder. Development flags: `--stop-after sort` or `--stop-after find` stops early, `--yes` reads every floor found (without it the reader stops after step 2, and goes on when started again with a `go.json` such as `{"floors": [0, 2]}` in the folder), `--only <names>` reads only the named plans, `--cap <dollars>` changes the spending cap (15 dollars unless you set it), and `--boxes <json>` skips step 1 with plan positions you already know.
 
 ### Reading a floor with no AI
 
@@ -676,7 +680,6 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 - Inside-wall thickness is read wall by wall. On the scored set (three walls checked by eye per floor) it was right on one floor and 5 cm too thin on the other. An outside wall gets a thickness of its own only when it is drawn along at least two fifths of its length.
 - A building read from drawings is plainer than a hand-typed one: no site, colours or facade (outside face) details. A floor that fails keeps its place, with its neighbour's outline and no inside walls.
 - Accuracy has been scored on two floors of one drawing set. The hand-checked readings were first drafted with Claude's help, which may favour Claude in the comparison with the open models.
-- If no floors are chosen within 4 hours, the reading stops.
 
 **Running it**
 

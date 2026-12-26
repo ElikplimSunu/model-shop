@@ -2,7 +2,8 @@ import { execFileSync, spawn } from 'node:child_process';
 import { closeSync, existsSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-// The drawings kept on this computer: a folder each under .drawings/, holding the PDF and everything made from it.
+// The drawings kept on this computer: a folder each under .drawings/, holding the drawing file and everything made from it.
+// A reading stops when it asks which floors to read and is started again with the answer; what it finished is in the folder too, so nothing is read twice.
 // app/api/read-drawing serves and deletes them; instrumentation.ts deletes the old ones when a time limit is set, and moves the queue on.
 // The queue is on disk too, a file named `queued` in each drawing that waits, so it is still there after a restart.
 export const JOBS = path.join(/*turbopackIgnore: true*/ process.cwd(), '.drawings'); // gitignored: third-party drawings stay on this Mac
@@ -28,9 +29,12 @@ export function statusOf(id: string): Status | null {
   const q = waitsFor(id);
   if (q) return { ...s, ...(!pidOf(id) && { lines: q.lines, sent: {} }), stage: 'queued', place: queue().indexOf(id) + 1 };
   const pid = pidOf(id);
-  if (!s.done && pid && !alive(pid)) s = { ...s, done: true, error: `The reader stopped unexpectedly. Its log is in .drawings/${id}/log.txt.` };
+  if (!s.done && pid && !alive(pid) && !asks(id, s)) s = { ...s, done: true, error: `The reader stopped unexpectedly. Its log is in .drawings/${id}/log.txt.` };
   return s;
 }
+
+/** It has found the floors, and waits for as long as it takes for someone to choose among them. */
+const asks = (id: string, s: Status | null) => s?.stage === 'confirm' && !s.done && !existsSync(at(id, 'go.json'));
 
 /** A reading that is still at work: the process is alive and has not said it is done. */
 const working = (id: string) => !statusOf(id)?.done && alive(pidOf(id));
@@ -44,7 +48,7 @@ const queue = () => ids().map((id) => ({ id, q: waitsFor(id) })).filter((d) => d
 /** How many drawings are read at the same time. */
 export const atOnce = () => { const n = Math.floor(Number(process.env.DRAWINGS_AT_ONCE)); return n >= 1 ? n : 1; };
 /** A reading that takes up a place. One that has asked which floors to read does nothing until it is told, so it holds nobody up. */
-const active = (id: string) => !waitsFor(id) && working(id) && (statusOf(id)?.stage !== 'confirm' || existsSync(at(id, 'go.json'))) && isReader(pidOf(id), id);
+const active = (id: string) => !waitsFor(id) && working(id) && !asks(id, statusOf(id)) && isReader(pidOf(id), id);
 
 let last = 0;
 /** Put a drawing at the end of the queue, and start it now when there is room. */
@@ -63,11 +67,25 @@ export function advance() {
   for (const id of line) {
     if (room <= 0) return;
     const { floors, lines } = waitsFor(id)!;
+    if (floors && alive(pidOf(id)) && isReader(pidOf(id), id)) hit(pidOf(id), 'SIGKILL'); // it asked a moment ago and is on its way out
     if (floors) put(id, 'go.json', { floors });
     rmSync(at(id, 'queued'));
-    if (floors ? alive(pidOf(id)) : start(id, lines)) room--; // one that could not be started says so itself, and the next has its place
+    if (start(id, lines)) room--; // one that could not be started says so itself, and the next has its place
   }
 }
+
+/** Read again what failed or was cancelled. What was read stays read, and so do a person's corrections. */
+export function again(id: string) {
+  const s = statusOf(id)!;
+  let floors: number[] | undefined;
+  try { floors = JSON.parse(readFileSync(at(id, 'go.json'), 'utf8')).floors; } catch { /* it never came to a choice */ }
+  if (existsSync(at(id, 'building.json'))) put(id, 'before.json', s); // to go back to when this is cancelled
+  put(id, 'status.json', { ...s, done: false, error: null });
+  enqueue(id, !!s.lines, floors);
+}
+
+/** A signal to a whole group: uv and its python. */
+const hit = (pid: number, signal: NodeJS.Signals | 0) => { try { process.kill(-pid, signal); return true; } catch { return false; } };
 
 function start(id: string, lines: boolean) {
   const log = openSync(at(id, 'log.txt'), 'a');
@@ -95,14 +113,20 @@ function isReader(pid: number, id: string) {
 
 /** Take a drawing out of the queue, or stop its reader and wait until it and everything it started are gone. */
 export async function stop(id: string) {
-  const pid = pidOf(id), s = waitsFor(id) && statusOf(id);
+  const pid = pidOf(id), s = statusOf(id), going = !!s && !s.done;
   rmSync(at(id, 'queued'), { force: true });
-  if (s && !pid) put(id, 'status.json', { ...s, stage: 'start', place: undefined, done: true, error: 'Cancelled.' });
-  if (!alive(pid) || !isReader(pid, id)) return;
-  const signal = (s: NodeJS.Signals | 0) => { try { process.kill(-pid, s); return true; } catch { return false; } }; // the whole group: uv and its python
+  const settle = () => { // what the page then says: that it was cancelled, or what it said before this second reading
+    if (!going || !existsSync(at(id))) return;
+    let before: Status | null = null;
+    try { before = JSON.parse(readFileSync(at(id, 'before.json'), 'utf8')); } catch { /* this was the first reading */ }
+    put(id, 'status.json', before ?? { ...(pid ? statusOf(id)! : { ...s, stage: 'start', place: undefined }), done: true, error: 'Cancelled.' });
+  };
+  if (!alive(pid) || !isReader(pid, id)) return settle();
+  const signal = (s: NodeJS.Signals | 0) => hit(pid, s);
   if (!signal('SIGTERM')) { try { process.kill(pid, 'SIGTERM'); } catch { /* gone already */ } }
   for (let i = 0; i < 30 && signal(0); i++) await new Promise((r) => setTimeout(r, 100));
   signal('SIGKILL');
+  settle();
 }
 
 /** Delete a drawing and everything made from it. There is no way back. */
@@ -130,7 +154,7 @@ export function kept(): Kept[] {
   return ids().map((id): Kept => {
     const s = statusOf(id);
     const bytes = readdirSync(at(id)).reduce((n, f) => n + (statSync(at(id, f), { throwIfNoEntry: false })?.size ?? 0), 0);
-    const state = s?.stage === 'queued' ? 'waiting' : !s?.done && pidOf(id) ? (s?.stage === 'confirm' && !existsSync(at(id, 'go.json')) ? 'asks' : 'reading') : !s?.done || s.error || !existsSync(at(id, 'building.json')) ? 'failed' : 'read';
+    const state = s?.stage === 'queued' ? 'waiting' : !s?.done && pidOf(id) ? (asks(id, s) ? 'asks' : 'reading') : !s?.done || s.error || !existsSync(at(id, 'building.json')) ? 'failed' : 'read';
     return { id, name: nameOf(id), state, place: s?.place, at: uploaded(id), bytes, lines: !!s?.lines, sent: s?.sent ?? null };
   }).sort((a, b) => b.at - a.at);
 }
