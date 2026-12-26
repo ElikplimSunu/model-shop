@@ -7,7 +7,7 @@
     uv run --quiet tools/draw_building.py building.json drawings.pdf
 
 One A2 sheet per level at 1:50 (1:100 or 1:200 for bigger plans): walls as pairs of lines, doors with their swing,
-windows, furniture in a thin line, stairs, grid lines in bubbles, dimensions in millimetres as real text, the level
+windows, furniture in a thin line, stairs, room names and numbers, grid lines in bubbles, dimensions in millimetres as real text, the level
 mark and a title block. The building's own numbers are then the exact answers for the drawing, so a reading of it can
 be scored without anyone checking by hand, and the drawing is ours to show. Beside the PDF it writes
 <name>.boxes.json, where each plan sits, so read_drawing.py --boxes can skip its paid step 1.
@@ -118,6 +118,14 @@ def draw_level(c, b, lv, level, sheet, scale):
             line(F(-w / 2, d / 2 - 0.12), F(w / 2, d / 2 - 0.12), THIN)
         elif f['kind'] in ('basin', 'sink'):
             c.ellipse(*P(f['at'][0] - 0.15, f['at'][1] - 0.12), *P(f['at'][0] + 0.15, f['at'][1] + 0.12))
+
+    for r in lv.get('rooms') or []:  # the name over the number, centred together on the label's point
+        x, y = P(*r['at'])
+        both = r.get('name') and r.get('number')
+        if r.get('name'):
+            text(x, y + (5 if both else 0), r['name'], 8)
+        if r.get('number'):
+            text(x, y - (5 if both else 0), r['number'], 7)
 
     # grid lines in their bubbles, and the dimensions between them
     ups = sorted((g for g in b.get('grids') or [] if g.get('x') is not None), key=lambda g: g['x'])

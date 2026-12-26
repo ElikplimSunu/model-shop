@@ -383,6 +383,61 @@ def text_check(path):
     return best
 
 
+ROOM_NO = re.compile(r'([A-Z]{1,2}[-.]?|\d{1,2}[-.])?\d{1,4}[A-Z]?')  # G01, 201, 2.14, B-03
+CODE = re.compile(r'[B-DF-HJ-NP-TV-XZ ]+')  # capitals without a vowel are a door's or a cupboard's tag, not a name
+NOT_ROOMS = {'UP', 'DN', 'DOWN', 'VOID', 'PLAN', 'SCALE', 'NOTE', 'NOTES', 'NORTH', 'SECTION', 'ELEVATION', 'DETAIL', 'TYP', 'TYPICAL'}
+
+
+def room_labels(words):
+    """Room names from the text itself (no AI): lines of words stacked close together, holding a name and maybe a number on
+    a line of its own. Gives (name, number or None, centre in points, the number's word).
+    ponytail: a short note inside a room reads as its name too, and turned text is skipped; a list of a set's own room names would settle it."""
+    lines = []
+    for w in sorted((w for w in words if w['upright']), key=lambda w: (w['bottom'], w['x0'])):
+        for ln in lines:  # the same line: the same size and foot, a space apart
+            if abs(ln[-1]['bottom'] - w['bottom']) < 0.3 * w['size'] and abs(ln[-1]['size'] - w['size']) < 0.5 and -1 < w['x0'] - ln[-1]['x1'] < 0.8 * w['size']:
+                ln.append(w); break
+        else:
+            lines.append([w])
+    span = lambda ln: (ln[0]['x0'], ln[-1]['x1'])
+    blocks = []
+    for ln in sorted(lines, key=lambda ln: ln[0]['top']):
+        (a, z), size = span(ln), ln[0]['size']
+        for bl in blocks:  # the next line down: close under, and centred or lined up on the left
+            (p, q), low = span(bl[-1]), max(w['bottom'] for w in bl[-1])
+            if -0.3 * size < ln[0]['top'] - low < 0.9 * size and (abs((a + z) - (p + q)) < size or abs(a - p) < 0.3 * size):
+                bl.append(ln); break
+        else:
+            blocks.append([ln])
+    out = []
+    for bl in blocks:
+        name, number, used = [], None, []
+        for ln in bl:
+            t = ' '.join(w['text'] for w in ln)
+            if len(ln) == 1 and ROOM_NO.fullmatch(t):
+                number = number or ln[0]
+            elif re.fullmatch(r"[^\W\d_][\w .,&/'()-]*", t) and (re.search(r'[^\W\d_]{3}', t) and not CODE.fullmatch(t) or t.upper().replace('.', '') in ('WC', 'W/C')):
+                name.append(t); used += ln
+        text = ' '.join(name)
+        if name and len(text) <= 40 and not NOT_ROOMS & set(re.findall(r'\w+', text.upper())):
+            used += [number] if number else []
+            at = (min(w['x0'] for w in used) + max(w['x1'] for w in used)) / 2, (min(w['top'] for w in used) + max(w['bottom'] for w in used)) / 2
+            out.append((text, number and number['text'], at, number))
+    return out
+
+
+def rooms_in(f, outline):
+    """The floor's room labels in metres, those inside its outline: titles and notes round the plan are not rooms."""
+    def inside(x, y):
+        return sum((y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0) for (x0, y0), (x1, y1) in zip(outline, outline[1:] + outline[:1])) % 2 == 1
+    out = []
+    for name, number, (px, py), _ in room_labels(f['words']):
+        x, y = (px - f['X0']) / f['ppm'], (f['Y0'] - py) / f['ppm']
+        if inside(x, y):
+            out.append({'name': name, **({'number': number} if number else {}), 'at': [round(x, 2), round(y, 2)]})
+    return out
+
+
 def find_floor(pdf, plan):
     page = pdf.pages[plan['page'] - 1]
     box = plan['box']
@@ -394,7 +449,8 @@ def find_floor(pdf, plan):
     if len(gx) < 2 or len(gy) < 2:
         raise Stop(f'grid bubbles not found in the text ({len(gx)} across, {len(gy)} down)')
     try:
-        ppm, votes, unit = measure_scale(words, gx)
+        taken = [number for *_, number in room_labels(words) if number]  # rooms 201, 202, 203 in the middle of three bays would pass for 2 m dimensions
+        ppm, votes, unit = measure_scale([w for w in words if not any(w is n for n in taken)], gx)
     except Stop as e:  # the grid is there; the scale may still come from the other floors of the set
         ppm, votes, unit = None, 0, str(e)
     mark = level_mark(words)
@@ -820,7 +876,7 @@ def run(job, a):
     for j in chosen:
         f = floors[j]
         if j in results:
-            lv = results[j][0]
+            lv = {**results[j][0], 'rooms': rooms_in(f, results[j][0]['outline'])}  # from the drawing's text, never from a model
         else:
             near = min(results, key=lambda k: abs(k - j))
             lv = {'outline': results[near][0]['outline'], 'walls': [], 'openings': [], 'fixtures': []}

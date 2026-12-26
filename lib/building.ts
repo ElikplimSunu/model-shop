@@ -29,6 +29,7 @@ export type Level = {
   walls?: [Point, Point, number?][]; // interior walls, centrelines; an optional third number is that wall's own thickness
   openings?: Opening[];
   fixtures?: Fixture[];
+  rooms?: { name: string; number?: string; at: Point }[]; // labels only, each at a point inside its room: the walls make the rooms (lib/rooms.ts)
 };
 
 export type Building = {
@@ -133,6 +134,11 @@ export function problems(b: Building): string[] {
       if (o.at < 0 || o.at + o.width > w.length + 1e-9) out.push(`${name}: runs past the end of wall ${o.wall}, which is ${w.length.toFixed(2)} m long.`);
       if ((o.sill ?? 0) + o.height > lv.height + 1e-9) out.push(`${name}: its top is above the ceiling.`);
     });
+    if (lv.rooms !== undefined && !Array.isArray(lv.rooms)) out.push(`${where}: rooms must be a list of room labels.`);
+    else lv.rooms?.forEach((r, ri) => {
+      if (!r || typeof r.name !== 'string' || !(r.number === undefined || typeof r.number === 'string') || !(r.name || r.number)
+        || !(Array.isArray(r.at) && r.at.length === 2 && r.at.every(Number.isFinite))) out.push(`${where}, room ${ri + 1}: needs a name in quotes and at [x, y], a point inside the room; its number, if it has one, in quotes too.`);
+    });
     (lv.fixtures ?? []).forEach((f, fi) => {
       if (!SHAPES[f.kind]) out.push(`${where}, fitting ${fi + 1}: unknown kind "${f.kind}" (use ${Object.keys(SHAPES).join(', ')}).`);
       else if (!(f.size?.[0] > 0 && f.size?.[1] > 0) || !f.at?.every(Number.isFinite)) out.push(`${where}, fitting ${fi + 1}: needs at [x, y] and a positive size [width, depth].`);
@@ -234,6 +240,7 @@ export const SAMPLES: Building[] = [
     levels: [{
       name: 'Ground', height: 2.7,
       outline: [[0, 0], [6, 0], [6, 4], [0, 4]],
+      rooms: [{ name: 'Studio', at: [3, 2] }],
       openings: [
         { wall: 0, at: 1, width: 0.9, height: 2.1, kind: 'door' },
         { wall: 0, at: 3.4, width: 1.8, height: 1.2, sill: 0.9, kind: 'window' },
@@ -248,6 +255,7 @@ export const SAMPLES: Building[] = [
       name: 'Ground', height: 3,
       outline: [[0, 0], [12, 0], [12, 8], [0, 8]],
       walls: [[[6, 0], [6, 8]], [[6, 4], [12, 4]]],
+      rooms: [{ name: 'Living and kitchen', at: [3, 4] }, { name: 'Bedroom 1', at: [9, 2] }, { name: 'Bedroom 2', at: [9, 6] }],
       openings: [
         { wall: 0, at: 2.4, width: 1, height: 2.1, kind: 'door' },
         { wall: 0, at: 7.5, width: 1.5, height: 1.2, sill: 1, kind: 'window' },
@@ -268,6 +276,7 @@ export const SAMPLES: Building[] = [
         name: 'Ground', height: 3,
         outline: [[0, 0], [9, 0], [9, 7], [0, 7]],
         walls: [[[5, 0], [5, 7]]],
+        rooms: [{ name: 'Living room', at: [2.5, 3.5] }, { name: 'Kitchen', at: [7, 3.5] }],
         openings: [
           { wall: 0, at: 1.5, width: 1.2, height: 2.4, kind: 'door' },
           { wall: 0, at: 6, width: 2, height: 1.5, sill: 0.9, kind: 'window' },
@@ -279,6 +288,7 @@ export const SAMPLES: Building[] = [
         name: 'First floor', height: 2.8,
         outline: [[0, 0], [9, 0], [9, 7], [0, 7]],
         walls: [[[4.5, 0], [4.5, 7]]],
+        rooms: [{ name: 'Bedroom 1', at: [2.2, 3.5] }, { name: 'Bedroom 2', at: [6.8, 3.5] }],
         openings: [
           { wall: 0, at: 1.2, width: 1.5, height: 1.2, sill: 1, kind: 'window' },
           { wall: 0, at: 6.2, width: 1.5, height: 1.2, sill: 1, kind: 'window' },

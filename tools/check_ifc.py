@@ -2,15 +2,16 @@
 # requires-python = ">=3.12,<3.13"
 # dependencies = ["ifcopenshell==0.9.0.post1", "numpy==2.5.5", "pytest==9.2.0"]
 # ///
-"""Checks tools/to_ifc.py on the app's three samples and on two harder buildings (mixed wall thickness, grids,
-a basement below ground). Free, no network once uv has the packages. From the project folder:
+"""Checks tools/to_ifc.py on the app's three samples, the demo clinic and three harder buildings (mixed wall thickness, grids,
+a basement below ground, a room inside a room). Free, no network once uv has the packages. From the project folder:
 
-    uv run --quiet tools/check_ifc.py [building.json ...]   # no files: the built-in five
+    uv run --quiet tools/check_ifc.py [building.json ...]   # no files: the built-in seven
 
 Each file must pass IfcOpenShell's validator with the IFC2X3 rules (pytest runs them), and read back as 3D:
 the outside size and height match the numbers, each storey's walls stand on its floor, each wall has its own
 thickness in its type, every door and window sits inside its own hole, every slab outline is closed, and the
-grid is written once, on the building, with every line named and in place.
+grid is written once, on the building, with every line named and in place. Each room is part of its storey, carries its
+number and name, and its solid's own volume gives back the area written on it. Needs pnpm install: rooms come from lib/rooms.ts.
 """
 import json
 import math
@@ -24,13 +25,24 @@ import ifcopenshell
 import ifcopenshell.geom
 import ifcopenshell.util.element as ue
 import ifcopenshell.util.placement as up
+import ifcopenshell.util.shape
 
 import to_ifc
 
 ROOT = Path(__file__).resolve().parent.parent
-samples = json.loads(subprocess.run(['node', '--input-type=module', '-e', "import { SAMPLES } from './lib/building.ts'; console.log(JSON.stringify(SAMPLES))"],
-                                    cwd=ROOT, capture_output=True, text=True, check=True).stdout)
+
+
+def node(code, given=None):
+    out = subprocess.run(['node', '--input-type=module', '-e', code], cwd=ROOT, input=json.dumps(given), capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+samples = node("import { SAMPLES } from './lib/building.ts'; console.log(JSON.stringify(SAMPLES))")
 bungalow, house = samples[1], samples[2]
+ring = {**bungalow, 'name': 'Bungalow, a room inside a room, one without a label',  # its inner room is a hole in the outer one
+        'levels': [{**bungalow['levels'][0], 'openings': [], 'walls': [[[4, 3], [8, 3], 0.1], [[8, 3], [8, 5], 0.1], [[8, 5], [4, 5], 0.1], [[4, 5], [4, 3], 0.1]],
+                    'rooms': [{'name': 'Hall', 'number': '01', 'at': [1, 1]}]}]}
 mixed = {**bungalow, 'name': 'Bungalow, thin inside walls, grids',
          'levels': [{**bungalow['levels'][0], 'walls': [[[6, 0], [6, 8], 0.115], [[6, 4], [12, 4], 0.15]]}],
          'grids': [{'name': 'A', 'x': 0}, {'name': 'B', 'x': 6}, {'name': 'C', 'x': 12}, {'name': '1', 'y': 0}, {'name': '2', 'y': 8}]}
@@ -47,6 +59,7 @@ def box(el):
 
 
 def check(b):
+    b = node("import { withRooms } from './lib/rooms.ts'; import { readFileSync } from 'node:fs'; console.log(JSON.stringify(withRooms(JSON.parse(readFileSync(0, 'utf8')))))", b)
     with tempfile.TemporaryDirectory() as d:
         path = Path(d) / 'b.ifc'
         to_ifc.build(b).write(str(path))
@@ -82,6 +95,21 @@ def check(b):
         walls += len(own)
         floor += lv['height'] + slab
 
+    # rooms: part of their storey, named, standing on its floor, and as big as they say (volume over height, holes and all)
+    floor, rooms = base, 0
+    for storey, lv in zip(f.by_type('IfcBuildingStorey'), b['levels']):
+        own = sorted((el for rel in storey.IsDecomposedBy for el in rel.RelatedObjects if el.is_a('IfcSpace')), key=lambda el: el.id())  # a relation keeps no order
+        assert len(own) == len(lv['spaces']) > 0, (lv['name'], len(own))
+        for i, (el, s) in enumerate(zip(own, lv['spaces'])):
+            assert (el.Name, el.LongName) == (s['number'] or s['name'] or f'Room {i + 1}', s['name']), el
+            a, z = box(el)
+            assert abs(a[2] - floor) < 1e-6 and abs(z[2] - floor - lv['height']) < 1e-6, (el.Name, a[2], z[2])
+            volume = ifcopenshell.util.shape.get_volume(ifcopenshell.geom.create_shape(settings, el).geometry)
+            area = ue.get_psets(el, qtos_only=True)['BaseQuantities']['NetFloorArea']
+            assert abs(volume / lv['height'] - area) < 1e-4 and abs(area - s['area']) < 1e-5, (el.Name, volume / lv['height'], area, s['area'])
+        rooms += len(own)
+        floor += lv['height'] + slab
+
     # every door and window inside its own hole (by GlobalId: names repeat)
     fills = f.by_type('IfcDoor') + f.by_type('IfcWindow')
     assert len(fills) == sum(len(lv.get('openings') or []) for lv in b['levels'])
@@ -114,9 +142,9 @@ def check(b):
             assert all(abs(e[axis] - g['x' if axis == 0 else 'y']) < 1e-6 for e in ends), (a.AxisTag, ends)
     else:
         assert not f.by_type('IfcGridAxis')
-    print(f"ok  {b['name']}: {len(b['levels'])} storey(s), {walls} walls in {len(f.by_type('IfcWallType'))} type(s), {len(fills)} doors and windows, {len(tags)} grid lines, "
+    print(f"ok  {b['name']}: {len(b['levels'])} storey(s), {walls} walls in {len(f.by_type('IfcWallType'))} type(s), {len(fills)} doors and windows, {rooms} room(s), {len(tags)} grid lines, "
           f"{(hi - lo)[0]:.2f} x {(hi - lo)[1]:.2f} m, {lo[2]:+.2f} to {hi[2]:+.2f} m")
 
 
-for b in [json.load(open(p)) for p in sys.argv[1:]] or samples + [mixed, basement]:  # or the buildings named on the command line
+for b in [json.load(open(p)) for p in sys.argv[1:]] or samples + [mixed, basement, ring, json.loads((ROOT / 'public/samples/clinic.json').read_text())]:  # or the buildings named on the command line
     check(b)

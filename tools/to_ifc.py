@@ -8,7 +8,8 @@
 
 Keeps what a Revit user builds on: storeys at their floor levels, walls along their centrelines with their
 thickness (one wall type per thickness), doors and windows filling holes in their walls, floor slabs, the flat
-roof, and the grid lines. IFC2X3, because Revit opens it as well as links it.
+roof, the rooms with their areas, and the grid lines. The rooms come worked out, as each level's "spaces"
+(lib/rooms.ts, withRooms: the app adds them before it calls this); a building without them gets none. IFC2X3, because Revit opens it as well as links it.
 ponytail: leaves out furniture, stairs, the parapet, the site and colours; add them when a Revit user needs them.
 """
 import json
@@ -133,6 +134,20 @@ def build(b):
             api.feature.add_filling(f, opening=hole, element=el).OwnerHistory = project.OwnerHistory  # the API leaves this link without one; IFC2X3 needs it
             pset(el, 'Pset_DoorCommon' if door else 'Pset_WindowCommon', {'IsExternal': ext})
 
+        # rooms: a space is part of its storey, not something standing in it. IFC2X3 puts the room number in Name and the name in LongName
+        for si, s in enumerate(lv.get('spaces') or []):
+            space = api.root.create_entity(f, 'IfcSpace', name=s['number'] or s['name'] or f'Room {si + 1}')
+            space.LongName, space.CompositionType, space.InteriorOrExteriorSpace = s['name'], 'ELEMENT', 'INTERNAL'
+            api.aggregate.assign_object(f, products=[space], relating_object=storey)
+            api.geometry.edit_object_placement(f, product=space, matrix=place(0, 0, floor))
+            line = lambda pts: f.createIfcPolyline([f.createIfcCartesianPoint((float(x), float(y))) for x, y in [*pts, pts[0]]])
+            shape = f.createIfcArbitraryProfileDefWithVoids('AREA', None, line(s['outline']), [line(h) for h in s['holes']]) if s['holes'] else f.createIfcArbitraryClosedProfileDef('AREA', None, line(s['outline']))
+            solid = f.createIfcExtrudedAreaSolid(shape, f.createIfcAxis2Placement3D(f.createIfcCartesianPoint((0.0, 0.0, 0.0))), f.createIfcDirection((0.0, 0.0, 1.0)), float(H))
+            api.geometry.assign_representation(f, product=space, representation=f.createIfcShapeRepresentation(body, 'Body', 'SweptSolid', [solid]))
+            q = api.pset.add_qto(f, product=space, name='BaseQuantities')
+            api.pset.edit_qto(f, qto=q, properties={'NetFloorArea': round(s['area'], 6), 'Height': float(H)})
+            q.MethodOfMeasurement = 'Inside faces of the walls, doorways closed'
+
         floor += H + slab
         if li == len(b['levels']) - 1:  # the flat roof on the top level, as in the app
             add('IfcSlab', 'Roof', api.geometry.add_slab_representation(f, context=body, depth=slab, polyline=ring), place(0, 0, floor - slab), 'ROOF')
@@ -167,4 +182,4 @@ if __name__ == '__main__':
     f = build(json.load(open(src)))
     f.header.file_name.name = out.split('/')[-1]
     f.write(out)
-    print(out, {c: len(f.by_type(c)) for c in ('IfcBuildingStorey', 'IfcWallStandardCase', 'IfcWallType', 'IfcDoor', 'IfcWindow', 'IfcSlab', 'IfcGridAxis')})
+    print(out, {c: len(f.by_type(c)) for c in ('IfcBuildingStorey', 'IfcWallStandardCase', 'IfcWallType', 'IfcDoor', 'IfcWindow', 'IfcSlab', 'IfcSpace', 'IfcGridAxis')})

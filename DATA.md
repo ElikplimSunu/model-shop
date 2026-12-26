@@ -25,7 +25,7 @@ Written for the person who has to approve this app for a company's drawings. It 
 |---|---|---|
 | Photo to 3D object | The photo | Your own Modal account. Without `MODAL_TRELLIS_URL`, a public Hugging Face Space |
 | Words to 3D object | Your words, then the picture you approve | Your own Modal account, or NVIDIA if you choose FLUX.1 |
-| Ask Model Shop (the assistant) | Your messages, and the building on the page: all its numbers. Not when the drawing is marked as not leaving | Otari and the chat model it uses, with your own key |
+| Ask Model Shop (the assistant) | Your messages, and the building on the page: all its numbers, and its room names, which can hold a person's name. Not when the drawing is marked as not leaving | Otari and the chat model it uses, with your own key |
 | A building typed as numbers, the 3D view, the `.glb` and `.ifc` files | Nothing | Nobody |
 
 How long Modal, NVIDIA, Hugging Face and Otari keep what they receive has not been checked for this page.

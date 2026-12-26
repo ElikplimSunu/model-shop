@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { problems, type Building } from '@/lib/building';
+import { withRooms } from '@/lib/rooms';
 
 // A building's numbers to an IFC2X3 file for Revit, with tools/to_ifc.py (IfcOpenShell, run by uv). Free, on this Mac.
 // POST  body: the building as JSON  ->  the .ifc file, or { error } in plain words
@@ -26,7 +27,7 @@ export async function POST(req: Request) {
   const name = String(b.name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'building';
   const dir = await mkdtemp(path.join(os.tmpdir(), 'model-shop-ifc-'));
   try {
-    await writeFile(path.join(dir, 'building.json'), JSON.stringify(b));
+    await writeFile(path.join(dir, 'building.json'), JSON.stringify(withRooms(b)));
     await new Promise<void>((ok, fail) => execFile(process.env.UV_BIN ?? 'uv', ['run', '--quiet', SCRIPT, 'building.json', `${name}.ifc`],
       { cwd: dir, timeout: 120_000 }, (e, _out, err) => (e ? fail(Object.assign(e, { stderr: err })) : ok())));
     return new Response(await readFile(path.join(dir, `${name}.ifc`)), {
