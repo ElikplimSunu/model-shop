@@ -102,6 +102,7 @@ const at = await app();
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const SIZES = { desktop: [1440, 900], laptop: [1100, 800], phone: [390, 844] };
 let failed = 0;
+const gone = new Set(); // drawings one check deleted: another, open on the same list, may still have been asking for their pictures
 
 /** One check in a browser window of its own. Any error the page reports fails it too, but for the answer `refused` that it asks for itself. */
 async function check(name, work, { size = 'desktop', colorScheme = 'light', still = true, refused = 0 } = {}) {
@@ -113,14 +114,15 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
   const p = await w.newPage(), errors = [];
   p.setDefaultTimeout(90_000);
   p.on('pageerror', (e) => errors.push(e.message));
-  p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  p.on('console', (m) => { if (m.type() === 'error') errors.push(`${m.text()} ${m.location().url}`); });
+  p.on('request', (r) => { if (r.method() === 'DELETE') gone.add(new URL(r.url()).searchParams.get('id')); });
   p.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
   const button = (n) => p.getByRole('button', { name: n, exact: typeof n === 'string' });
   const tidy = async (what, inside = 'body') => { await p.waitForTimeout(300); await p.waitForFunction(() => !document.getAnimations().some((a) => a instanceof CSSTransition && a.playState === 'running')); assert.deepEqual(await p.evaluate(layout, inside), [], `the layout, ${what}`); }; // colours take a moment to change
   const download = async (n) => { const [d] = await Promise.all([p.waitForEvent('download'), button(n).click()]); return { name: d.suggestedFilename(), data: readFileSync(await d.path()) }; };
   try {
     await work(p, { button, tidy, download });
-    if (errors.some((e) => !refused || !e.includes(`${refused}`))) throw new Error('the page reported errors');
+    if (errors.some((e) => !(refused && e.includes(`${refused}`)) && !(e.includes('404') && [...gone].some((id) => id && e.includes(`id=${id}&file=sheet-`))))) throw new Error('the page reported errors');
     console.log(`ok  ${name}`);
   } catch (e) {
     failed++;
