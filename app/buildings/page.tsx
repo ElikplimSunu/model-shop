@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import BuildingViewer from '../components/BuildingViewer';
 import DrawingUpload from '../components/DrawingUpload';
+import SampleDrawing from '../components/SampleDrawing';
 import { pretty, problems, SAMPLES, type Building } from '@/lib/building';
 import { describe, levelFacts, read } from '@/lib/agent';
 import { OFFLINE, STATIC } from '@/lib/site';
@@ -19,6 +20,7 @@ export default function Buildings() {
   const [hidden, setHidden] = useState(0); // top floors hidden
   const { issues } = read(text);
   const drawn = view.startsWith('drawing');
+  const sampled = view === 'drawing-sample';
 
   const choose = (i: number) => { setPick(i); setView(String(i)); setText(pretty(SAMPLES[i])); setGood(SAMPLES[i]); setRoof(true); setHidden(0); };
   const fromDrawing = useCallback((b: Building, id: string) => {
@@ -89,6 +91,7 @@ export default function Buildings() {
               ))}
             </ul>
           </div>
+          <SampleDrawing shown={sampled} onBuilding={fromDrawing} />
           {STATIC ? (
             <div className="block">
               <h2 className="label"><b>·</b>From a drawing</h2>
@@ -136,7 +139,7 @@ export default function Buildings() {
 
       <dl className="titleblock">
         <div><dt>Project</dt><dd>{drawn ? good.name : 'Model Shop'}</dd></div>
-        <div><dt>Method</dt><dd>{drawn ? 'Read from a drawing by Claude · check it' : 'Built from measurements · no AI'}</dd></div>
+        <div><dt>Method</dt><dd>{sampled ? 'Read from a drawing\'s lines · no AI · check it' : drawn ? 'Read from a drawing by Claude · check it' : 'Built from measurements · no AI'}</dd></div>
         <div><dt>Units</dt><dd>Metres</dd></div>
         <div><dt>Scale</dt><dd>True size</dd></div>
         <div><dt>Drawn</dt><dd suppressHydrationWarning>{new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</dd></div>

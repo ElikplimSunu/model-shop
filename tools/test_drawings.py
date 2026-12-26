@@ -8,8 +8,11 @@ Draws the demo clinic (public/samples/clinic.json) as a CAD PDF with draw_buildi
 its grid lines, scale and levels, and that the walls measured from the drawing's own lines have the right place and
 thickness. Then the whole building is read from its lines alone (--lines) and must come back as it went in: outline,
 walls, doors and windows. No API key and no cost.
+
+The page's sample drawing (public/samples/clinic-drawing/) is this same reading, saved; it is compared with the fresh one
+here, and written again by  uv run --quiet tools/test_drawings.py --save
 """
-import argparse, json, math, tempfile
+import argparse, json, math, shutil, sys, tempfile
 from pathlib import Path
 
 import pdfplumber
@@ -69,3 +72,12 @@ with tempfile.TemporaryDirectory() as d:
         for what, w, r, tol in (('walls', want_lines, lines, 0.15), ('doors', want['door'], read['door'], 0.06), ('windows', want['window'], read['window'], 0.06)):
             assert len(w) == len(r) and all(any(same(p, q, tol) for q in r) for p in w), (lv['name'], what, w, r)
         print(f"ok  {lv['name']} from its lines alone: {len(lines)} walls, {len(read['door'])} doors, {len(read['window'])} windows, none missing or extra")
+
+    # the page's saved sample is this reading, not an older one
+    saved = ROOT / 'public/samples/clinic-drawing'
+    if '--save' in sys.argv:
+        saved.mkdir(exist_ok=True)
+        for f in ('input.pdf', 'building.json', 'check-0.jpg', 'check-1.jpg'):
+            shutil.copy(job.dir / f, saved / f)
+    assert json.loads((saved / 'building.json').read_text()) == got, 'the saved sample is out of date: run this with --save'
+    print("ok  the page's saved sample is the same reading")

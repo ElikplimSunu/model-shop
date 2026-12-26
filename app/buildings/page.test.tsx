@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { act, render, screen } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { pretty, SAMPLES } from '@/lib/building';
@@ -58,4 +59,23 @@ test('the assistant works the Buildings page through its own rules, and can undo
   // leaving the page takes the object away, so the actions refuse instead of acting on nothing
   unmount();
   expect((window as unknown as { ModelShop?: unknown }).ModelShop).toBeUndefined();
+});
+
+test('the sample drawing opens its saved reading, and the page says how it was read', async () => {
+  const saved = JSON.parse(readFileSync('public/samples/clinic-drawing/building.json', 'utf8'));
+  const fetched = vi.fn(async (url: string) => (url.endsWith('/samples/clinic-drawing/building.json') ? Response.json(saved) : new Response('', { status: 404 })));
+  vi.stubGlobal('fetch', fetched);
+  render(<Buildings />);
+  expect(screen.getByText('Built from measurements · no AI')).toBeTruthy();
+  await act(async () => { screen.getByRole('button', { name: /Try the sample drawing/ }).click(); });
+  expect(numbers()).toBe(pretty(saved));
+  expect(view()).toBe(`${saved.name}|roof true|hidden 0`);
+  expect(screen.getByText(/lines · no AI · check it/)).toBeTruthy();
+  expect(screen.getByText(/No AI took part/)).toBeTruthy();
+  expect(page().getState()).toMatchObject({ read_from_a_drawing: true, numbers_box_problems: [] });
+
+  // choosing a sample building again leaves nothing of the drawing on the page
+  run('showSample', SAMPLES[0].name);
+  expect(screen.queryByText(/No AI took part/)).toBeNull();
+  vi.unstubAllGlobals();
 });
