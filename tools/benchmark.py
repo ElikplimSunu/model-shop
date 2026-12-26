@@ -348,7 +348,7 @@ def ours(keep=None, dpi=None):
             job = Path(tmp) / f'job-{name}'; job.mkdir()
             if dpi:
                 import pretend_scan
-                k = sorted(names()).index(name)
+                k = [f'{s:02d}-{y}' for s in SEEDS for y in sorted(STYLES) if (y in OWN) == (name.split('-')[1] in OWN)].index(name)  # a new style turns no old sheet
                 with one_at_a_time:  # the PDF library takes no two threads
                     pretend_scan.scan(HOME / 'drawings' / f'{name}.pdf', job / 'input.pdf', dpi, turn=(1.2, -0.7, 0.4, -1.6)[k % 4], seed=k, colour='-coloured' in name)
             else:

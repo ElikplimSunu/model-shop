@@ -1,12 +1,12 @@
 # Floor plan benchmark
 
-64 floor plan drawings with exact answers, for anyone who turns drawings into buildings. Eight made-up floors, each drawn the way eight different offices might draw it. One command scores a reader and shows where it went wrong. Free to use, under this repository's MIT licence.
+72 floor plan drawings with exact answers, for anyone who turns drawings into buildings. Eight made-up floors, each drawn the way nine different offices might draw it. One command scores a reader and shows where it went wrong. Free to use, under this repository's MIT licence.
 
 Why it exists: claims about reading floor plans are hard to check, because the drawings are usually private and the scoring is not shown.
 
 ## Score your reader
 
-You need [uv](https://docs.astral.sh/uv/) and this repository. The drawings are in `drawings/`, one PDF each, and `answers/` holds the eight floors.
+You need [uv](https://docs.astral.sh/uv/) and this repository. The drawings are in `drawings/`, one PDF each, and `answers/` holds the eight floors. The *office* style has more in its floors than the others do, so it has answers of its own (`01-office.json`).
 
 1. Read every PDF in `drawings/` without looking at `answers/`.
 2. Write one file per drawing, with the drawing's name: `my-answers/03-hatched.json` for `drawings/03-hatched.pdf`.
@@ -42,23 +42,25 @@ It is the same score as in the main README, so the numbers can be compared.
 
 Our own reader with no AI (`tools/read_drawing.py --lines`), from the PDF alone, one run each, since it gives the same answer every time:
 
-| Style | First run | Published floors | Fresh floors |
-|---|---|---|---|
-| plain | 0.99 | 1.00 | 0.99 |
-| hatched | 0.98 | 1.00 | 0.99 |
-| solid | 0.99 | 1.00 | 0.99 |
-| busy | 0.98 | 1.00 | 0.99 |
-| bare | 0.00 | 0.84 | 0.91 |
-| patchy | 0.88 | 0.94 | 0.92 |
-| coloured | not run | 1.00 | 0.99 |
-| outlined | 0.00 | 1.00 | 1.00 |
-| All | 0.69 | 0.97 | 0.97 |
+| Style | First run | Published floors | Fresh floors | Fresh floors, before |
+|---|---|---|---|---|
+| plain | 0.99 | 1.00 | 1.00 | 1.00 |
+| hatched | 0.98 | 1.00 | 1.00 | 1.00 |
+| solid | 0.99 | 1.00 | 1.00 | 1.00 |
+| busy | 0.98 | 1.00 | 1.00 | 1.00 |
+| bare | 0.00 | 1.00 | 1.00 | 0.84 |
+| patchy | 0.88 | 1.00 | 0.98 | 0.92 |
+| coloured | not run | 1.00 | 1.00 | 1.00 |
+| outlined | 0.00 | 1.00 | 1.00 | 1.00 |
+| office | 0.26 | 1.00 | 1.00 | 0.27 |
+| All | 0.69 | 1.00 | 1.00 | 0.89 |
 
-- **First run:** the reader as it was before it had seen any of these drawings. It read none of the *bare* ones, and missed the doors without a swing in *patchy* ones.
-- **Published floors:** after fixing what the first run showed, on the same drawings. So this is not a clean test.
-- **Fresh floors:** the same reader on floors 201 to 208, which nobody had looked at, drawn in the same styles. Clean for the floors, not for the styles. They were scored a second time after a fix that makes every computer give the same answer; one style moved by 0.01. Then one of them (205) showed a mistake, windows lost where the hatching of the next wall begins just before a corner. With that fixed, *hatched* and *busy* went from 0.95 to 0.99, so these eight floors are no longer unseen.
+- **First run:** the reader the first time it was given each style, before anyone had worked on it. *All* is that of the first seven styles that were run, without *office*.
+- **Published floors:** after fixing what each first run showed, on the same drawings. So this is not a clean test.
+- **Fresh floors:** floors 401 to 407, scored once, after the last change to the reader. Nobody had looked at them. Clean for the floors, not for the styles.
+- **Fresh floors, before:** the same seven floors with the reader as it was before *office* was added.
 
-Today's result on the published floors in full:
+The result on the published floors in full:
 
 | Style | Floors | Read | Score | Walls | Doors | Windows | Rooms |
 |---|---|---|---|---|---|---|---|
@@ -66,16 +68,17 @@ Today's result on the published floors in full:
 | hatched | 8 | 8 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
 | solid | 8 | 8 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
 | busy | 8 | 8 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
-| bare | 8 | 8 | 0.84 | 0.90 | 0.86 | 0.75 | 0.81 |
-| patchy | 8 | 8 | 0.94 | 1.00 | 1.00 | 0.84 | 1.00 |
+| bare | 8 | 8 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| patchy | 8 | 8 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
 | coloured | 8 | 8 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
 | outlined | 8 | 8 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
-| All | 64 | 64 | 0.97 | 0.98 | 0.98 | 0.95 | 0.98 |
+| office | 8 | 8 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| All | 72 | 72 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
 
 | How far off, in mm | Half are within | 95% are within | Missed | Not there |
 |---|---|---|---|---|
-| Walls | 0 | 0 | 138 of 9470 m | 0 m |
-| Doors and windows, the middle | 0 | 0 | 56 of 1400 | 22 |
+| Walls | 0 | 0 | 0 of 10794 m | 0 m |
+| Doors and windows, the middle | 0 | 0 | 0 of 1624 | 0 |
 | Doors and windows, the width | 0 | 0 | | |
 
 **In millimetres.** The score only says whether a part was found. The second table says how far from its place it was put, taken every 10 cm along every wall. A CAD file holds exact lines, so what is found there is exact, once the place of the grid is right: until 26 December 2026 the grid was taken from the middle of its letters and not from its lines, which put everything 1.7 to 3.3 cm off. A drawing by hand, or a scan, is never that exact.
@@ -84,7 +87,9 @@ Today's result on the published floors in full:
 
 **Printed in layer colours** (*coloured*) was added on the same day, after a real set printed that way gave no walls. So this style was made to fix a known fault, and a score of 1.00 on it says less than the others do. The *All* row counts it from then on.
 
-**Where it fails.** On hairline drawings it takes some wall faces and glass lines for each other. Where most windows are tagged it leaves out those that are not.
+**A working office's drawings** (*office*) were added last, with what the reader had met on the sheets of a real office: posts in the windows, tags turned along the walls, two outside walls in grey, toilet cubicles of thin panels, a glass screen drawn as one line, beams overhead, a striped floor, a door schedule in pictures, and windows of one width whose heights only the elevations tell apart. The reader had been worked on with that real set in view, and still scored only 0.48 the first time it was given these, against 0.26 for the reader before that work. Heights are not in the score. Counted apart, the 86 windows on the published *office* floors all got the height and sill the elevations show, and so did the 86 on floors 401 to 407.
+
+**Where it fails.** On these drawings, almost nowhere any more. In *patchy*, a column in front of a window or a wall can still hide it. So this benchmark no longer tells a good reader from a better one on clean CAD files. It still does on scans, below, and real drawings are harder than any of these.
 
 ## Scans
 
@@ -102,7 +107,7 @@ Today's result on the published floors in full:
 | outlined | 0.98 | 0.92 |
 | All | 0.82 | 0.84 |
 
-Every one of the 128 was read. The scan reader was made with the published drawings in view; nobody had looked at scans of the fresh floors. (The fresh floors were scored just before the grid was taken from its lines; no style of the published ones moved by 0.01 with that change.) On the published drawings, half of the walls that were found lie within 8 mm of their place, and 95% within 46 mm. A seventh of the wall length was missed, and a quarter of the doors and windows. At 150 dots per inch the loss is larger: 0.75 on four drawings that score 0.97 at 200.
+This table is older than the one above: it was made with the reader as it was before *office* was added. Every one of the 128 was read. The scan reader was made with the published drawings in view; nobody had looked at scans of the fresh floors. (The fresh floors were scored just before the grid was taken from its lines; no style of the published ones moved by 0.01 with that change.) On the published drawings, half of the walls that were found lie within 8 mm of their place, and 95% within 46 mm. A seventh of the wall length was missed, and a quarter of the doors and windows. At 150 dots per inch the loss is larger: 0.75 on four drawings that score 0.97 at 200.
 
 **No real scan has been read yet.** A real one has creases, stamps, pencil notes and copies of copies. Expect less than these numbers.
 
@@ -110,7 +115,7 @@ Every one of the 128 was read. The scan reader was made with the published drawi
 
 ## What this does not tell you
 
-**These drawings are easier than real ones.** The same reader that scores 1.00 on *plain* scored 0.61 on ten real office floors it had never seen. Real sets have ramps, stairs, raised floors, odd angles, overlapping notes and mistakes. All floors here are rooms along a corridor with square corners. A good score here is needed for a good reader, and is not enough.
+**These drawings are easier than real ones.** A reader that scored 1.00 on *plain* scored 0.61 on ten real office floors it had never seen. Real sets have ramps, stairs, raised floors, odd angles, overlapping notes and mistakes. All floors here are rooms along a corridor with square corners. A good score here is needed for a good reader, and is not enough.
 
 ## Your own floors
 

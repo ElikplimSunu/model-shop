@@ -139,12 +139,12 @@ A DXF is first laid out as PDF pages (`tools/dxf_sheets.py`): each paper sheet t
 
 1. **Sort the pages.** The sheets' own titles and grid bubbles say what most pages are, on this computer and for free. Claude, or the model you give the `sort` job, sees a small picture of only those pages that their words do not settle, and of every page when no plan was found that way. Before you choose floors, the page lists what each other page was taken for, and you can say that one of them has a floor plan. On the office set used for the scores, this finds the same 12 plans as Claude did, and 4 of its 14 pages are still shown to the model.
 2. **Find each floor (no AI).** From the PDF's text layer (the real, selectable text inside a PDF, as opposed to a picture of text) it finds the grid bubbles (the lettered and numbered circles at the ends of the structural grid lines) and the dimension numbers written between them, and measures the scale from those. The scale written on the sheet is never trusted. Lines put in between later (B.1, A') are read too. A plan drawn at an angle on its sheet is turned until its grid is straight. A building with no grid at all is measured from its dimension lines and placed by the outer faces of its left and bottom walls; with several floors, that is listed as something to check. It also reads each floor's level mark, such as +2.80.
-   - **Heights.** Sections and elevations mark the level of each storey (`5.100 (1F)`, `+3.20 FIRST FLOOR`). `tools/levels.py` reads those marks and gives each floor its level and its height, up to the roof. Two drawings that disagree are listed, and the plan's own mark is kept. On an elevation the marks also give the scale upwards, so a window or a door found there by its width gets its real sill and head, if the schedule does not already give them.
+   - **Heights.** Sections and elevations mark the level of each storey (`5.100 (1F)`, `+3.20 FIRST FLOOR`). `tools/levels.py` reads those marks and gives each floor its level and its height, up to the roof. Two drawings that disagree are listed, and the plan's own mark is kept. On an elevation the marks also give the scale upwards, so a window or a door found there gets its real sill and head, if the schedule does not already give them. It is found by its place along the wall, so two windows of one width may have two heights, or else by its width when all of that width are alike.
    - **Words that are shapes.** Many programs export text as outlines, so the file holds no text at all. A small text recogniser (PP-OCRv6, about 30 MB, installed with the reader) then reads every page on this computer, in 5 to 20 seconds a page (`tools/see_text.py`). A misread digit would make a building of the wrong size, so the numbers are believed only when a row of dimensions adds up to the total written beside it, at the scale measured. Otherwise the floor is left out and the page says which sum failed. Room names and tags have no such check, and are listed as something to look at.
    - **Scans.** A page that is one big picture is levelled first: turned straight, its folds and shadows evened out, its specks taken off. Then its lines are traced (`tools/scans.py`), its words are recognised as above, and from there on it is read like any other drawing. A scan too coarse to read is refused. Every wall, door and window from a scan is marked to be checked.
 3. **Wait for you.** The page lists the floors found, with an estimated price, and waits for you to choose, for as long as you like. Nothing costly starts unseen.
 4. **Walls, doors and windows.** One Claude reading per floor, given the floor's picture plus the measured grid and scale.
-5. **How doors open, and their sizes (no AI).** The hinge and the side a door opens to come from its swing, the quarter circle drawn beside it. A tag next to a door or window, such as D4, is looked up in the door or window schedule (a ruled table of tags and sizes), and the schedule's sizes win. The page lists where the two disagree, and tags with no door or window beside them. A door with no swing drawn is marked as not known, never guessed.
+5. **How doors open, and their sizes (no AI).** The hinge and the side a door opens to come from its swing, the quarter circle drawn beside it. A tag next to a door or window, such as D4, is looked up in the door or window schedule (a ruled table of tags and sizes, or each door and window drawn with its size written along it), and the schedule's sizes win. The page lists where the two disagree, and tags with no door or window beside them. A door with no swing drawn is marked as not known, never guessed.
 5. **Furniture and fittings.** A second Claude reading per floor, given the walls already read, the drawing's tags and the legend pages.
 6. **Stack and check.** The floors are stacked by their levels into one building, with the grid lines measured in step 2, and each reading is drawn over its plan as a check picture.
 
@@ -405,23 +405,23 @@ uv run --quiet tools/draw_building.py public/samples/clinic.json <job folder>/in
 uv run tools/read_drawing.py <job folder> --lines --yes
 ```
 
-A second sign is needed before a part counts as sure: a wall is closely hatched, or holds a door, or (on a drawing that does not hatch its walls) meets others at both ends; a door has its swing; a window has its tag. A plain gap in a wall counts as a door in doubt, and where the other doors have swings only if a door tag stands by it. Two bare lines on a drawing that hatches its walls are more often a desk or a stair, so they are left out and kept in a list. Where the windows carry tags, glass without one is left out too, and a tag with no window beside it gets one, of the size its fellows were measured at. What it could not place is listed as doubtful, never guessed. How good it is, as the mean F1 score of inside walls, doors and windows (1 is perfect):
+A second sign is needed before a part counts as sure: a wall is closely hatched, or holds a door, or (on a drawing that does not hatch its walls) meets others at both ends; a door has its swing; a window has its tag. A plain gap in a wall counts as a door in doubt, and where the other doors have swings only if a door tag stands by it. Two bare lines on a drawing that hatches its walls are more often a desk or a stair, so they are left out and kept in a list. Where the windows carry tags, glass without one is left out too, unless lines across the wall close it at both ends as a window is drawn, and then it is to be checked. A tag with no window beside it gets one, of the size its fellows were measured at. A door whose swing stands in no wall that was found is not built, but listed with its place, and one press puts it in. What it could not place is listed as doubtful, never guessed. How good it is, as the mean F1 score of inside walls, doors and windows (1 is perfect):
 
 | Drawings | No AI | Claude pipeline |
 |---|---|---|
 | The demo clinic, 2 floors, drawn by our own script | 1.00 | not run |
-| A real office set, the 2 floors its rules were tuned on | 0.86 | 0.95 |
+| A real office set, the 2 floors its rules were tuned on | 0.95 | 0.95 |
 | The same set, 10 floors it had never seen, scored once | 0.61 | not run |
 
-The 0.61 is from the first version of the rules, the only one those ten floors were unseen for. They have been looked at since; with today's rules they score 0.70, which is not a clean test.
+The 0.61 is from the first version of the rules, the only one those ten floors were unseen for. Since then the rules have been worked on with all twelve floors in view, and today those ten score 0.94. That shows what the rules can do on this building. It is not a clean test, and one building is all it covers.
 
-**How far to trust "sure".** On all 12 of those floors, 293 of the 313 parts marked sure were right (94%), against 69 of the 136 walls marked in doubt (51%). Of 199 pairs of lines left out, 35 were walls after all. The rules were written with these floors in view, so expect less on another office's drawings.
+**How far to trust "sure".** On all 12 of those floors, 438 of the 454 parts marked sure were right (96%), against 49 of the 67 walls marked in doubt (73%). Of 181 pairs of lines left out, 34 were walls after all. The rules were written with these floors in view, so expect less on another office's drawings.
 
 **Printed in layer colours.** Some offices print each layer in its own colour, all in one line weight, so the walls may be pale grey or yellow. When the dark lines make no walls, the reader looks for the colour whose pairs of lines have one thickness over the most metres and have door swings standing in them. On the first real set of this kind it found a first draft of three floors, with most rooms named, but only part of the walls and few doors.
 
-**A benchmark anyone can check.** The office drawings are private, so [benchmark/](benchmark/README.md) holds 64 made-up ones in eight drawing styles, with exact answers and one command that scores any reader. They are easier than real drawings: ours scores 0.97 there.
+**A benchmark anyone can check.** The office drawings are private, so [benchmark/](benchmark/README.md) holds 72 made-up ones in nine drawing styles, with exact answers and one command that scores any reader. They are easier than real drawings: ours scores 1.00 there, so it no longer tells a good reader from a better one.
 
-On real plans it finds most walls, but misses about a third of the doors, and still takes some ramps, desks and wall finishes for walls. Use it for clean drawings or as a first draft, and check it. The answers it is scored against were checked by hand, but first drafted with Claude's help.
+On the twelve floors it was worked on with, it now finds 96 of the 101 doors and every window but one. On floors it had never seen it first missed about a third of the doors, and it still takes some ramps, desks and wall finishes for walls. Use it for clean drawings or as a first draft, and check it. The answers it is scored against were checked by hand, but first drafted with Claude's help.
 
 ### Reading a DXF
 
@@ -529,12 +529,13 @@ uv run --quiet tools/test_curves.py
 uv run --quiet tools/test_seen.py
 uv run --quiet tools/test_scans.py
 uv run --quiet tools/test_levels.py
+uv run --quiet tools/test_office.py
 uv run --quiet tools/test_dxf.py
 uv run --quiet tools/test_models.py
 uv run --quiet tools/test_hostile.py
 ```
 
-These check the drawing reader's free steps: pairing lines into walls, stopping a PDF whose numbers are not text, and, on the demo clinic's own drawings, finding the grid lines, scale and levels and measuring every inside wall to within 5 mm of its place and of its thickness. Then the whole clinic is read from its lines alone and every wall, door, window, room name and room number must come back, with none extra. `test_scans.py` turns drawings into scans (askew, folded, grainy, unevenly lit), reads them, and checks that every part comes back marked to be looked at. `test_grids.py` does the same as the clinic's test with odd grid names, with the plan at three angles on its sheet, and with no grid. The last one runs the whole reader with a stand-in for the AI model, so everything around the model is tested. No key, no cost.
+These check the drawing reader's free steps: pairing lines into walls, stopping a PDF whose numbers are not text, and, on the demo clinic's own drawings, finding the grid lines, scale and levels and measuring every inside wall to within 5 mm of its place and of its thickness. Then the whole clinic is read from its lines alone and every wall, door, window, room name and room number must come back, with none extra. `test_scans.py` turns drawings into scans (askew, folded, grainy, unevenly lit), reads them, and checks that every part comes back marked to be looked at. `test_grids.py` does the same as the clinic's test with odd grid names, with the plan at three angles on its sheet, and with no grid. `test_office.py` reads a floor drawn with a working office's habits: a door schedule in pictures, toilet cubicles, a glass screen, grey outside walls, and a door in no wall. The last one runs the whole reader with a stand-in for the AI model, so everything around the model is tested. No key, no cost.
 
 ```bash
 pnpm exec vitest run
@@ -636,7 +637,7 @@ tools/dxf_sheets.py             A DXF laid out as PDF pages, with its wall layer
 tools/schedules.py              Door and window tags on a plan, and the schedules with their sizes
 tools/scans.py                  Lines traced from a scanned drawing; tools/pretend_scan.py makes a scan of a drawing to test it on
 tools/pdf_walls.py              Walls measured from the drawing's own lines, with a self-check
-benchmark/                      Made-up drawings in eight styles with exact answers, and our reader's results
+benchmark/                      Made-up drawings in nine styles with exact answers, and our reader's results
 lib/quantities.ts               The building counted and measured, as tables; lib/xlsx.ts writes them as a spreadsheet
 lib/hip.ts                      The slopes, hips and valleys of a hipped roof
 lib/compare.ts                  What changed between two issues of a drawing set
@@ -775,7 +776,7 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 
 **Drawings**
 
-- DXF files, PDFs exported from CAD, and scans. In a PDF whose text was turned into shapes the words are recognised first (up to 40 pages), and a floor is left out when no row of its dimensions adds up. A scan can be read without AI (step 2 of the drawing reader), but only made-up scans have been tried: 0.82 on the 64 benchmark drawings against 0.97 for the same drawings as CAD files. Many doors drawn without a swing are missed, and so are thin or pale walls. The sheet has to be flat and the right way up or on its side: no phone photo, no sheet upside down, and 200 dots per inch or more. With AI, no real scan has been tried either.
+- DXF files, PDFs exported from CAD, and scans. In a PDF whose text was turned into shapes the words are recognised first (up to 40 pages), and a floor is left out when no row of its dimensions adds up. A scan can be read without AI (step 2 of the drawing reader), but only made-up scans have been tried: 0.82 on 64 of the benchmark drawings against 1.00 for the same drawings as CAD files. Many doors drawn without a swing are missed, and so are thin or pale walls. The sheet has to be flat and the right way up or on its side: no phone photo, no sheet upside down, and 200 dots per inch or more. With AI, no real scan has been tried either.
 - The scale comes from the dimensions written on the plan, in millimetres, centimetres, metres, or feet and inches: from the numbers between grid lines and, separately, from the numbers on the dimension lines. When the two disagree the page says so and the floor is left unticked. A plan with neither gets a warning and is left unticked too.
 - A floor whose level neither its plan nor a section or elevation gives is placed between its neighbours: a guess, and the page says so. So is a door or window height that no schedule and no elevation gives: the usual one stands in, marked as assumed in the app, the spreadsheet and the `.ifc`. Heights inside the building are never taken from an elevation, which does not show them.
 - Readings must be checked against the check pictures. Doors are the weakest part.

@@ -1,7 +1,7 @@
 // Every figure here is also in the README, and page.test.tsx compares the two. null = not run.
 export const SCORES: { what: string; note: string; lines: number; claude: number | null }[] = [
   { what: 'Our demo clinic, 2 floors', note: 'A clean drawing we made ourselves', lines: 1, claude: null },
-  { what: 'A real office, 2 floors', note: 'The rules were tuned on these two', lines: 0.86, claude: 0.95 },
+  { what: 'A real office, 2 floors', note: 'The rules were tuned on these two', lines: 0.95, claude: 0.95 },
   { what: 'The same office, 10 other floors', note: 'Never seen before, scored once', lines: 0.61, claude: null },
 ];
 export const TIMES = [

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { problems, wallsOf, type Building, type Point } from './building.ts';
-import { accept, addOpening, assumedOn, heightOf, setStorey, addWall, along, ends, exists, moveWall, partAt, remove, setOpening, snap, toCheck, why, floorsOf, type Part } from './edit.ts';
+import { accept, addOpening, assumedOn, heightOf, setStorey, addWall, along, ends, exists, linesOut, nameOf, moveWall, partAt, remove, setOpening, snap, toCheck, why, floorsOf, type Part } from './edit.ts';
 import { roomsOf } from './rooms.ts';
 
 const read = JSON.parse(readFileSync('public/samples/clinic-drawing/building.json', 'utf8')) as Building;
@@ -64,6 +64,26 @@ test('accepting, deleting and bringing back lines', () => {
   expect(problems(setOpening(doubt, list[1], { at: 99, width: 99 }))).toEqual([]);
   expect(exists(built, { level: 0, kind: 'maybe', i: 0 })).toBe(false);
   expect(JSON.stringify(doubt)).toBe(frozen); // what undo goes back to is never touched
+});
+
+test('a door that stands in no wall is listed, and gets a short wall when a person says it is there', () => {
+  const doubt = structuredClone(read), was = [wallsOf(lv(doubt)).length, lv(doubt).openings!.length];
+  lv(doubt).walls![0][3] = { from: 'lines', sure: false };
+  lv(doubt).maybe = [[[1, 1], [3, 1], 0.1], [[2, 2], [2, 2.9], 0.1, 'door']];
+  expect(problems(doubt)).toEqual([]);
+  const list = toCheck(lv(doubt), 0), door = list.find((p) => p.kind === 'maybe')!;
+  expect(list.map((p) => [p.kind, p.i])).toEqual([['wall', wallsOf(lv(doubt)).length - lv(doubt).walls!.length], ['maybe', 1]]);
+  expect(linesOut(lv(doubt), 0).map((p) => p.i)).toEqual([0]); // the lines stay in their own list
+  expect(nameOf(lv(doubt), door)).toBe('Door in no wall');
+  expect(why(lv(doubt), door)).toMatch(/no wall was found/);
+  const put = accept(doubt, door), wall = wallsOf(lv(put)).at(-1)!, line = ends(lv(put), { level: 0, kind: 'opening', i: was[1] });
+  expect([wallsOf(lv(put)).length, lv(put).openings!.length]).toEqual([was[0] + 1, was[1] + 1]);
+  expect(wall.length).toBeCloseTo(1.1);
+  [line.from, line.to].forEach((p, i) => [2, [2, 2.9][i]].forEach((v, k) => expect(p[k]).toBeCloseTo(v)));
+  expect(lv(put).maybe).toEqual([[[1, 1], [3, 1], 0.1]]);
+  expect(problems(put)).toEqual([]);
+  expect(toCheck(lv(put), 0).some((p) => p.kind === 'maybe')).toBe(false);
+  expect(lv(remove(doubt, door)).maybe).toHaveLength(1);
 });
 
 test('a click in 3D finds what stands there', () => {
