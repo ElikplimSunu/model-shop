@@ -54,5 +54,28 @@ jobs:
       - run: uv run --quiet tools/test_text_check.py
       - run: uv run --quiet tools/test_drawings.py
       - run: uv run --quiet tools/test_models.py
+      - run: uv run --quiet tools/test_hostile.py
       - run: uv run --quiet tools/check_ifc.py
       - run: uv run --quiet tools/check_outlines.py
+
+  mac: # the reader is shut in by other means on a Mac
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv run --quiet tools/test_hostile.py
+      - run: uv run --quiet tools/test_drawings.py
+
+  dependencies: # known holes in what we build on
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with: { version: 12.18.0 }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: pnpm audit --prod --audit-level high
+      - run: | # each tool names its own packages at its top
+          for t in read_drawing to_ifc; do uv export --quiet --no-hashes --script "tools/$t.py"; done | grep -E '^[A-Za-z0-9]' | sort -u > /tmp/packages.txt
+          uvx pip-audit==2.9.0 --requirement /tmp/packages.txt --no-deps --disable-pip
