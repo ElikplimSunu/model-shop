@@ -169,7 +169,10 @@ try:
     assert status == 201 and s['ai'], s
     assert call('GET', '/api/v1/drawings', key=paid)[1]['left']['ai_usd'] == 0.5  # set aside before anything is spent
     assert call('POST', '/api/v1/drawings', key=paid, form={**pdf, 'ai': '1'})[0] == 403
-    s = until(lambda: call('GET', f"/api/v1/drawings/{s['id']}", key=paid)[1], lambda s: s['state'] == 'failed', 'an AI reading with no AI')
+    now = lambda: call('GET', f"/api/v1/drawings/{s['id']}", key=paid)[1]
+    until(now, lambda s: s['state'] == 'choose_floors', 'the pages, which their own titles sort')
+    assert call('POST', f"/api/v1/drawings/{s['id']}/read", {'floors': [0]}, key=paid)[0] < 300
+    s = until(now, lambda s: s['state'] == 'failed', 'an AI reading with no AI')
     assert s['can_be_read_again'] and call('GET', '/api/v1/drawings', key=paid)[1]['left']['ai_usd'] == 2, s
     call('DELETE', f"/api/v1/drawings/{s['id']}", key=paid)
     print('ok  money for AI is set aside first, never more than the key has, and what was not spent comes back')

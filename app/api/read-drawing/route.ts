@@ -1,7 +1,7 @@
 import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { problems, type Building } from '@/lib/building';
-import { again, at, enqueue, ID, JOBS, keepDays, kept, nameOf, remove, statusOf, stop, type Status } from '@/lib/drawings';
+import { again, asked, at, enqueue, ID, JOBS, keepDays, kept, lookAgain, nameOf, remove, statusOf, stop, type Status } from '@/lib/drawings';
 import { own } from '@/lib/guard';
 import { note } from '@/lib/log';
 import { atLeast, type Role } from '@/lib/roles';
@@ -15,10 +15,11 @@ import { MAX_BYTES, readers, take, TOO_BIG } from '@/lib/intake';
 // GET  ?kept=1                   the drawings on this computer, where they are, and how long they stay
 // GET  ?id=                      its status (stage "queued" with its place, 1 being next), and the building when done
 // GET  ?id=&file=check-3.jpg     a check picture, or sheet-3.jpg: the plan alone, for the page to draw on
-// GET  ?id=&file=drawing         the drawing itself, as it was sent in
+// GET  ?id=&file=drawing         the drawing itself, as it was sent in; with &look=1 the browser shows it instead of saving it
 // GET  ?id=&file=read            the building as it was first read, before any correction
 // POST ?id=&action=save          body: the corrected building, kept beside what was read
 // POST ?id=&action=go            body { floors: number[] }: read those floors, when it is its turn
+// POST ?id=&action=pages        body { pages: number[] }: these pages hold a floor plan too, so sort the set again before any is chosen
 // POST ?id=&action=cancel        stop it, or take it out of the queue
 // POST ?id=&action=again         read what failed or was cancelled; what was read is kept, and nothing is paid for twice
 // DELETE ?id=                    stop it, and delete the drawing with everything made from it
@@ -40,9 +41,10 @@ export const GET = own(async (request: Request, me) => {
   if (file === 'drawing') {
     const kind = (['pdf', 'dxf'] as const).find((k) => existsSync(at(id, `input.${k}`)));
     if (!kind) return new Response('Not found', { status: 404 });
-    note(me, 'downloaded', { drawing: id, project: projectOf(id), file: 'drawing' });
+    const look = kind === 'pdf' && url.searchParams.has('look'); // opened in the browser beside the list of its pages, not kept
+    if (!look) note(me, 'downloaded', { drawing: id, project: projectOf(id), file: 'drawing' });
     return new Response(Readable.toWeb(createReadStream(at(id, `input.${kind}`))) as ReadableStream, { headers: {
-      'Content-Type': kind === 'pdf' ? 'application/pdf' : 'application/dxf', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(nameOf(id))}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+      'Content-Type': kind === 'pdf' ? 'application/pdf' : 'application/dxf', 'Content-Disposition': `${look ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(nameOf(id))}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
   }
   if (file) {
     if (!/^(check|sheet)-\d{1,3}\.jpg$/.test(file) || !existsSync(at(id, file))) return new Response('Not found', { status: 404 });
@@ -75,6 +77,14 @@ export const POST = own(async (request: Request, me) => {
       const s = statusOf(id)!;
       if (s.stage !== 'confirm' || s.done || existsSync(at(id, 'go.json'))) return Response.json({ error: 'This drawing is not waiting for a choice of floors.' }, { status: 409 });
       enqueue(id, !!s.lines, floors);
+      return Response.json({ ok: true });
+    }
+    if (action === 'pages') {
+      const body = await request.json().catch(() => null) as { pages?: unknown } | null, s = statusOf(id)! as Status & { pages?: { page: number }[] };
+      const pages = Array.isArray(body?.pages) ? body.pages.filter((n): n is number => s.pages?.some((p) => p.page === n) ?? false) : [];
+      if (!pages.length) return Response.json({ error: 'Choose at least one page of this drawing.' }, { status: 400 });
+      if ((s.stage !== 'confirm' && !(s.done && s.error)) || existsSync(at(id, 'building.json')) || existsSync(at(id, 'go.json'))) return Response.json({ error: 'The floors of this drawing are chosen already.' }, { status: 409 });
+      lookAgain(id, [...new Set([...asked(id), ...pages])].sort((a, b) => a - b));
       return Response.json({ ok: true });
     }
     if (action === 'save') {

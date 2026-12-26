@@ -87,6 +87,16 @@ export function again(id: string) {
   enqueue(id, !!s.lines, floors);
 }
 
+/** Sort the pages again, with these held to have a floor plan: a person saw one that the sorting missed. No floor has been chosen yet. */
+export function lookAgain(id: string, pages: number[]) {
+  const s = statusOf(id)!;
+  put(id, 'asked.json', { pages });
+  put(id, 'status.json', { ...s, stage: 'start', done: false, error: null, floors: [], left_out: undefined, warning: undefined });
+  rmSync(at(id, 'go.json'), { force: true });
+  enqueue(id, !!s.lines);
+}
+export const asked = (id: string): number[] => { try { return JSON.parse(readFileSync(at(id, 'asked.json'), 'utf8')).pages; } catch { return []; } };
+
 /** A signal to a whole group: uv and its python. */
 const hit = (pid: number, signal: NodeJS.Signals | 0) => { try { process.kill(-pid, signal); return true; } catch { return false; } };
 
