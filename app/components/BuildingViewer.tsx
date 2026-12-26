@@ -10,6 +10,7 @@ import { Studio, useDark } from './ModelViewer';
 import SheetView, { nextAfter, type Tool } from './SheetView';
 import { extents, grounds, pieces, wallsOf, type Building, type Piece } from '@/lib/building';
 import { accept, ends, exists, floorsOf, markOf, nameOf, partAt, remove, setOpening, setThickness, why, type Part } from '@/lib/edit';
+import { energyOf, toGbXml } from '@/lib/gbxml';
 import { doubtOf } from '@/lib/outlines';
 import { roomsOf, type Rule } from '@/lib/rooms';
 import { STATIC } from '@/lib/site';
@@ -173,6 +174,12 @@ function Picked3D({ b, part }: { b: Building; part: Part }) {
   );
 }
 
+/** Which way north is, in whole degrees clockwise from up the plan. */
+function North({ value, onSet }: { value: number; onSet: (v: number) => void }) {
+  const done = (el: HTMLInputElement) => { const v = Number(el.value.replace(',', '.')); if (el.value.trim() && Number.isFinite(v) && v !== value) onSet(((v % 360) + 360) % 360); else el.value = String(value); };
+  return <label className="metres" title="Degrees clockwise from straight up the plan. The .ifc and .gbxml files carry it.">North at<input key={value} type="text" inputMode="decimal" aria-label="North, in degrees clockwise from up the plan" defaultValue={value} onBlur={(e) => done(e.currentTarget)} onKeyDown={(e) => { if (e.key === 'Enter') done(e.currentTarget); }} />°</label>;
+}
+
 /** A size in metres that is typed: it counts on Enter or on leaving the box. */
 function Metres({ label, value, onSet }: { label: string; value: number; onSet: (v: number) => void }) {
   const done = (el: HTMLInputElement) => { const v = Number(el.value.replace(',', '.')); if (v > 0 && Math.abs(v - value) > 5e-4) onSet(v); else el.value = value.toFixed(2); };
@@ -181,7 +188,7 @@ function Metres({ label, value, onSet }: { label: string; value: number; onSet: 
 
 const TOOLS = { wall: 'Drag from one end of the wall to the other. It jumps to walls close by.', door: 'Click on a wall where the door is.', window: 'Click on a wall where the window is.' };
 
-export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading }: { b: Building; reading: Reading | null } & Look & Above) {
+export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, onNorth }: { b: Building; reading: Reading | null; onNorth: (degrees: number) => void } & Look & Above) {
   const [tool, setTool] = useState<Tool>(null);
   const part = reading && exists(b, reading.part) ? reading.part : null, sheet = reading && plan !== null ? b.levels[plan].sheet : undefined;
   const onSheet = !!sheet && reading!.onSheet, anySheet = !!reading && b.levels.some((lv) => lv.sheet);
@@ -343,6 +350,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
             <button type="button" aria-label="Larger" disabled={zoom > 7} onClick={() => setZoom(zoom * 1.5)}>+</button>
           </span>
         )}
+        {plan !== null && !onSheet && <North value={b.north ?? 0} onSet={onNorth} />}
         {plan === null && b.levels.length > 1 && (
           <label className="field">Show
             <select value={shownLevels} onChange={(ev) => setHidden(b.levels.length - Number(ev.target.value))}>
@@ -357,11 +365,14 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
         <small>Grid: 1 m squares</small>
         </>}
         <span className="get">
-          <button type="button" onClick={download}>Download .glb</button>
+          <span aria-hidden="true">Download</span>
+          <button type="button" aria-label="Download .glb" onClick={download}>.glb</button>
+          <button type="button" aria-label="Download .gbxml" onClick={() => { save(new Blob([toGbXml(b)], { type: 'application/xml' }), 'gbxml'); const { doubts } = energyOf(b); setIfc(doubts.length ? `Check in the .gbxml file. ${doubts.join('. ')}.` : null); }}
+            title="For energy programs: closed rooms, their walls, floors and roofs, doors and windows. No materials: a drawing does not give them.">.gbxml</button>
           {!STATIC && ( /* the IFC is written by the server; the static copy has none */
-            <button type="button" onClick={downloadIfc} disabled={ifc === 'busy'}
+            <button type="button" aria-label="Download .ifc" onClick={downloadIfc} disabled={ifc === 'busy'}
               title="For Revit: storeys, walls with their thickness, doors, windows, floors, roof, rooms and grid lines. No furniture, stairs, parapet, site or colours.">
-              {ifc === 'busy' ? 'Making .ifc…' : 'Download .ifc'}
+              {ifc === 'busy' ? 'Making .ifc…' : '.ifc'}
             </button>
           )}
         </span>

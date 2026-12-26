@@ -147,6 +147,7 @@ export default function Buildings() {
 
         <BuildingViewer key={view} b={good} roof={roof} setRoof={setRoof} hidden={hidden} setHidden={setHidden}
           rule={rule} plan={floor} setPlan={(n) => { setPlan(n); if (n !== picked?.level) setPicked(null); }} picked={picked} setPicked={(p) => { setPicked(p); if (p) setPart(null); }}
+          onNorth={(north) => { const b = { ...good, north }; if (checks) fix(b); else edit(pretty(b)); }}
           reading={!checks ? null : {
             src: (n) => (sampled ? `${BASE}/samples/clinic-drawing/sheet-${n}.jpg` : `/api/read-drawing?id=${job}&file=sheet-${n}.jpg`),
             onSheet, setOnSheet, part: exists(good, part) ? part : null, setPart: (p) => { setPart(p); if (p) setPicked(null); }, onEdit: fix, undo: past.length ? undoFix : null,
@@ -180,6 +181,7 @@ export default function Buildings() {
               <summary>What the areas and files mean</summary>
               <p>A floor&apos;s own area is measured inside the wall centrelines. A room is a space closed by walls: two names on one room mean an open plan or a missing wall.</p>
               <p>The .dxf and .geojson files hold one floor&apos;s room outlines, in metres from the building&apos;s own corner. The .ifc file is for Revit: storeys, walls with their thickness, doors, windows, floors, roof, rooms (to the wall faces) and grid lines (both ways). It leaves out furniture, stairs, the parapet, the site and colours.</p>
+              <p>The .gbxml file is for energy programs. In it a room reaches to the middle of its walls and from floor to floor, so that neighbours touch. It says nothing about what walls and glass are made of, because the drawing does not: set that in your energy program. Say where north is on the plan first.</p>
             </details>
           </div>
 
@@ -207,7 +209,7 @@ export default function Buildings() {
               <summary>What each part means</summary>
               <p id="spec-help">
                 <b>outline</b>: wall centrelines, corner by corner. <b>walls</b>: inside walls, each with an optional third number for its own thickness. <b>openings</b>: wall number (outline sides from 0, then inside walls),
-                distance along it, width, height, and sill for windows. A door can also say how it opens: <b>door</b> (single, double, sliding or folding), <b>hinge</b> (the jamb nearer the wall&apos;s start or end) and <b>opens</b> (to the left or right of the wall, seen from its start); <b>tag</b> is its mark on the drawing. <b>rooms</b> (optional): a name, a number, and a point inside the room. <b>grids</b> (optional): grid lines, like {'{ "name": "A", "x": 0 }'}.
+                distance along it, width, height, and sill for windows. A door can also say how it opens: <b>door</b> (single, double, sliding or folding), <b>hinge</b> (the jamb nearer the wall&apos;s start or end) and <b>opens</b> (to the left or right of the wall, seen from its start); <b>tag</b> is its mark on the drawing. <b>rooms</b> (optional): a name, a number, and a point inside the room. <b>grids</b> (optional): grid lines, like {'{ "name": "A", "x": 0 }'}. <b>north</b> (optional): degrees clockwise from up the plan.
               </p>
             </details>
           </div>
