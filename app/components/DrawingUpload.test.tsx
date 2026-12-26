@@ -8,6 +8,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 const pdf = () => new File(['%PDF-1.7'], 'plans.pdf', { type: 'application/pdf' });
 
 test('before a file is chosen the page says what is sent and to whom, and a ticked drawing goes nowhere', async () => {
+  vi.stubEnv('ANTHROPIC_API_KEY', 'a-key');
   const sent: FormData[] = [];
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
     if (init?.method === 'POST') { sent.push(init.body as FormData); return Response.json({ error: 'stop here' }, { status: 400 }); }
@@ -30,9 +31,25 @@ test('before a file is chosen the page says what is sent and to whom, and a tick
 });
 
 test('a job given to another model server is named as such', async () => {
+  vi.stubEnv('ANTHROPIC_API_KEY', 'a-key');
   vi.stubEnv('DRAWING_MODELS', 'sort=http://10.0.0.5:8080/v1#small,walls=http://10.0.0.5:8080/v1#small');
   const d = await (await GET(new Request('http://127.0.0.1/api/read-drawing'))).json();
   expect(d.readers).toEqual(['the model server at http://10.0.0.5:8080/v1', expect.stringMatching(/^Claude \(.+\) at Anthropic$/)]);
+});
+
+test('with no AI set up, every drawing is read here and the page offers nothing else', async () => {
+  vi.stubEnv('ANTHROPIC_API_KEY', ''); vi.stubEnv('DRAWING_MODELS', '');
+  const sent: FormData[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') { sent.push(init.body as FormData); return Response.json({ error: 'stop here' }, { status: 400 }); }
+    return GET(new Request('http://127.0.0.1/api/read-drawing'));
+  }));
+  render(<DrawingUpload onBuilding={() => {}} onDeleted={() => {}} />);
+  await waitFor(() => expect(document.body.textContent).toMatch(/No AI is set up in this copy of the app\. Nothing is sent anywhere/));
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [pdf()] } });
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0].get('here')).toBe('1');
 });
 
 test('a kept drawing says what was sent, and is deleted only after a second press', async () => {

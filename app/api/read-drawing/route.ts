@@ -8,7 +8,7 @@ import { own } from '@/lib/guard';
 
 // Reads an uploaded drawing set into a building with tools/read_drawing.py (Claude API, or no AI at all), one drawing at a time.
 // POST (form field "file")       start a reading; returns { id }. With field "here" = 1 no AI is used and nothing is sent anywhere
-// GET                            who does the AI reading: { readers: ["Claude (claude-opus-5-5) at Anthropic"] }
+// GET                            who does the AI reading: { readers: ["Claude (claude-opus-5-5) at Anthropic"] }; none when no AI is set up
 // GET  ?kept=1                   the drawings on this computer, where they are, and how long they stay
 // GET  ?id=                      its status, and the building when done
 // GET  ?id=&file=check-3.jpg     a check picture, or sheet-3.jpg: the plan alone, for the page to draw on
@@ -23,11 +23,13 @@ const ROOT = process.cwd();
 const MAX_BYTES = 200 * 1024 * 1024;
 const MAX_SAVE = 20 * 1024 * 1024;
 
-/** Who gets the drawing's pictures, for the page to say before an upload: Claude, unless DRAWING_MODELS gives a job to another server. */
+/** Who gets the drawing's pictures, for the page to say before an upload: Claude, unless DRAWING_MODELS gives a job to another server. Nobody when a job would need Claude and there is no key. */
 function readers(): string[] {
   const model = /^MODEL\b.*?= '([^']+)'/m.exec(readFileSync(path.join(ROOT, 'tools', 'read_drawing.py'), 'utf8'))?.[1] ?? 'Claude';
   const others = Object.fromEntries((process.env.DRAWING_MODELS ?? '').split(',').filter((p) => p.includes('=')).map((p) => [p.slice(0, p.indexOf('=')).trim(), p.slice(p.indexOf('=') + 1).trim()]));
-  return [...new Set(['sort', 'walls', 'furniture'].map((job) => (others[job] ? `the model server at ${others[job].split('#')[0]}` : `Claude (${model}) at Anthropic`)))];
+  const jobs = ['sort', 'walls', 'furniture'];
+  if (!process.env.ANTHROPIC_API_KEY && jobs.some((job) => !others[job])) return [];
+  return [...new Set(jobs.map((job) => (others[job] ? `the model server at ${others[job].split('#')[0]}` : `Claude (${model}) at Anthropic`)))];
 }
 
 export const GET = own(async (request: Request) => {

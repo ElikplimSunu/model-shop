@@ -1,0 +1,13 @@
+.git
+.github
+.next
+out
+node_modules
+.drawings
+.env*
+demo
+handoff
+benchmark
+WORKLOG*.md
+LEARNINGS.md
+Dockerfile

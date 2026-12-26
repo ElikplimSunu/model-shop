@@ -70,6 +70,17 @@ jobs:
       - run: uv run --quiet tools/test_drawings.py
       - run: uv run --quiet tools/benchmark.py ours --check # the same score on another computer
 
+  container: # one image, tried with its network shut off
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build -t model-shop .
+      - run: docker run -d --name shop --network none model-shop
+      - run: docker exec -i shop node --input-type=module < tools/check_container.mjs
+      - if: failure()
+        run: docker logs shop
+
   dependencies: # known holes in what we build on
     runs-on: ubuntu-latest
     timeout-minutes: 10
