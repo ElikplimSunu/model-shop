@@ -56,6 +56,11 @@ server = ThreadingHTTPServer(('127.0.0.1', 0), Model)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 url = f'http://127.0.0.1:{server.server_port}/v1#stand-in'
 os.environ.pop('ANTHROPIC_API_KEY', None)  # nothing here may reach Claude
+if len(sys.argv) == 3 and sys.argv[1] == '--serve':  # for tools/check_pages.mjs: the drawing set to upload, and the stand-in for as long as it is wanted
+    boxes += draw_building.draw(b, Path(sys.argv[2]))
+    print(url, flush=True)
+    sys.stdin.read()
+    raise SystemExit
 how = dict(boxes=None, only=None, stop_after=None, yes=True, cap=0, lines=False)
 
 with tempfile.TemporaryDirectory() as d:

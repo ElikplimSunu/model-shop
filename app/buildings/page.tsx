@@ -17,6 +17,9 @@ import { BASE, OFFLINE, STATIC } from '@/lib/site';
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 type Shown = { pick: number; view: string; text: string; good: Building; roof: boolean; hidden: number };
 
+/** On a phone the view is further down or up the page than what was pressed. A new building's view is drawn first. */
+const toView = () => { if (matchMedia('(max-width: 899px)').matches) setTimeout(() => document.querySelector('.view')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 150); };
+
 export default function Buildings() {
   const [pick, setPick] = useState(0);
   const [text, setText] = useState(() => pretty(SAMPLES[0]));
@@ -33,10 +36,9 @@ export default function Buildings() {
   const [past, setPast] = useState<{ text: string; good: Building }[]>([]); // before each correction, newest last
   const [saved, setSaved] = useState('');
   const floor = plan === null ? null : Math.min(plan, good.levels.length - 1);
-  const pickRow = (p: Picked) => { // picked in the list: show it on its floor's plan, which on a phone is further up
+  const pickRow = (p: Picked) => { // picked in the list: show it on its floor's plan
     setPicked(p);
-    if (p) setPlan(p.level);
-    if (p && matchMedia('(max-width: 899px)').matches) document.querySelector('.view')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    if (p) { setPlan(p.level); toView(); }
   };
   const { issues } = read(text);
   const drawn = view.startsWith('drawing');
@@ -71,7 +73,7 @@ export default function Buildings() {
   };
   const pickPart = (p: Part) => {
     setPart(p); setPlan(p.level); setOnSheet(true); setPicked(null);
-    if (matchMedia('(max-width: 899px)').matches) document.querySelector('.view')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    toView();
   };
   const checks = drawn && good.levels.some((lv) => lv.sheet), open = checks ? openCount(good) : 0;
   const tabs = { rooms: 'Rooms', ...(checks && { check: open ? `Check, ${open} left` : 'Check' }), numbers: issues.length ? `Numbers, ${issues.length} to fix` : 'Numbers' };
@@ -134,13 +136,13 @@ export default function Buildings() {
       <main className="bench builds">
         <aside className="rail left" aria-label="Open a building">
           {!STATIC && <DrawingUpload onBuilding={fromDrawing} onDeleted={dropDrawing} />}
-          <SampleDrawing shown={sampled} onBuilding={fromDrawing} />
+          <SampleDrawing shown={sampled} onBuilding={(b, id) => { fromDrawing(b, id); toView(); }} />
           {STATIC && <div className="block"><h2>Your own drawing</h2><p className="hint">{OFFLINE}</p></div>}
           <div className="block">
             <h2>Examples</h2>
             <p className="hint">Built from measurements, so every wall, door and window sits exactly where the numbers put it.</p>
             <ul className="examples">
-              {SAMPLES.map((s, i) => <li key={s.name}><button type="button" aria-pressed={pick === i} onClick={() => choose(i)}>{s.name}</button></li>)}
+              {SAMPLES.map((s, i) => <li key={s.name}><button type="button" aria-pressed={pick === i} onClick={() => { choose(i); toView(); }}>{s.name}</button></li>)}
             </ul>
           </div>
         </aside>
