@@ -7,7 +7,7 @@
 Draws the demo clinic (public/samples/clinic.json) as a CAD PDF with draw_building.py, then checks that the reader finds
 its grid lines, scale and levels, and that the walls measured from the drawing's own lines have the right place and
 thickness. Then the whole building is read from its lines alone (--lines) and must come back as it went in: outline,
-walls, doors and windows. No API key and no cost.
+walls, doors, windows, room names and room numbers. No API key and no cost.
 
 The page's sample drawing (public/samples/clinic-drawing/) is this same reading, saved; it is compared with the fresh one
 here, and written again by  uv run --quiet tools/test_drawings.py --save
@@ -22,6 +22,17 @@ import read_drawing as rd
 
 ROOT = Path(__file__).resolve().parent.parent
 b = json.loads((ROOT / 'public/samples/clinic.json').read_text())
+
+def word(text, x, y, size=8):  # a word of the text layer, centred on x, y
+    return {'text': text, 'x0': x - len(text) * size / 4, 'x1': x + len(text) * size / 4, 'top': y - size / 2, 'bottom': y + size / 2, 'size': size, 'upright': True}
+
+
+# what counts as a room's name: words over a number, two lines of words, WC; not a tag, a dimension or a note word
+page = [word('Meeting', 100, 100), word('room', 126, 100), word('2.14', 112, 110, 7), word('GENERAL', 300, 100), word('OFFICE', 300, 109), word('WC', 500, 100),
+        word('CWSD', 100, 300), word('TC', 200, 300), word('6000', 300, 300), word('UP', 400, 300), word('+2.80', 500, 300), word('VOID', 600, 300)]
+assert [(n, k) for n, k, *_ in rd.room_labels(page)] == [('Meeting room', '2.14'), ('GENERAL OFFICE', None), ('WC', None)], rd.room_labels(page)
+assert all(rd.ROOM_NO.fullmatch(t) for t in ('G01', '201', '2.14', 'B-03', '12A')) and not any(rd.ROOM_NO.fullmatch(t) for t in ('+2.80', '6,000', '12500', 'A'))
+print('ok  room names and numbers told from tags, dimensions and notes')
 
 with tempfile.TemporaryDirectory() as d:
     job = rd.Job(Path(d), cap=0)  # a cap of nothing: any paid call would stop the test
@@ -68,13 +79,18 @@ with tempfile.TemporaryDirectory() as d:
     def same(p, q, tol):
         return min(max(math.dist(p[0], q[0]), math.dist(p[1], q[1])), max(math.dist(p[0], q[1]), math.dist(p[1], q[0]))) < tol
 
+    def labels(lv):  # each room's name and number, and the point it is written at
+        return sorted((r.get('number') or '', r['name'], *r['at']) for r in lv['rooms'])
+
     def alike(w, r, tol):
         return len(w) == len(r) and all(any(same(p, q, tol) for q in r) for p in w)
     for lv, back in zip(b['levels'], got['levels'], strict=True):
         (want_lines, want), (lines, read) = parts(lv), parts(back)
         for what, w, r, tol in (('walls', want_lines, lines, 0.15), ('doors', want['door'], read['door'], 0.06), ('windows', want['window'], read['window'], 0.06)):
             assert alike(w, r, tol), (lv['name'], what, w, r)
-        print(f"ok  {lv['name']} from its lines alone: {len(lines)} walls, {len(read['door'])} doors, {len(read['window'])} windows, none missing or extra")
+        for w, r in zip(labels(lv), labels(back), strict=True):  # nothing else in the plan (dimensions, level mark, title) may pass for a room
+            assert w[:2] == r[:2] and math.dist(w[2:], r[2:]) < 0.15, (lv['name'], w, r)
+        print(f"ok  {lv['name']} from its lines alone: {len(lines)} walls, {len(read['door'])} doors, {len(read['window'])} windows, {len(back['rooms'])} room names and numbers, none missing or extra")
 
     # the page's saved sample is this reading, not an older one
     # a drawing that must not leave: page finding included, with every way out of this computer shut
@@ -99,6 +115,7 @@ with tempfile.TemporaryDirectory() as d:
         for f in ('input.pdf', 'building.json', 'check-0.jpg', 'check-1.jpg'):
             shutil.copy(job.dir / f, saved / f)
     old = json.loads((saved / 'building.json').read_text())
+    assert [labels(lv) for lv in old['levels']] == [labels(lv) for lv in got['levels']], 'the saved sample is out of date: run this with --save'
     for lv, back in zip(old['levels'], got['levels'], strict=True):  # to 5 mm: another computer may round the last digit otherwise
         (l0, o0), (l1, o1) = parts(lv), parts(back)
         assert alike(l0, l1, 0.005) and all(alike(o0[k], o1[k], 0.005) for k in o0), 'the saved sample is out of date: run this with --save'

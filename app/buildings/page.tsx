@@ -112,10 +112,20 @@ export default function Buildings() {
                 <div key={lv.name}>
                   <dt>{lv.name}</dt>
                   <dd>{lv.area_m2.toFixed(1)} m² · {count(lv.walls, 'wall')} · {count(lv.doors, 'door')} · {count(lv.windows, 'window')} · {lv.height_m.toFixed(2)} m high</dd>
+                  {lv.rooms.length > 0 && (
+                    <dd>
+                      <details>
+                        <summary>{count(lv.rooms.length, 'room')}, {lv.rooms.reduce((s, r) => s + r.area_m2, 0).toFixed(1)} m²</summary>
+                        <ul className="rooms">
+                          {lv.rooms.map((r, i) => <li key={i}><span>{[r.number, r.name].filter(Boolean).join(' ') || 'No name'}</span><span>{r.area_m2.toFixed(1)} m²</span></li>)}
+                        </ul>
+                      </details>
+                    </dd>
+                  )}
                 </div>
               ))}
             </dl>
-            <p className="hint">Area is measured inside the wall centrelines. The .ifc download is for Revit: storeys, walls with their thickness, doors, windows, floors, roof and grid lines (both ways). It leaves out furniture, stairs, the parapet, the site and colours.</p>
+            <p className="hint">A floor&apos;s area is measured inside the wall centrelines, a room&apos;s inside the wall faces. A room is a space closed by walls: two names on one room mean an open plan or a missing wall. The .ifc download is for Revit: storeys, walls with their thickness, doors, windows, floors, roof, rooms and grid lines (both ways). It leaves out furniture, stairs, the parapet, the site and colours.</p>
           </div>
         </aside>
 
@@ -132,7 +142,7 @@ export default function Buildings() {
               aria-label="The building as numbers" aria-describedby="spec-help" />
             <p id="spec-help" className="hint">
               <b>outline</b>: wall centrelines, corner by corner. <b>walls</b>: inside walls, each with an optional third number for its own thickness. <b>openings</b>: wall number (outline sides from 0, then inside walls),
-              distance along it, width, height, and sill for windows. <b>grids</b> (optional): grid lines, like {'{ "name": "A", "x": 0 }'}.
+              distance along it, width, height, and sill for windows. <b>rooms</b> (optional): a name, a number, and a point inside the room. <b>grids</b> (optional): grid lines, like {'{ "name": "A", "x": 0 }'}.
             </p>
             {issues.length > 0 && (
               <div className="err" role="alert" style={{ marginTop: 12 }}>

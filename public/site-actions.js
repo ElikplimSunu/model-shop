@@ -29,7 +29,7 @@ const NO_ARGS = { type: "object", properties: {}, additionalProperties: false };
 export function registerActions(actions) {
   actions.register({
     name: "get_building",
-    description: "Read the building on the Buildings page: its numbers (\"building\", in metres), each floor's height, area, walls, doors and windows, the outside size, what the 3D view shows, and the sample names. Call it before answering about the building or changing it, and again in each turn: the visitor can also change the page.",
+    description: "Read the building on the Buildings page: its numbers (\"building\", in metres), each floor's height, area, walls, doors and windows, its rooms with their areas, the outside size, what the 3D view shows, and the sample names. Call it before answering about the building or changing it, and again in each turn: the visitor can also change the page.",
     effect: "read",
     inputSchema: NO_ARGS,
     execute: onPage((page) => page.getState()),
@@ -48,7 +48,7 @@ export function registerActions(actions) {
   });
   actions.register({
     name: "set_building",
-    description: "Replace the building with changed numbers, checked by the same rules as the page's Numbers box. Start from \"building\" in website_get_building, change only what the visitor asked, and send the whole building back as JSON text. Metres throughout. Each level has name, height (floor to ceiling), outline (exterior wall centrelines, corner by corner), optional walls ([[x, y], [x, y], thickness?] inside walls) and openings ({wall, at, width, height, sill?, kind}: wall counts the outline sides from 0, then the inside walls; at is the distance along that wall; windows have a sill). Levels stack from the ground up. Returns the new state, or ok false with the reason and nothing changed. website_undo reverses it.",
+    description: "Replace the building with changed numbers, checked by the same rules as the page's Numbers box. Start from \"building\" in website_get_building, change only what the visitor asked, and send the whole building back as JSON text. Metres throughout. Each level has name, height (floor to ceiling), outline (exterior wall centrelines, corner by corner), optional walls ([[x, y], [x, y], thickness?] inside walls) and openings ({wall, at, width, height, sill?, kind}: wall counts the outline sides from 0, then the inside walls; at is the distance along that wall; windows have a sill), and optional rooms ({name, number?, at: [x, y]}: a label at a point inside each room; the walls make the rooms, so when walls move, keep each label inside its room). Levels stack from the ground up. Returns the new state, or ok false with the reason and nothing changed. website_undo reverses it.",
     effect: "write",
     inputSchema: {
       type: "object",

@@ -75,6 +75,9 @@ test('the sample drawing opens its saved reading, and the page says how it was r
   expect(view()).toBe(`${saved.name}|roof true|hidden 0`);
   expect(screen.getByText(/lines · no AI · check it/)).toBeTruthy();
   expect(screen.getByText(/No AI took part/)).toBeTruthy();
+  const rooms = screen.getAllByText(/^9 rooms, /); // one list for each floor
+  expect(rooms).toHaveLength(2);
+  expect(rooms[1].parentElement!.textContent).toMatch(/201 Open office39\.\d m².*209 WC5\.\d m²$/);
   expect(page().getState()).toMatchObject({ read_from_a_drawing: true, numbers_box_problems: [] });
 
   // choosing a sample building again leaves nothing of the drawing on the page
@@ -94,13 +97,13 @@ test('a drawing that must not leave this computer is not shown to the assistant'
   expect(Object.keys(actions).sort()).toEqual(['get_building', 'set_building', 'set_view', 'show_sample', 'undo']);
   const ask = (name: string, args: object = {}) => { let out: unknown; act(() => { out = actions[name](args); }); return JSON.stringify(out); };
   for (const seen of [ask('get_building'), ask('set_view', { roof: false }), ask('set_view', { floors: 99 }), ask('undo'), ask('set_building', { building: '{}' }), ask('show_sample', { name: 'x' })])
-    expect(seen).not.toMatch(/Secret|height_m|from 1 to/);
+    expect(seen).not.toMatch(/Secret|Kitchen|height_m|area_m2|from 1 to/);
   expect(ask('get_building')).toMatch(/"private":true/);
   ask('show_sample', { name: SAMPLES[0].name }); // away from it and back with undo: still closed
   expect(ask('undo')).toMatch(/"private":true/);
   expect(view()).toMatch(/^Secret house/);
   act(() => read({ ...SAMPLES[2], name: 'Open house' }, 'abc123')); // read by the cloud model already: nothing to hide
-  expect(JSON.stringify(page().getState())).toMatch(/Open house/);
+  expect(JSON.stringify(page().getState())).toMatch(/Open house.*"name":"Kitchen","number":null,"area_m2":/);
 });
 
 test('a deleted drawing leaves the screen, and undo cannot bring it back', () => {

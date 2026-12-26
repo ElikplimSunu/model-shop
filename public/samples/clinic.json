@@ -247,6 +247,53 @@
           "from": 1.6,
           "to": 3.2
         }
+      ],
+      "rooms": [
+        {
+          "name": "Waiting room",
+          "number": "G01",
+          "at": [2.5, 6]
+        },
+        {
+          "name": "Consulting 1",
+          "number": "G02",
+          "at": [8.6, 1]
+        },
+        {
+          "name": "Consulting 2",
+          "number": "G03",
+          "at": [12.4, 1]
+        },
+        {
+          "name": "Consulting 3",
+          "number": "G04",
+          "at": [16.5, 1]
+        },
+        {
+          "name": "Corridor",
+          "number": "G05",
+          "at": [13.5, 5.2]
+        },
+        {
+          "name": "Stair",
+          "number": "G06",
+          "at": [7.5, 6.75]
+        },
+        {
+          "name": "Staff room",
+          "number": "G07",
+          "at": [10.4, 8.6]
+        },
+        {
+          "name": "WC",
+          "number": "G08",
+          "at": [13.5, 6.6]
+        },
+        {
+          "name": "WC",
+          "number": "G09",
+          "at": [16.4, 6.6]
+        }
       ]
     },
     {
@@ -502,6 +549,53 @@
           "rot": 0,
           "from": -1.6,
           "to": 0
+        }
+      ],
+      "rooms": [
+        {
+          "name": "Open office",
+          "number": "201",
+          "at": [3, 6]
+        },
+        {
+          "name": "Manager",
+          "number": "202",
+          "at": [9, 1]
+        },
+        {
+          "name": "Records",
+          "number": "203",
+          "at": [15, 1]
+        },
+        {
+          "name": "Meeting room",
+          "number": "204",
+          "at": [2.6, 7.7]
+        },
+        {
+          "name": "Corridor",
+          "number": "205",
+          "at": [13.5, 5.2]
+        },
+        {
+          "name": "Stair",
+          "number": "206",
+          "at": [7.5, 6.75]
+        },
+        {
+          "name": "Kitchen",
+          "number": "207",
+          "at": [10.4, 8.6]
+        },
+        {
+          "name": "WC",
+          "number": "208",
+          "at": [13.5, 6.6]
+        },
+        {
+          "name": "WC",
+          "number": "209",
+          "at": [16.4, 6.6]
         }
       ]
     }
