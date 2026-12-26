@@ -333,24 +333,39 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .log-empty { padding: 0 20px 20px; font-size: 14px; color: var(--ink-3); }
 
 /* ---------- how it works ---------- */
-.notes { flex: 1; padding: 44px 20px 80px; background: var(--sheet); }
-.notes-inner { max-width: 1040px; margin: 0 auto; }
-.notes h1, .notes-inner > h2 { font-size: clamp(28px, 4.4vw, 42px); line-height: 1.1; letter-spacing: -0.025em; font-weight: 700; text-wrap: balance; }
-.notes .lede { max-width: 62ch; margin: 14px 0 36px; font-size: 17px; line-height: 1.55; color: var(--ink-2); }
-.steps { display: grid; gap: 24px 32px; margin: 0 0 48px; padding: 0; list-style: none; }
-@media (min-width: 760px) { .steps { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-.steps li { padding-top: 14px; border-top: 2px solid var(--ink); }
-.steps .n { display: none; } /* the list is ordered; the heading says enough */
-.steps h3, .cols h3 { margin-bottom: 6px; font-size: 17px; font-weight: 650; }
-.steps p, .cols p { color: var(--ink-2); }
-.cols p { margin-bottom: 12px; }
-.cols { display: grid; gap: 40px; }
-@media (min-width: 860px) { .cols { grid-template-columns: 1.3fr 1fr; } }
-.times { width: 100%; border-collapse: collapse; font-size: 14px; }
-.times :is(th, td) { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--rule); text-align: left; }
-.times th { font-size: 13px; font-weight: 500; color: var(--ink-3); }
-.times :is(td.num, th.r) { text-align: right; }
-.next-up { padding: 20px; border-radius: var(--r); background: var(--well); }
+.how { flex: 1; padding: 44px 20px 80px; background: var(--sheet); display: grid; grid-template-columns: minmax(0, 68ch); align-content: start; justify-content: center; gap: 44px; font-size: 16px; line-height: 1.6; }
+.how h1 { font-size: clamp(28px, 4.4vw, 40px); line-height: 1.1; letter-spacing: -0.025em; font-weight: 700; text-wrap: balance; }
+.how h2 { margin-bottom: 12px; font-size: 22px; line-height: 1.25; letter-spacing: -0.012em; font-weight: 680; }
+.how h3 { margin: 28px 0 8px; font-size: 16px; font-weight: 650; }
+.how p + p { margin-top: 12px; }
+.how .wide + p { margin-top: 18px; }
+.how .lede { margin-top: 14px; font-size: 18px; line-height: 1.55; color: var(--ink-2); }
+.how figure { margin: 0; }
+.how figure img { display: block; width: 100%; height: auto; border: 1px solid var(--rule); background: #fff; }
+.how figcaption { margin-top: 10px; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+.how .keys { display: block; margin-bottom: 4px; }
+.how .key { margin-right: 10px; white-space: nowrap; font-weight: 600; color: var(--ink); }
+.how .key::before { content: ''; display: inline-block; width: 18px; height: 4px; margin-right: 6px; vertical-align: middle; background: var(--k); }
+.how .key[data-k="wall"] { --k: #285adc; } .how .key[data-k="door"] { --k: #e67814; } .how .key[data-k="window"] { --k: #c81ec8; } /* the colours read_drawing.py paints with */
+.how .stages { margin: 0; border-top: 1px solid var(--rule); }
+.how .stages > div { display: grid; gap: 2px 28px; padding: 14px 0; border-bottom: 1px solid var(--rule); }
+.how .stages dt { font-weight: 600; }
+.how .stages dd { margin: 0; color: var(--ink-2); }
+.how ul { margin: 0; padding-left: 1.1em; list-style: disc; }
+.how li + li { margin-top: 6px; }
+.how .wide { margin-top: 12px; overflow-x: auto; }
+.how table { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.4; }
+.how :is(th, td) { padding: 11px 16px 11px 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; font-weight: 400; }
+.how thead th { font-size: 13px; color: var(--ink-3); vertical-align: bottom; }
+.how tbody th { font-weight: 600; }
+.how th small { display: block; font-size: 13px; font-weight: 400; color: var(--ink-3); }
+.how .scores :is(td, thead th + th) { width: 25%; }
+.how .score i { display: block; height: 5px; margin-top: 6px; background: var(--well); }
+.how .score b { display: block; height: 100%; background: var(--accent); }
+.how .none { color: var(--ink-3); }
+.how .times :is(td, thead th + th) { text-align: right; }
+@media (min-width: 700px) { .how .stages > div { grid-template-columns: 15rem minmax(0, 1fr); } }
+@media (min-width: 1000px) { .how { grid-template-columns: minmax(0, 800px); } .how :is(p, ul) { max-width: 68ch; } }
 
 /* a finger needs 44px */
 @media (pointer: coarse), (max-width: 899px) {

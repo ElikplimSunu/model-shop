@@ -68,8 +68,7 @@ const CREW = ['var(--accent)', '#3b82c4', '#3a9a6a', '#d08a1e', '#8a5cc4']; // t
 const BUILD = 3; // seconds to put up a building, whatever its size
 
 /**
- * A new building goes up piece by piece while five cursors build it together, like the cursor crew on the
- * How it works sheet (that library moves between page elements, so it cannot follow 3D pieces). Each cursor
+ * A new building goes up piece by piece while five cursors build it together. Each cursor
  * owns a slice of the plan, cut by angle round the middle, and puts up its own pieces floor by floor, so the
  * crew spreads round the building instead of chasing one point. They fly in from outside and leave when done.
  * Runs once per building, not on every edit, and not at all for people who ask for reduced motion.
