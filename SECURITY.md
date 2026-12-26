@@ -13,7 +13,7 @@ Say what you did, what happened, and what you expected. You will get an answer w
 - One holds the API key and talks to the model. It never opens the PDF.
 - The other opens the PDF, shut in: no key, no network, no other programs, its own folder as the only place it can write, and nothing of yours that it can read. It has to ask the first for every reading. The first checks each request, sends only text and pictures, and counts the cost itself.
 
-It is stopped at 4 GB of memory or 20 minutes of work, and a set of more than 600 pages or 200 MB is refused. On a Mac this uses the system's sandbox, on Linux seccomp and Landlock. Where a system offers neither, the memory and time limits still hold and the reading's log says `limits only`.
+It is stopped at 6 GB of memory or 20 minutes of work (`READER_GB` and `READER_CPU`, in seconds, change that), and a set of more than 600 pages or 200 MB is refused. On a Mac this uses the system's sandbox, on Linux seccomp and Landlock. Where a system offers neither, the memory and time limits still hold and the reading's log says `limits only`.
 
 `tools/test_hostile.py` reads twenty damaged, oversized and trapped PDFs, then puts a program in the reader's place that tries to reach the network, the key and other files. It runs on Linux and macOS for every change.
 

@@ -10,7 +10,7 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
 GB = 1 << 30
-MEMORY, CPU, FILE = 4 * GB, int(os.environ.get('READER_CPU', 1200)), GB // 2  # bytes in memory, seconds of work (a 12-floor set takes 40), bytes in one file
+MEMORY, CPU, FILE = int(os.environ.get('READER_GB', 6)) * GB, int(os.environ.get('READER_CPU', 1200)), GB // 2  # bytes in memory, seconds of work (a 12-floor set takes 2.3 GB and 40 s), bytes in one file
 
 
 def readable():
@@ -22,7 +22,7 @@ def readable():
 def start(script, args, folder, extra=(), pass_fds=(), env=None):
     """Start `script` shut in, with `folder` as its only place to write. It must call confine() first of all."""
     cmd = [sys.executable, str(script), *map(str, args)]
-    keep = {k: os.environ[k] for k in ('PATH', 'LANG', 'LC_ALL', 'TZ', 'READER_CPU') if k in os.environ}  # and nothing else: no keys, no addresses
+    keep = {k: os.environ[k] for k in ('PATH', 'LANG', 'LC_ALL', 'TZ', 'READER_CPU', 'READER_GB') if k in os.environ}  # and nothing else: no keys, no addresses
     if sys.platform == 'darwin' and os.path.exists('/usr/bin/sandbox-exec'):
         q = lambda p: '"' + str(p).replace('\\', '\\\\').replace('"', '\\"') + '"'
         home, read = Path.home().resolve(), ' '.join(f'(subpath {q(p)})' for p in [*readable(), *extra, folder])
