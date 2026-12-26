@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { act, render, screen } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { pretty, SAMPLES } from '@/lib/building';
+import { registerActions } from '../../public/site-actions.js';
 import Buildings from './page';
 
 // The 3D view needs WebGL, which jsdom lacks: stand in with the props the page passes it.
@@ -86,10 +87,17 @@ test('a drawing that must not leave this computer is not shown to the assistant'
   act(() => read({ ...SAMPLES[2], name: 'Secret house' }, 'lines-abc123'));
   expect(view()).toMatch(/^Secret house/);
   expect(screen.getByText(/no AI · check it/)).toBeTruthy();
-  for (const seen of [page().getState(), run('setView', { roof: false })]) {
-    expect(seen).toMatchObject({ private: true });
-    expect(JSON.stringify(seen)).not.toMatch(/Secret|height_m/);
-  }
+  // every action the assistant really has (public/site-actions.js), with good and bad arguments: none tells anything
+  const actions: Record<string, (a: object) => unknown> = {};
+  registerActions({ register: (a: { name: string; execute: (a: object) => unknown }) => { actions[a.name] = a.execute; } });
+  expect(Object.keys(actions).sort()).toEqual(['get_building', 'set_building', 'set_view', 'show_sample', 'undo']);
+  const ask = (name: string, args: object = {}) => { let out: unknown; act(() => { out = actions[name](args); }); return JSON.stringify(out); };
+  for (const seen of [ask('get_building'), ask('set_view', { roof: false }), ask('set_view', { floors: 99 }), ask('undo'), ask('set_building', { building: '{}' }), ask('show_sample', { name: 'x' })])
+    expect(seen).not.toMatch(/Secret|height_m|from 1 to/);
+  expect(ask('get_building')).toMatch(/"private":true/);
+  ask('show_sample', { name: SAMPLES[0].name }); // away from it and back with undo: still closed
+  expect(ask('undo')).toMatch(/"private":true/);
+  expect(view()).toMatch(/^Secret house/);
   act(() => read({ ...SAMPLES[2], name: 'Open house' }, 'abc123')); // read by the cloud model already: nothing to hide
   expect(JSON.stringify(page().getState())).toMatch(/Open house/);
 });

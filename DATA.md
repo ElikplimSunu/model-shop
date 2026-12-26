@@ -11,6 +11,7 @@ Written for the person who has to approve this app for a company's drawings. It 
 | Not sent | The PDF file and its name | Everything stays |
 | Cost | A few cents to sort the pages, about $0.50 a floor | Free |
 | Result | Walls, doors, windows, furniture | Walls, doors and windows, with more to correct ([scores](README.md#reading-a-floor-with-no-ai)) |
+| Works on | CAD PDFs with their dimensions as text | Only those whose grid bubbles and floor plan titles are text too: two of the seven real sets we tried. On the others it stops and says so |
 
 **How long Anthropic keeps it.** Up to 30 days for an ordinary API account, and up to 2 years for content flagged as breaking its usage policy ([its retention policy](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data)). It says it does not train models on it without your express permission, and that keeping nothing at all is a separate arrangement to ask for ([its API page](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention)). Its own API offers processing in the US or worldwide, not in the EU or the UK only ([data residency](https://platform.claude.com/docs/en/manage-claude/data-residency)). Those are Anthropic's terms, read in December 2026: check them, and your contract, before you rely on them.
 
@@ -24,7 +25,7 @@ Written for the person who has to approve this app for a company's drawings. It 
 |---|---|---|
 | Photo to 3D object | The photo | Your own Modal account. Without `MODAL_TRELLIS_URL`, a public Hugging Face Space |
 | Words to 3D object | Your words, then the picture you approve | Your own Modal account, or NVIDIA if you choose FLUX.1 |
-| Ask Model Shop (the assistant) | Your messages, and the building on the page: its name, sizes, and counts. Not when the drawing is marked as not leaving | Otari and the chat model it uses, with your own key |
+| Ask Model Shop (the assistant) | Your messages, and the building on the page: all its numbers. Not when the drawing is marked as not leaving | Otari and the chat model it uses, with your own key |
 | A building typed as numbers, the 3D view, the `.glb` and `.ifc` files | Nothing | Nobody |
 
 How long Modal, NVIDIA, Hugging Face and Otari keep what they receive has not been checked for this page.
