@@ -45,6 +45,17 @@ drawn = {tag: (int(w) / 1000, int(h) / 1000) for tag, w, h, *_ in draw_building.
 assert {t: (r['width'], r['height']) for t, r in rows.items()} == drawn, (rows, drawn)
 print(f'ok  a door schedule drawn as pictures: {len(drawn)} doors, each with the size written along it')
 
+# doors stand close together on such a sheet, and a wide one's own width is as near to the door beside it
+for seed in (2, 6, 14, 23, 37, 52):
+    f = benchmark.floor(seed, True)
+    with tempfile.TemporaryDirectory() as d:
+        draw_building.draw(f, Path(d) / 'a.pdf', None, OFFICE)
+        with pdfplumber.open(Path(d) / 'a.pdf') as pdf:
+            sizes = {t: (r['width'], r['height']) for t, r in schedules.schedules(pdf, Path(d) / 'a.pdf').items()}
+    listed = {t: (int(w) / 1000, int(h) / 1000) for t, w, h, *_ in draw_building.schedule_of(f)[0][2:]}
+    assert sizes == listed, (seed, sizes, listed)
+print('ok  six more such sheets: no door takes the size of the one beside it')
+
 r, wrong = benchmark.score_floor(b, got)
 assert r['walls'] == r['doors'] == r['windows'] == 1 and not any(r['missed'].values()) and not any(r['extra'].values()), r
 cubicles = [w for w in want['walls'] if w[2] == 0.05]

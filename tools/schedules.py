@@ -63,9 +63,9 @@ def pictured(page, words=None):
     tags = [(w['text'].replace(' ', '').upper(), (w['x0'] + w['x1']) / 2, (w['top'] + w['bottom']) / 2, w) for w in words if any(k.fullmatch(w['text'].replace(' ', '').upper()) for k in TAG.values())]
     if not tags:
         return {}
-    rows = []  # tags side by side at one height: the types of one row
+    rows = []  # tags side by side at about one height: the types of one row. Over pictures that stand on one line, the taller one's tag is higher
     for t in sorted(tags, key=lambda t: t[2]):
-        if rows and t[2] - rows[-1][-1][2] < 6:
+        if rows and (t[2] - rows[-1][-1][2] < 6 or t[2] - rows[-1][0][2] < 60 and all(abs(t[1] - o[1]) > 40 for o in rows[-1])):
             rows[-1].append(t)
         else:
             rows.append([t])
@@ -86,31 +86,45 @@ def pictured(page, words=None):
         level = w.get('upright', True)
         mid, at, lines, half = (cx, cy, flat, (w['x1'] - w['x0']) / 2) if level else (cy, cx, up, (w['bottom'] - w['top']) / 2)
         # its line: just under or over it, or left or right of one that is turned, and with the number at its middle
-        near = {round((z - a) / v, 4) for a, z, d in lines if abs(d - at) < 14 and abs((a + z) / 2 - mid) < 2 and z - a > half}
+        near = {round((z - a) / v, 4): (a, z) for a, z, d in sorted(lines) if abs(d - at) < 14 and abs((a + z) / 2 - mid) < 2 and z - a > half}
         spots.append((level, cx, cy, v, near))
         votes.update({round(math.log(k) * 100) for k in near})
     if votes:
         best = max(votes, key=lambda k: (sum(votes[k + d] for d in (-1, 0, 1)), -abs(k)))
-        spots = [s[:4] for s in spots if any(abs(math.log(k) * 100 - best) < 2 for k in s[4])]
+        spots = [(*s[:4], next(line for k, line in s[4].items() if abs(math.log(k) * 100 - best) < 2)) for s in spots if any(abs(math.log(k) * 100 - best) < 2 for k in s[4])]
         if len(spots) < 2:
             spots = []
     found = {}
     for i, row in enumerate(rows):
-        low, high = rows[i - 1][0][2] if i else 0, rows[i + 1][0][2] if i + 1 < len(rows) else page.height
+        low, high = max(t[2] for t in rows[i - 1]) if i else 0, min(t[2] for t in rows[i + 1]) if i + 1 < len(rows) else page.height
         for j, (tag, x, y, _) in enumerate(row):
-            # its column: halfway to the tags beside it when they stand in the middle of theirs, or from its own left edge to the next one's
+            # its column: halfway to the tags beside it when they stand in the middle of theirs, or from a little before its own left edge to the next one's
+            step = min([b[1] - a[1] for a, b in zip(row, row[1:])], default=400)
             left, right = (row[j - 1][1] + x) / 2 if j else -math.inf, (row[j + 1][1] + x) / 2 if j + 1 < len(row) else math.inf
-            starts = [x - 25, row[j + 1][1] - 25 if j + 1 < len(row) else x + (x - row[j - 1][1] if j else 400)]
+            starts = [x - 0.2 * step, (row[j + 1][1] if j + 1 < len(row) else x + 1.2 * step) - 0.2 * step]
             for a, z in ((left, right), starts):
                 for top, bottom in ((y, high), (low, y)):
                     here = lambda cx, cy: a < cx < z and top < cy < bottom
-                    size = next((m for w in words for m in [SIZE.search(w['text'])] if m and here((w['x0'] + w['x1']) / 2, (w['top'] + w['bottom']) / 2)), None)
-                    wide, tall = [v for l, cx, cy, v in spots if l and here(cx, cy)], [v for l, cx, cy, v in spots if not l and here(cx, cy)]
-                    got = (number(size[1]), number(size[2])) if size else (max(wide), max(tall)) if wide and tall else None
-                    if got and all(got):
-                        found.setdefault((a == starts[0], top == y), {}).setdefault(tag, []).append(got)
-    # one way of standing for the whole sheet: the one that gives the most types a size, a size written out before one measured
-    best = max(found.values(), key=len, default={})
+                    size = next(((m, (w['x0'], w['x1'])) for w in words for m in [SIZE.search(w['text'])] if m and here((w['x0'] + w['x1']) / 2, (w['top'] + w['bottom']) / 2)), None)
+                    wide, tall = [(v, line) for l, cx, cy, v, line in spots if l and here(cx, cy)], [v for l, cx, cy, v, _ in spots if not l and here(cx, cy)]
+                    got = (number(size[0][1]), number(size[0][2]), size[1]) if size else (*max(wide), max(tall)) if wide and tall else None
+                    if got and not size:
+                        got = got[0], got[2], got[1]
+                    if got and all(got[:2]):
+                        by = got[2][0] - x if a == starts[0] else (got[2][0] + got[2][1]) / 2 - x
+                        found.setdefault((a == starts[0], top == y), []).append((tag, got[:2], by, step, i))
+    # one way of standing for the whole sheet: the one in which the most types have their size at the same place from their tag. A type whose size stands elsewhere
+    # has taken its neighbour's, and gets none
+    best = {}
+    for (edge, _), all_ in sorted(found.items()):
+        middle = lambda these: sorted(these)[len(these) // 2] if edge else 0
+        fit = {}
+        for tag, got, by, step, i in all_:
+            own = [o[2] for o in all_ if o[4] == i]  # each row of pictures has a way of its own
+            usual = middle(own if len(own) > 2 else [o[2] for o in all_])
+            if abs(by - usual) < 0.25 * step:
+                fit.setdefault(tag, []).append(got)
+        best = max(best, fit, key=len)
     unit = max((1, 0.01, 0.001), key=lambda k: sum(0.35 <= w * k <= 6 and 0.35 <= h * k <= 6 for s in best.values() for w, h in s))
     out = {}
     for tag, sizes in best.items():
