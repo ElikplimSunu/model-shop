@@ -304,6 +304,19 @@ Both listen on [http://127.0.0.1:3000](http://127.0.0.1:3000), on this computer 
 - **Cold and warm.** Each model's GPU shuts down after 60 seconds without work. The first job after a pause starts cold and takes minutes; jobs right after it start warm. Before a demo, send one photo and one description a few minutes early.
 - **One job at a time per model.** Each model keeps at most one GPU running, which handles one job at a time.
 
+### In one container, with no keys and no internet
+
+The buildings side runs from one container image: the app, the drawing reader and the `.ifc` writer, with everything they need inside.
+
+```bash
+docker build -t model-shop .
+docker run --rm -p 127.0.0.1:3000:3000 -v model-shop-drawings:/app/.drawings model-shop
+```
+
+Building the image needs the internet; running it does not. Without a Claude key it offers only the reading with no AI. The Objects page is left out, because its models run on GPUs elsewhere: build with `--build-arg OBJECTS=on` and pass its keys with `--env-file` to have it. Drawings stay in the named volume. The app has no sign-in, so on a server keep the `127.0.0.1` and put your own sign-in proxy in front, with its address in `MODEL_SHOP_HOSTS`.
+
+`tools/check_container.mjs` starts it with the network shut off and reads the demo set; the checks on every change do the same.
+
 ### Running the GPU apps from the command line
 
 Each app can also run a batch of files directly, in one warm GPU container (a short-lived machine Modal starts for the job), with the results saved under `demo/` (ignored by git). These use GPU time.
@@ -505,6 +518,7 @@ benchmark/                      Made-up drawings in seven styles with exact answ
 lib/gbxml.ts                    The building as an energy program wants it (.gbxml); tools/check_gbxml.py opens it in OpenStudio and runs EnergyPlus
 lib/guard.ts                    Every API route goes through it: other web pages are refused
 lib/accept.ts                   A named person accepting a reading, withdrawn by any later change, and the one-page report
+Dockerfile                      The buildings side as one container; tools/check_container.mjs tries it with no network
 tools/benchmark.py              Draws the benchmark, scores any reader on it and shows where it went wrong
 tools/draw_building.py          A building to a CAD-style PDF drawing set, with exact answers
 tools/test_drawings.py          Checks the reader's free steps and the no-AI reading on the demo clinic's drawings

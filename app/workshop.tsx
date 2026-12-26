@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { createContext, useContext, useRef, useState } from 'react';
 import type { Engine, GenerationInput, GenerateModelResponse } from '@/types/3d-model';
 import type { Quality } from './components/InputHandler';
-import { BASE, OFFLINE, STATIC } from '@/lib/site';
+import { BASE, OFFLINE, STATIC, HOME, OBJECTS } from '@/lib/site';
 
 export type Kind = 'photo' | 'text' | 'file';
 // ponytail: runs live only in this tab's memory (GLBs are 2 to 36 MB each); add storage if people want them back later
@@ -36,7 +36,7 @@ export function useShop() {
   return shop;
 }
 
-const PAGES = [['/', 'Objects'], ['/buildings', 'Buildings'], ['/how-it-works', 'How it works']] as const;
+const PAGES = ([['/', 'Objects'], ['/buildings', 'Buildings'], ['/how-it-works', 'How it works']] as const).filter(([href]) => OBJECTS || href !== '/');
 
 /**
  * Sits in the root layout, which Next keeps mounted across page changes. So the run log and a job on
@@ -114,7 +114,7 @@ export default function Workshop({ children }: { children: React.ReactNode }) {
     <ShopContext.Provider value={shop}>
       <div className="frame">
         <header className="bar">
-          <Link href="/" className="brand">Model Shop</Link>
+          <Link href={HOME} className="brand">Model Shop</Link>
           <nav>
             {PAGES.map(([href, name]) => (
               <Link key={href} href={href} aria-current={path === href ? 'page' : undefined}>{name}</Link>
