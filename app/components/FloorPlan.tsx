@@ -22,7 +22,7 @@ const wide = (text: string, px: number) => text.length * px * 0.56; // near enou
  * One floor from above, to scale, drawn from the same numbers as the 3D view. A door is
  * drawn with its swing when the numbers say how it opens, and as a gap when they do not. One room at a time is in the tab order; the arrow keys go through them in the list's order.
  */
-export default function FloorPlan({ b, level, rule, picked, onPick, zoom, part, onPart, changes, change }: { b: Building; level: number; rule: Rule; picked: Picked; onPick: (p: Picked) => void; zoom: number; part?: Part | null; onPart?: (p: Part) => void; changes?: Change[]; change?: Change }) {
+export default function FloorPlan({ b, level, rule, picked, onPick, zoom, part, onPart, changes, change, dots }: { b: Building; level: number; rule: Rule; picked: Picked; onPick: (p: Picked) => void; zoom: number; part?: Part | null; onPart?: (p: Part) => void; changes?: Change[]; change?: Change; dots?: Point[] }) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 640, h: 480 });
   useLayoutEffect(() => {
@@ -102,6 +102,7 @@ export default function FloorPlan({ b, level, rule, picked, onPick, zoom, part, 
           const mid = (m: Point, n: Point): Point => [(m[0] + n[0]) / 2, (m[1] + n[1]) / 2], glass = q.slice(0, q.length / 2).map((p, i) => mid(p, q[q.length - 1 - i]));
           return `${ring(q)}M${glass.map(([x, y]) => `${X(x)} ${Y(y)}`).join('L')}`;
         }).join('')} />
+        {dots && <path className="dots" d={dots.map(([x, y]) => `M${X(x)} ${Y(y)}h0`).join('')} />}
         {changes?.filter((c) => c.level === level).map((c, i) => { // where it was, dashed, and where it is now
           const strip = (p: NonNullable<Change['now']>, by: number) => { // the part's own outline, `by` metres wider all round
             const { from: [ax, ay], to: [zx, zy], t } = p;

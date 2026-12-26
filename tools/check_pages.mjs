@@ -304,8 +304,31 @@ const checks = [
     await tidy('the changes');
     assert.match((await download('Download the list (.xlsx)')).data.toString('latin1'), /^PK/);
     await button('Compare with another issue').click(); // and with a saved reading
-    await p.locator('.filebutton input').setInputFiles(path.join(ROOT, 'public/samples/clinic-drawing/building.json'));
+    await p.locator('.filebutton input').first().setInputFiles(path.join(ROOT, 'public/samples/clinic-drawing/building.json'));
     await p.getByText(/^3 changes/).waitFor();
+  }, { size: 'phone' }),
+
+  () => check('a scan of the real floor is laid on the drawing, and what differs is taken over or left', async (p, { button, tidy, download }) => {
+    await p.goto(`${at}/buildings/`);
+    await button('Try the sample drawing').click();
+    await p.getByRole('tab', { name: 'Changes' }).click();
+    await button('Try it with a made-up one').click();
+    const list = p.getByLabel('Walls that differ').getByRole('button');
+    await list.first().waitFor();
+    assert.equal(await list.count(), 1);
+    assert.equal(await p.locator('.plan .dots').count(), 1);
+    await list.first().click();
+    await tidy('the scan on the plan');
+    assert.match((await download('Download the list (.xlsx)')).data.toString('latin1'), /^PK/);
+    await button('Move it in the model').click();
+    await p.getByText('No wall differs').waitFor();
+    await button('Undo the last correction').click();
+    await list.first().click();
+    await button('Leave as drawn').click();
+    await p.getByText('1 left as drawn').waitFor();
+    await button('Close this scan').click();
+    await p.locator('.filebutton input').last().setInputFiles({ name: 'floor.xyz', mimeType: 'text/plain', buffer: Buffer.from('1 2 3\n') });
+    await p.getByText('too few points').waitFor(); // and a file with no scan in it says so
   }, { size: 'phone' }),
 
   () => check('Objects: the sample mug opens', async (p, { button, tidy }) => {
