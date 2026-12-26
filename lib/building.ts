@@ -48,6 +48,7 @@ export type Sheet = { picture: number; size: Point; at: Point; scale: number; pa
 export type Building = {
   name: string; wallThickness: number; slab?: number; levels: Level[];
   source?: { file: string; app: string; read: string; ai: boolean }; // a drawing's fingerprint (SHA-256), the app's version, the day it was read, and whether AI took part
+  accepted?: { by: string; on: string; app: string; version: string }; // who accepted which version of these numbers (lib/accept.ts): any change makes it another version
   base?: number; // floor level of the first level, metres from the ground: -8.4 puts three 2.8 m basements underground
   parapet?: number; // solid wall round the roof edge, metres above the roof
   balustrade?: number; // glass on top of the parapet, metres

@@ -40,7 +40,7 @@ def node(code, given=None):
 
 samples = node("import { SAMPLES } from './lib/building.ts'; console.log(JSON.stringify(SAMPLES))")
 bungalow, house = samples[1], samples[2]
-ring = {**bungalow, 'name': 'Bungalow, a room inside a room, one without a label',  # its inner room is a hole in the outer one
+ring = {**bungalow, 'name': 'Bungalow, a room inside a room, one without a label', 'accepted': {'by': 'A. Person', 'on': '2026-12-26', 'app': '0.1.0', 'version': '0123456789ab'},  # its inner room is a hole in the outer one
         'levels': [{**bungalow['levels'][0], 'openings': [], 'walls': [[[4, 3], [8, 3], 0.1], [[8, 3], [8, 5], 0.1], [[8, 5], [4, 5], 0.1], [[4, 5], [4, 3], 0.1]],
                     'rooms': [{'name': 'Hall', 'number': '01', 'at': [1, 1]}]}]}
 mixed = {**bungalow, 'name': 'Bungalow, thin inside walls, grids',
@@ -138,6 +138,10 @@ def check(b):
                 if o['door'] == 'single':
                     hinge = (m @ [0 if op.endswith('LEFT') else o['width'], 0, 0, 1])[:2]
                     assert abs((hinge - a) @ u - (o['at'] + (0 if o['hinge'] == 'start' else o['width']))) < 1e-6, (o, op, hinge)
+
+    # who accepted these numbers goes with the building
+    named = ue.get_psets(f.by_type('IfcBuilding')[0]).get('ModelShop_Acceptance', {})
+    assert (named.get('AcceptedBy'), named.get('Version')) == ((b['accepted']['by'], b['accepted']['version']) if b.get('accepted') else (None, None)), named
 
     # every part of a reading says where it was read: how, how surely, and the place on the sheet
     if 'source' in b:
