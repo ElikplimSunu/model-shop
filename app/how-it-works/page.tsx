@@ -1,8 +1,116 @@
 import type { Metadata } from 'next';
-import Notes from '../components/Notes';
+import { BASE } from '@/lib/site';
+import { SCORES, TIMES } from './measured';
 
-export const metadata: Metadata = { title: 'How it works', description: 'How Model Shop turns a photo or a description into a 3D model, step by step.' };
+export const metadata: Metadata = { title: 'How it works', description: 'How Model Shop turns a drawing into a building and a photo into a model, and how good the results are.' };
+
+const PLAN = `${BASE}/samples/clinic-drawing`;
+
+const Score = ({ v }: { v: number | null }) => v === null
+  ? <td className="none">not run</td>
+  : <td className="score"><span className="num">{v.toFixed(2)}</span><i aria-hidden="true"><b style={{ width: `${v * 100}%` }} /></i></td>;
 
 export default function HowItWorks() {
-  return <Notes />;
+  return (
+    <article className="how">
+      <header>
+        <h1>How a drawing becomes a building</h1>
+        <p className="lede">
+          Model Shop measures a CAD drawing set, finds the walls, doors and windows, and puts them up as a building in
+          metres. The rooms are then worked out from the walls. It is a first draft, and it needs your eye before anyone relies on it.
+        </p>
+      </header>
+
+      <figure>
+        <a href={`${PLAN}/check-0.jpg`} target="_blank" rel="noreferrer">
+          {/* eslint-disable-next-line @next/next/no-img-element -- one fixed picture, also served by the static copy */}
+          <img src={`${PLAN}/check-0.jpg`} width={1600} height={1224} alt="Ground floor plan of a small clinic. The walls the reader found are drawn over it in blue, the doors in orange and the windows in purple." />
+        </a>
+        <figcaption>
+          <span className="keys"><span className="key" data-k="wall">Walls</span> <span className="key" data-k="door">Doors</span> <span className="key" data-k="window">Windows</span></span>
+          The check picture for our demo clinic: the reading drawn over the original plan. A wall with no colour on it was
+          missed, and colour where there is no wall was made up.
+        </figcaption>
+      </figure>
+
+      <section>
+        <h2>What happens to a drawing</h2>
+        <dl className="stages">
+          <div><dt>The floor plans are found</dt><dd>Claude looks at a small picture of every sheet and picks out the plans that show a whole floor.</dd></div>
+          <div><dt>The scale is measured</dt><dd>The app finds the grid bubbles and the dimensions written between them, and works out the scale from those. The scale printed on the sheet is never trusted. No AI takes part in this.</dd></div>
+          <div><dt>You choose the floors</dt><dd>The page lists what it found with an estimated price, and waits. Nothing costly starts before you say so.</dd></div>
+          <div><dt>The walls, doors and windows are read</dt><dd>Claude reads one floor at a time, with the measured grid and scale in front of it.</dd></div>
+          <div><dt>The rooms are worked out</dt><dd>Every space closed by walls is a room, and its area is arithmetic. Its name and number come from the text on the drawing. No AI here either.</dd></div>
+          <div><dt>You check it</dt><dd>Compare each floor with its check picture. The page also lists the rooms that look wrong, such as a space with two names, which often means a missed wall.</dd></div>
+        </dl>
+      </section>
+
+      <section>
+        <h2>Or keep the drawing on your computer</h2>
+        <p>
+          Tick <strong>This drawing must not leave this computer</strong> and no AI is used at all. Walls are found as pairs of
+          parallel lines, doors by their swings, and windows by the glass drawn in the outside walls. It is free and takes
+          about two seconds a floor. It reads no furniture, and it makes more mistakes, as the scores below show.
+        </p>
+      </section>
+
+      <section>
+        <h2>How good it is</h2>
+        <p>
+          We compared readings with answers checked by hand. A score of 1 means every inside wall, door and window was
+          found and nothing was made up; 0 means nothing matched.
+        </p>
+        <div className="wide">
+          <table className="scores">
+            <thead><tr><th scope="col">Drawing</th><th scope="col">On this computer, no AI</th><th scope="col">Claude</th></tr></thead>
+            <tbody>
+              {SCORES.map((r) => <tr key={r.what}><th scope="row">{r.what}<small>{r.note}</small></th><Score v={r.lines} /><Score v={r.claude} /></tr>)}
+            </tbody>
+          </table>
+        </div>
+        <p>
+          The last row is the fair test of the no-AI way, and it is not good enough to use unchecked. On real plans it finds
+          most walls, but it also takes some desks, stairs and wall finishes for walls. Claude has been scored on two floors only, of
+          one office building, and the answers were first drafted with Claude&apos;s help, which may flatter it. We have not scored
+          drawings from any other office yet.
+        </p>
+        <p>
+          Reading with Claude costs about $0.50 a floor. One whole set of 12 floors took 11 minutes and cost $5.91.
+        </p>
+      </section>
+
+      <section>
+        <h2>What it cannot do yet</h2>
+        <ul>
+          <li>Scans, and PDFs whose text was turned into shapes. It needs a PDF exported from CAD, with real text in it.</li>
+          <li>Curved walls and pitched roofs.</li>
+          <li>Which way a door swings. Doors are the weakest part of a reading, so check them first.</li>
+          <li>Heights. A floor with no level mark is placed between its neighbours by guesswork, and the page says so.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>How a photo becomes a model</h2>
+        <p>
+          Objects work differently: here an AI model makes up the shape. The background of the photo is cut away, and a vision
+          model turns what is left into numbers that describe it. A second model decides roughly where the object fills space,
+          then adds the fine shape and the colour. The sides that the photo does not show are guessed, and the result has no real size.
+        </p>
+        <p>
+          A description takes one more step. It first becomes a picture that you approve, and then goes the same way as a photo.
+          A whole building from a photo has not been tested, because these models learned mostly from single objects.
+        </p>
+        <h3>Three models on the same three photos</h3>
+        <div className="wide">
+          <table className="times">
+            <thead><tr><th scope="col">Model</th><th scope="col">Cut-out</th><th scope="col">Chair</th><th scope="col">Mug</th></tr></thead>
+            <tbody>
+              {TIMES.map((m) => <tr key={m.name}><th scope="row">{m.name}</th>{m.s.map((s, i) => <td key={i} className="num">{s} s</td>)}</tr>)}
+            </tbody>
+          </table>
+        </div>
+        <p className="hint">Seconds of work on a rented GPU once the model is loaded, one run each. Photos use TRELLIS.2 unless you choose another.</p>
+      </section>
+    </article>
+  );
 }
