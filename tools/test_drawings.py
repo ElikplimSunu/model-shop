@@ -77,6 +77,22 @@ with tempfile.TemporaryDirectory() as d:
         print(f"ok  {lv['name']} from its lines alone: {len(lines)} walls, {len(read['door'])} doors, {len(read['window'])} windows, none missing or extra")
 
     # the page's saved sample is this reading, not an older one
+    # a drawing that must not leave: page finding included, with every way out of this computer shut
+    import socket
+    def shut(*_, **__):
+        raise AssertionError('the no-AI reading tried to reach the network')
+    real, socket.socket.connect, socket.getaddrinfo = (socket.socket.connect, socket.getaddrinfo), shut, shut
+    try:
+        job = rd.Job(Path(d), cap=0)
+        rd.run(job, argparse.Namespace(boxes=None, only=None, stop_after=None, yes=True, cap=0, lines=True))
+    finally:
+        socket.socket.connect, socket.getaddrinfo = real
+    alone = json.loads((job.dir / 'building.json').read_text())
+    assert job.s['cost'] == 0 and job.s['lines'] and [lv['name'].lower() for lv in alone['levels']] == [f"{lv['name']} plan".lower() for lv in b['levels']], alone['levels']
+    for lv, back in zip(b['levels'], alone['levels'], strict=True):
+        assert (len(back['walls']), len(back['openings'])) == (len(lv['walls']), len(lv['openings'])), back['name']
+    print('ok  the same with nothing told and the network shut: both plans found by themselves, every wall, door and window there')
+
     saved = ROOT / 'public/samples/clinic-drawing'
     if '--save' in sys.argv:
         saved.mkdir(exist_ok=True)

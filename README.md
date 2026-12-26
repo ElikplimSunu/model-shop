@@ -318,11 +318,13 @@ It needs `ANTHROPIC_API_KEY` in the environment and writes `status.json`, `build
 
 ### Reading a floor with no AI
 
-`--lines` builds each floor from the drawing's own lines (`tools/read_lines.py`): walls are pairs of parallel lines, doors come from their swings, windows from the glass drawn in the outside walls. It needs no key, costs nothing and takes about two seconds a floor. It reads no furniture, and it needs `--boxes`, because sorting the pages still takes Claude.
+`--lines` builds each floor from the drawing's own lines (`tools/read_lines.py`): walls are pairs of parallel lines, doors come from their swings, windows from the glass drawn in the outside walls. It needs no key, costs nothing and takes about two seconds a floor. It reads no furniture. It finds the plans by itself: a floor plan has grid bubbles along two sides and a title that names a storey, while a section or an elevation has bubbles along one. On the office set below that gives the same 12 floors Claude found, and none besides.
+
+In the app this is the box **This drawing must not leave this computer**. Nothing is then sent to any AI, and the assistant cannot see the building either.
 
 ```bash
 uv run --quiet tools/draw_building.py public/samples/clinic.json <job folder>/input.pdf
-uv run tools/read_drawing.py <job folder> --boxes <job folder>/input.boxes.json --lines --yes
+uv run tools/read_drawing.py <job folder> --lines --yes
 ```
 
 What it could not place is listed as doubtful, never guessed. How good it is, as the mean F1 score of inside walls, doors and windows (1 is perfect):
@@ -541,7 +543,7 @@ All figures were measured on this project, with one or a few runs each; the sing
 - **Local only, on purpose.** Both `pnpm run dev` and `pnpm run start` listen on 127.0.0.1, so only this computer can open the app. (By default, Next.js accepts connections from other devices on the network; the `-H 127.0.0.1` in `package.json` turns that off.) The app has no login and no rate limits, and anyone who can open it can spend your GPU and API credit. Do not put it on a network or the internet without both in front of it.
 - **No GPU starts for a stranger.** The Modal endpoints are public web addresses, so each one first checks the shared key on a small CPU machine. The check uses a constant-time comparison (one that takes the same time however close a guess is, so the key cannot be worked out by timing). A wrong or missing key gets an error, and no GPU starts. Empty or oversized requests are refused the same way, also before any GPU starts.
 - **No keys in the repository.** Keys live in `.env.local` and in the Modal secret, and git ignores every `.env*` file. Only the server reads the keys; none is sent to the browser.
-- **What leaves your computer.** Photos and approved pictures go to your Modal apps (or to the Hugging Face Space, in the fallback). Descriptions go to your Modal Z-Image app or to NVIDIA. For a drawing, pictures of every page, and then of each floor you choose, go to the Claude API with the drawing's tags and legend text.
+- **What leaves your computer.** Photos and approved pictures go to your Modal apps (or to the Hugging Face Space, in the fallback). Descriptions go to your Modal Z-Image app or to NVIDIA. For a drawing, pictures of every page, and then of each floor you choose, go to the Claude API with the drawing's tags and legend text, unless you tick **This drawing must not leave this computer**. [DATA.md](DATA.md) says what each feature sends, to whom and for how long.
 - **Uploaded drawing files stay on your computer.** The PDF, its progress, its building and its check pictures are saved under `.drawings/`, which git ignores. The server accepts only files that start like a PDF, reads one drawing at a time, and serves back only check pictures whose names match the expected pattern.
 
 ## Limitations
