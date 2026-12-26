@@ -24,11 +24,14 @@ What it comes to:
 | npm packages (`package.json`) | The app: [Next.js](https://nextjs.org), [React](https://react.dev), [three.js](https://threejs.org) and what they need | MIT, Apache 2.0, ISC, BSD, Boost, CC BY 4.0, and LGPL 3 for libvips, which Next.js uses to resize pictures | Yes |
 | Python packages of `tools/read_drawing.py` | The drawing reader: [pdfplumber](https://github.com/jsvine/pdfplumber), [ezdxf](https://github.com/mozman/ezdxf), ReportLab, Pillow, Shapely, Anthropic's SDK and what they need | MIT, BSD, Apache 2.0, PSF | Yes |
 | [IfcOpenShell](https://ifcopenshell.org) (`tools/to_ifc.py`) | Writes the `.ifc` file | LGPL 3 | Yes, if anyone you give it to can swap that library for their own version |
+| [IfcTester](https://docs.ifcopenshell.org/ifctester.html) (`tools/check_ids.py`) | Checks an `.ifc` file against a buyer's IDS file | LGPL 3 | Yes, if anyone you give it to can swap that library for their own version |
 | CGAL, inside IfcOpenShell's package | Nothing: three geometry add-ons that `tools/to_ifc.py` never loads | GPL 3 for the parts used there | Yes, if you leave it out of what you hand to others. The container leaves it out |
 | [Claude](https://platform.claude.com/docs/en/about-claude/models/overview) | Reads a drawing, when AI is used | [Anthropic's commercial terms](https://www.anthropic.com/legal/commercial-terms). A service, not in the code | Read its terms |
 | [agentic-web runtime](https://github.com/cognizant-ai-labs/agentic-web) (`public/runtime`) | The assistant | Apache 2.0, kept in `public/runtime/LICENSE.txt` | Yes |
 | `Archivo` and `IBM_Plex_Mono`, from Google Fonts | The letters on the pages | SIL Open Font License 1.1 | Yes, if the fonts are not sold by themselves |
 | `clinic.json`, `clinic-drawing`, `clinic-drawing-2`, and the drawings in `benchmark/` | The demo building and test drawings, all made up for this project | MIT, with this repository | Yes |
+| [Uniclass](https://uniclass.thenbs.com), 21 of its codes with their names (`lib/codes.ts`, `codes.ids`) | Codes for walls, doors, windows, slabs and rooms | [CC BY-ND 4.0](https://www.thenbs.com/knowledge/what-is-uniclass), by NBS | Yes, if you name it and change none of its codes |
+| OmniClass | Only its name: you type the codes yourself | None of its text is here. CSI, who own it, license it to makers of software | Yes |
 | `mug.jpg` | The sample photo: ["Bucharest mug (Unsplash)"](https://commons.wikimedia.org/wiki/File:Bucharest_mug_(Unsplash).jpg) by Alexandru Stavrică | CC0 | Yes |
 
 The clinic is ours, so nobody's office is shown. The office drawings the scores come from belong to someone else and are not in this repository.

@@ -60,6 +60,7 @@ The app has three pages, linked from the header. Switching pages never drops a m
 - **The 3D view.** True scale, the length of each outside wall labelled on the ground floor, the outside width, depth and height, a late-afternoon sun with shadows, lift the roof, show fewer floors, and download the building as `.glb`, or as `.ifc` for Revit. A per-floor summary gives each floor's area, walls, doors, windows and height.
 - **Walk through it.** Press **Walk** to stand in the largest room at eye height, 1.6 m. Go about with the arrow keys or by holding the arrows on the view, and drag to look round. Walls and furniture stop you, and stairs take you up and down where the building has them. **Stand in** takes you straight to any room on any floor. If your device asks for less motion you get still views, a quarter turn at a time.
 - **For Revit.** The `.ifc` download is IFC2X3, the open building-model format Revit links and opens. It carries what a Revit user sets out from: storeys at their levels, walls along their centrelines with a wall type per thickness, doors and windows sitting in holes in their walls (with the drawing's tag, and for a door its hinge side and swing), floor slabs, the flat roof, the rooms (number, name and area) and the grid lines. Stairs, furniture, the parapet, the ground and colours go in too, each as its own kind of IFC element, and each can be switched off under *What goes into the .ifc file* (the ground is off until you ask for it). Furniture is plain boxes, and its materials are the app's choice, not the drawing's. `tools/to_ifc.py` writes it with IfcOpenShell, on this machine, for free. Tested in Revit 2026.5 on 21 and 22 Nov 2026 with four buildings, up to twelve storeys: each opens as real Revit walls with their doors and windows in them and levels at the right heights. With the current grid, the house over a basement and the twelve-storey building each show one grid per line through every floor, and the house, linked into another project, gives its levels and grids to Copy/Monitor, which keeps watching them. Those tests were made before stairs, furniture, the parapet, the ground and colours were added; `tools/check_ifc.py` measures these in the file, and no Revit has opened them yet. Not yet tried in anyone else's Revit.
+- **For the owner's handover.** Under *Codes and handover* you pick Uniclass or OmniClass, and every wall, door, window, slab and room gets a code in the `.ifc` file: one for each kind of part, and one by room name where you want it. The usual Uniclass codes are filled in, except for rooms; OmniClass codes you type yourself. **COBie tables** gives floors, rooms, door and window types and every door and window as an `.xlsx`, in COBie 2.4's sheets and columns, with n/a where the drawing says nothing (maker, warranty, serial number). **Choose an IDS file** checks the building's `.ifc` file against a buyer's own requirements and names each part that misses one. Not tried yet: the COBie file in an owner's own system, and an IDS file from a real buyer.
 - **A sample drawing, in one click.** No drawing set to hand? This opens our own made-up clinic, read from its PDF drawings with no AI and no key, with its check pictures beside it. It works in the static copy too.
 - **From a drawing.** Upload a CAD drawing set as a PDF or a DXF (up to 200 MB). Claude Opus 5.5 reads it floor by floor into the same numbers, and the building appears in the viewer. You choose which floors to read, with a price shown before anything costly starts. Each floor gets a check picture: the reading drawn in colour over the original plan (blue walls, orange doors, purple windows, red furniture), so you can see at a glance what was read right and what was missed.
 - **Check it on the drawing.** Every wall, door and window that was read says where it came from and whether a second sign in the drawing confirms it. **Check** lists the ones to look at, floor by floor, the longest walls first. Pick one and it is marked on the drawing itself, on the plan and in 3D.
@@ -409,9 +410,9 @@ The building's own numbers are then the exact answers for the drawing, so a read
 
 ## The assistant
 
-The **Ask Model Shop** button at the right end of the header on every page opens a chat assistant in a sheet on the right; on screens 1600 px and wider the page narrows beside it. On the Buildings page it reads the building on screen and answers questions about its sizes, switches samples, changes the numbers, lifts the roof and shows single floors. It can undo its own changes. It cannot make models from photos or read drawings: those stay with the page's own buttons.
+The **Ask Model Shop** button at the right end of the header on every page opens a chat assistant in a sheet on the right; on screens 1600 px and wider the page narrows beside it. On the Buildings page it reads the building on screen and answers questions about its sizes, switches samples, changes the numbers, lifts the roof and shows single floors. It can undo its own changes. Ask it about a drawing and it says how far the reading is, what the reader warned of, which page each floor came from, and what to check first and why. It cannot make models from photos, and it cannot start, carry on or stop the reading of a drawing, which can cost money: those stay with the page's own buttons.
 
-It is an open agentic website in the sense of the [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic-web) spec: an agent network described in a file (`public/model_shop.hocon`, built into `public/model_shop.network.json`), a browser runtime that runs it (`public/runtime/`, copied unchanged from that repository's agentify-website skill), and five actions the network can take on the page (`public/site-actions.js`). Each action calls the same code the page's own controls use (`window.ModelShop.page`, set in `app/buildings/page.tsx`), so the assistant follows the page's rules: a building it sends is checked like one typed into the Numbers box, and a refusal changes nothing.
+It is an open agentic website in the sense of the [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic-web) spec: an agent network described in a file (`public/model_shop.hocon`, built into `public/model_shop.network.json`), a browser runtime that runs it (`public/runtime/`, copied unchanged from that repository's agentify-website skill), and six actions the network can take on the page (`public/site-actions.js`). The network has two agents: a guide that talks with the visitor, and a drawings specialist (`drawing_reader`) that the guide calls for anything about a drawing. Each action calls the same code the page's own controls use (`window.ModelShop.page`, set in `app/buildings/page.tsx`), so the assistant follows the page's rules: a building it sends is checked like one typed into the Numbers box, and a refusal changes nothing.
 
 The chat runs in the visitor's browser with the visitor's own AI provider. In **⚙ AI model settings**, select **Connect with Otari** (or another provider and its key). Nothing goes through a Model Shop server, and Model Shop pays for nothing.
 
@@ -442,6 +443,12 @@ pnpm exec vitest run lib
 ```
 
 This runs the tests for `lib/building.ts`: they measure the built pieces (wall lengths, door holes, window sills and frames, corners, slabs, basements, parapets, ground levels, fittings, floor areas) against the numbers they came from, and check the plain-word error messages, inside-wall thicknesses and grid lines. They need no network and no keys. `lib/rooms.test.ts` compares every room of the demo clinic with an area worked out by hand.
+
+```bash
+uv run --quiet tools/test_ids.py
+```
+
+This writes the demo clinic's `.ifc` file with a Uniclass code on every part and checks it against [a small IDS file](public/samples/codes.ids) that asks for each. All must be met. Then one code at a time is taken out, and that requirement alone must fail and name each part. It also hands the checker files that are not IDS or are made to do harm. The file with codes passes the same validator as below.
 
 ```bash
 uv run --quiet tools/check_ifc.py
@@ -483,7 +490,7 @@ This uses every page in a real browser (Chromium, installed once with `pnpm exec
 node --test tools/test_agent.mjs
 ```
 
-This runs the assistant's network with the real browser runtime and a scripted model in place of an AI provider, so it sends nothing anywhere: the front agent gets all five page actions within the skill's size limit per call, a scripted turn reaches the page exactly as asked, arguments outside an action's rules never reach the page, and every action refuses with a reason away from the Buildings page.
+This runs the assistant's network with the real browser runtime and a scripted model in place of an AI provider, so it sends nothing anywhere: the front agent gets all six page actions within the skill's size limit per call, a scripted turn reaches the page exactly as asked, a question about a drawing goes to the drawings specialist and changes nothing, neither agent has anything to start a paid reading with, arguments outside an action's rules never reach the page, and every action refuses with a reason away from the Buildings page.
 
 ```bash
 pnpm run lint
@@ -532,6 +539,9 @@ lib/
   outlines.ts                   Room outlines as DXF and GeoJSON, and the list of rooms to check
   rooms.test.ts                 Tests for rooms.ts and outlines.ts, against areas worked out by hand
   plan.ts                       A floor from above as flat shapes: walls cut at their openings
+  codes.ts                      Classification codes: the systems, the usual codes, the person's own
+  cobie.ts                      The COBie tables
+  ifc-file.ts                   Runs tools/to_ifc.py for the routes
   agent.ts                      What the assistant reads about a building; the Numbers box's check
   drawings.ts                   The drawings kept on disk: their state, stopping a reader, deleting, the time limit
   drawings.test.ts              Tests for deleting and the time limit, in a temporary folder
@@ -561,6 +571,8 @@ tools/test_models.py            Runs the whole reader with a stand-in for the AI
 tools/check_pages.mjs           Uses every page in a real browser, with stand-ins for the AI model and the GPU
 tools/test_text_check.py        Checks the stop for PDFs whose numbers are not text
 tools/to_ifc.py                 A building to IFC2X3 for Revit (IfcOpenShell, run with uv); lib/ifc.ts gives it the stairs, furniture and colours
+tools/check_ids.py              Checks an .ifc file against a buyer's IDS file (IfcTester)
+tools/test_ids.py               Checks the codes in the .ifc file and that check
 tools/check_ifc.py              Checks to_ifc.py on seven buildings: validator rules, sizes, walls, holes, rooms, grids
 tools/check_licences.py         Fails on a licence that is not allowed, and on anything missing from LICENCES.md
 tools/check_outlines.py         Opens the room outline files with other programs and compares
@@ -574,7 +586,7 @@ public/samples/clinic-drawing/  The demo clinic's drawing set, its reading and c
 public/samples/clinic-drawing-2/  A second issue of it: two walls moved, a door gone
 public/model_shop.hocon         The assistant's agent network (source); model_shop.network.json is built from it
 public/agent-manifest.json      The assistant's manifest: network, default AI router, actions
-public/site-actions.js          The five actions the assistant can take on the Buildings page
+public/site-actions.js          The six actions the assistant can take on the Buildings page
 public/site.js                  Boots the browser runtime in the Ask Model Shop panel
 public/runtime/                 The browser runtime, copied unchanged from the agentify-website skill (Apache 2.0)
 docs/                           Images for this README

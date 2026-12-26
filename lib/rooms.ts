@@ -67,6 +67,11 @@ export function clear([outline, holes]: Shape): { at: Point; width: number } {
   return { at: best, width: Math.max(0, wide) };
 }
 
+const at2 = ([x, y]: Point) => ({ x, y });
+/** Whether a point is in a room: inside its outline and in none of its holes. */
+export const holds = (r: { outline: Point[]; holes: Point[][] }, p: Point) => pointInPolygonD(at2(p), path(r.outline), 6) !== PointInPolygonResult.IsOutside
+  && !r.holes.some((h) => pointInPolygonD(at2(p), path(h), 6) === PointInPolygonResult.IsInside);
+
 export function roomsOf(b: Building, lv: Level, rule: Rule = 'faces'): Room[] {
   const all = wallsOf(lv).filter((w) => w.length > 0);
   const walls = all.map((w) => { // each wall's body, run on at both ends to close its corners, like the 3D view's
@@ -77,8 +82,7 @@ export function roomsOf(b: Building, lv: Level, rule: Rule = 'faces'): Room[] {
   });
   const found = shapes([lv.outline], walls, FillRule.NonZero).filter((s) => net(s) >= MIN).map((s): Room => {
     const [outline, holes] = s;
-    const inside = (lv.rooms ?? []).filter(({ at: [x, y] }) => pointInPolygonD({ x, y }, path(outline), 6) !== PointInPolygonResult.IsOutside
-      && !holes.some((h) => pointInPolygonD({ x, y }, path(h), 6) === PointInPolygonResult.IsInside));
+    const inside = (lv.rooms ?? []).filter(({ at }) => holds({ outline, holes }, at));
     const join = (parts: (string | undefined)[]) => parts.filter(Boolean).join(' + ') || null; // two labels in one space: open plan, or a wall is missing
     // moved to the middle of its walls, a narrow corner can cross itself: joined again, the largest piece is the room
     const m = rule === 'faces' ? s : shapes([outline, ...holes].map((r) => toCentres(r, all, b.wallThickness)), [], FillRule.Positive).sort((a, z) => net(z) - net(a))[0] ?? s;

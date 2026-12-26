@@ -25,7 +25,7 @@ USER shop
 ENV UV_PYTHON_DOWNLOADS=never
 # the reader's and the writer's packages, once, so that no run ever has to fetch anything
 # and without IfcOpenShell's three CGAL add-ons: they are GPL, and nothing here loads them (LICENCES.md)
-RUN uv sync --quiet --script tools/read_drawing.py && uv sync --quiet --script tools/to_ifc.py \
+RUN uv sync --quiet --script tools/read_drawing.py && uv sync --quiet --script tools/to_ifc.py && uv sync --quiet --script tools/check_ids.py \
  && find /home/shop \( -name 'ifcopenshell_geometry_kernel_cgal*' -o -name 'ifcopenshell_geometry_svgfill*' \) -delete
 ENV UV_OFFLINE=1 NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 VOLUME /app/.drawings
