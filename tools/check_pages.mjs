@@ -244,6 +244,30 @@ const checks = [
     for (const [kind, f] of Object.entries(got)) { assert.ok(f.name.endsWith(`.${kind}`), f.name); assert.match(f.data.toString('latin1'), starts[kind], f.name); }
   }),
 
+  () => check('codes, the COBie tables and a buyer\'s requirements file', async (p, { button, tidy, download }) => {
+    await p.goto(`${at}/buildings/`);
+    await button('Try the sample drawing').click();
+    await p.getByRole('tab', { name: 'Rooms' }).click();
+    await p.getByText('Codes and handover').click();
+    await p.getByRole('combobox', { name: 'Codes from' }).selectOption('uniclass');
+    await p.getByRole('combobox', { name: 'Code for rooms' }).fill('SL_90_20');
+    assert.match((await download('Download the COBie tables')).data.toString('latin1'), /^PK[^]*EF_25_30_25 : Doors/);
+    if (!STATIC) {
+      const choose = () => p.locator('.handover input[type=file]').setInputFiles(path.join(ROOT, 'public/samples/codes.ids'));
+      await choose();
+      await p.getByText('All 6 requirements are met.').waitFor();
+      await p.getByRole('textbox', { name: 'Code for doors' }).fill('');
+      await p.getByText('Out of date').waitFor();
+      await choose();
+      await p.getByText('1 of 6 requirements is not met.').waitFor();
+      assert.match((await download('Download .ifc')).data.toString(), /IFCCLASSIFICATIONREFERENCE\([^)]*'EF_25_30_97'/);
+    }
+    await tidy('codes and handover', '.handover');
+    await p.reload(); // the codes are kept for the next building
+    await p.getByText('Codes and handover').click();
+    await p.getByText(STATIC ? 'They go into the COBie tables.' : 'They go on each part').waitFor();
+  }, { size: 'phone' }),
+
   () => check('two issues of a drawing are compared, and the list is downloaded', async (p, { button, tidy, download }) => {
     await p.goto(`${at}/buildings/`);
     await button('Try the sample drawing').click();

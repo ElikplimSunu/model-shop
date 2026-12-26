@@ -10,7 +10,7 @@ Keeps what a Revit user builds on: storeys at their floor levels, walls along th
 thickness (one wall type per thickness), doors and windows filling holes in their walls, floor slabs, the flat
 roof, the rooms with their areas, and the grid lines. The rooms come worked out, as each level's "spaces"
 (lib/rooms.ts, withRooms: the app adds them before it calls this); a building without them gets none. IFC2X3, because Revit opens it as well as links it.
-Stairs, furniture, the parapet, the ground and colours come the same way (lib/ifc.ts, forIfc), each only if it was asked for.
+Stairs, furniture, the parapet, the ground and colours come the same way (lib/ifc.ts, forIfc), each only if it was asked for, and so do classification codes (lib/codes.ts).
 """
 import json
 import math
@@ -19,6 +19,7 @@ import sys
 import numpy as np
 import ifcopenshell
 import ifcopenshell.api as api
+import ifcopenshell.guid
 import ifcopenshell.util.element
 
 for _m in ('project', 'owner', 'root', 'unit', 'context', 'aggregate', 'geometry', 'material', 'spatial', 'type', 'pset', 'feature', 'grid', 'style'):
@@ -44,6 +45,13 @@ def build(b):
     app = api.owner.add_application(f, application_developer=org, version='0.1', application_full_name='Model Shop', application_identifier='ModelShop')
     owner_settings.get_user = lambda _f: user
     owner_settings.get_application = lambda _f: app
+
+    coded = {}  # code -> [its title, the elements that carry it]; written at the end, one reference for each code
+    codes = b.get('codes') or {}
+
+    def code(el, given):
+        if given:
+            coded.setdefault(given[0], [given[1], []])[1].append(el)
 
     project = api.root.create_entity(f, 'IfcProject', name=b.get('name') or 'Model Shop building')
     api.unit.assign_unit(f, units=[api.unit.add_si_unit(f, unit_type=u) for u in ('LENGTHUNIT', 'AREAUNIT', 'VOLUMEUNIT')])  # metres
@@ -162,7 +170,7 @@ def build(b):
 
         outline = [tuple(p[:2]) for p in lv['outline']]
         ring = outline + outline[:1]  # a closed profile ends where it starts, or Revit warns and closes it itself
-        add('IfcSlab', f'{lv["name"]} floor', paint(api.geometry.add_slab_representation(f, context=body, depth=slab, polyline=ring), 'slab'), place(0, 0, floor - slab), 'FLOOR')
+        code(add('IfcSlab', f'{lv["name"]} floor', paint(api.geometry.add_slab_representation(f, context=body, depth=slab, polyline=ring), 'slab'), place(0, 0, floor - slab), 'FLOOR'), codes.get('floor'))
 
         n = len(outline)
         walls = [(outline[i], outline[(i + 1) % n], True, (lv.get('sides') or [t0] * n)[i], (lv.get('sheet') or {}).get('outline')) for i in range(n)]
@@ -180,6 +188,7 @@ def build(b):
             api.geometry.assign_representation(f, product=w, representation=paint(api.geometry.add_wall_representation(f, context=body, length=L, height=H, offset=-t / 2, thickness=t), 'outside' if ext else 'inside'))
             pset(w, 'Pset_WallCommon', {'IsExternal': ext})
             trace(w, lv, mark, a, z)
+            code(w, codes.get('outside' if ext else 'inside'))
             made.append((w, th, a, ext, t))
 
         for oi, o in enumerate(lv.get('openings') or []):
@@ -215,6 +224,7 @@ def build(b):
             el.OverallWidth, el.OverallHeight = o['width'], o['height']
             api.feature.add_filling(f, opening=hole, element=el).OwnerHistory = project.OwnerHistory  # the API leaves this link without one; IFC2X3 needs it
             P = lambda s: (a[0] + math.cos(th) * s, a[1] + math.sin(th) * s)
+            code(el, codes.get('door' if door else 'window'))
             trace(el, lv, o, P(o['at']), P(o['at'] + o['width']))
             pset(el, 'Pset_DoorCommon' if door else 'Pset_WindowCommon', {'IsExternal': ext})
 
@@ -243,6 +253,7 @@ def build(b):
             space = api.root.create_entity(f, 'IfcSpace', name=s['number'] or s['name'] or f'Room {si + 1}')
             space.LongName, space.CompositionType, space.InteriorOrExteriorSpace = s['name'], 'ELEMENT', 'INTERNAL'
             api.aggregate.assign_object(f, products=[space], relating_object=storey)
+            code(space, s.get('code'))
             api.geometry.edit_object_placement(f, product=space, matrix=place(0, 0, floor))
             api.geometry.assign_representation(f, product=space, representation=solids([solid(s['outline'], 0, H, s['holes'])]))
             q = api.pset.add_qto(f, product=space, name='BaseQuantities')
@@ -251,12 +262,13 @@ def build(b):
 
         floor += H + slab
         if li == len(b['levels']) - 1:  # the flat roof on the top level, as in the app
-            add('IfcSlab', 'Roof', paint(api.geometry.add_slab_representation(f, context=body, depth=slab, polyline=ring), 'slab'), place(0, 0, floor - slab), 'ROOF')
+            code(add('IfcSlab', 'Roof', paint(api.geometry.add_slab_representation(f, context=body, depth=slab, polyline=ring), 'slab'), place(0, 0, floor - slab), 'ROOF'), codes.get('roof'))
             for wi, (a, z, _, t, _) in enumerate(walls[:n] if b.get('parapet') else []):  # round the roof's edge: plain walls, so no storey's own walls are mixed up with them
                 L, at = math.dist(a, z), place(a[0], a[1], floor, math.atan2(z[1] - a[1], z[0] - a[0]))
                 strip = lambda half: [(-t / 2, -half), (L + t / 2, -half), (L + t / 2, half), (-t / 2, half)]
                 p = add('IfcWall', f'Parapet {wi + 1}', paint(solids([solid(strip(t / 2), 0, b['parapet'])]), 'outside'), at)
                 pset(p, 'Pset_WallCommon', {'IsExternal': True})
+                code(p, codes.get('outside'))
                 api.material.assign_material(f, products=[p], material=masonry)
                 if b.get('balustrade'):
                     add('IfcRailing', f'Glass balustrade {wi + 1}', paint(solids([solid(strip(0.01), b['parapet'], b['balustrade'])]), 'glass'), at, 'BALUSTRADE')
@@ -280,6 +292,12 @@ def build(b):
             api.grid.create_axis_curve(f, p1=np.array((g['x'], y0, 0)), p2=np.array((g['x'], y1, 0)), grid_axis=api.grid.create_grid_axis(f, grid=grid, axis_tag=g['name'], uvw_axes='VAxes'))
     elif grids:
         print('grid lines run only one way, so they were left out (IFC2X3 needs both)', file=sys.stderr)
+
+    if coded:  # the codes the person chose, each naming the system and edition it is from
+        system = f.create_entity('IfcClassification', Source=codes['source'], Edition=codes['edition'], Name=codes['name'])
+        for key, (title, els) in coded.items():
+            ref = f.create_entity('IfcClassificationReference', ItemReference=key, Name=title or key, ReferencedSource=system)
+            f.create_entity('IfcRelAssociatesClassification', GlobalId=ifcopenshell.guid.new(), OwnerHistory=project.OwnerHistory, RelatedObjects=els, RelatingClassification=ref)
 
     # the usual IFC2X3 exchange view, rather than the library's IFC4 default
     f.header.file_description.description = ('ViewDefinition [CoordinationView_V2.0]',)

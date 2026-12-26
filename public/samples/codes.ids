@@ -1,0 +1,144 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ids xmlns="http://standards.buildingsmart.org/IDS" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://standards.buildingsmart.org/IDS http://standards.buildingsmart.org/IDS/1.0/ids.xsd">
+    <info>
+        <title>Model Shop example: a code on every part</title>
+        <version>1</version>
+        <description>Asks for a Uniclass code on each wall, door, window, slab and room of a building, and a number or name on each room.</description>
+        <date>2026-12-26</date>
+        <purpose>An example to try the check with</purpose>
+    </info>
+    <specifications>
+        <specification name="Walls have a code for walls" ifcVersion="IFC2X3 IFC4">
+            <applicability minOccurs="1" maxOccurs="unbounded">
+                <entity>
+                    <name>
+                        <xs:restriction base="xs:string">
+                            <xs:enumeration value="IFCWALL" />
+                            <xs:enumeration value="IFCWALLSTANDARDCASE" />
+                        </xs:restriction>
+                    </name>
+                </entity>
+            </applicability>
+            <requirements>
+                <classification cardinality="required">
+                    <value>
+                        <xs:restriction base="xs:string">
+                            <xs:pattern value="EF_25_10_\d\d" />
+                        </xs:restriction>
+                    </value>
+                    <system>
+                        <simpleValue>Uniclass</simpleValue>
+                    </system>
+                </classification>
+            </requirements>
+        </specification>
+        <specification name="Doors are coded as doors" ifcVersion="IFC2X3 IFC4">
+            <applicability minOccurs="1" maxOccurs="unbounded">
+                <entity>
+                    <name>
+                        <simpleValue>IFCDOOR</simpleValue>
+                    </name>
+                </entity>
+            </applicability>
+            <requirements>
+                <classification cardinality="required">
+                    <value>
+                        <simpleValue>EF_25_30_25</simpleValue>
+                    </value>
+                    <system>
+                        <simpleValue>Uniclass</simpleValue>
+                    </system>
+                </classification>
+            </requirements>
+        </specification>
+        <specification name="Windows are coded as windows" ifcVersion="IFC2X3 IFC4">
+            <applicability minOccurs="1" maxOccurs="unbounded">
+                <entity>
+                    <name>
+                        <simpleValue>IFCWINDOW</simpleValue>
+                    </name>
+                </entity>
+            </applicability>
+            <requirements>
+                <classification cardinality="required">
+                    <value>
+                        <simpleValue>EF_25_30_97</simpleValue>
+                    </value>
+                    <system>
+                        <simpleValue>Uniclass</simpleValue>
+                    </system>
+                </classification>
+            </requirements>
+        </specification>
+        <specification name="Floors are coded as floors" ifcVersion="IFC2X3 IFC4">
+            <applicability minOccurs="1" maxOccurs="unbounded">
+                <entity>
+                    <name>
+                        <simpleValue>IFCSLAB</simpleValue>
+                    </name>
+                    <predefinedType>
+                        <simpleValue>FLOOR</simpleValue>
+                    </predefinedType>
+                </entity>
+            </applicability>
+            <requirements>
+                <classification cardinality="required">
+                    <value>
+                        <simpleValue>EF_30_20</simpleValue>
+                    </value>
+                    <system>
+                        <simpleValue>Uniclass</simpleValue>
+                    </system>
+                </classification>
+            </requirements>
+        </specification>
+        <specification name="The roof is coded as a roof" ifcVersion="IFC2X3 IFC4">
+            <applicability minOccurs="1" maxOccurs="unbounded">
+                <entity>
+                    <name>
+                        <simpleValue>IFCSLAB</simpleValue>
+                    </name>
+                    <predefinedType>
+                        <simpleValue>ROOF</simpleValue>
+                    </predefinedType>
+                </entity>
+            </applicability>
+            <requirements>
+                <classification cardinality="required">
+                    <value>
+                        <simpleValue>EF_30_10</simpleValue>
+                    </value>
+                    <system>
+                        <simpleValue>Uniclass</simpleValue>
+                    </system>
+                </classification>
+            </requirements>
+        </specification>
+        <specification name="Rooms have a code for spaces" ifcVersion="IFC2X3 IFC4">
+            <applicability minOccurs="1" maxOccurs="unbounded">
+                <entity>
+                    <name>
+                        <simpleValue>IFCSPACE</simpleValue>
+                    </name>
+                </entity>
+            </applicability>
+            <requirements>
+                <classification cardinality="required">
+                    <value>
+                        <xs:restriction base="xs:string">
+                            <xs:pattern value="SL_\d\d.*" />
+                        </xs:restriction>
+                    </value>
+                    <system>
+                        <simpleValue>Uniclass</simpleValue>
+                    </system>
+                </classification>
+                <attribute cardinality="required">
+                    <name>
+                        <simpleValue>LongName</simpleValue>
+                    </name>
+                </attribute>
+            </requirements>
+        </specification>
+    </specifications>
+</ids>
