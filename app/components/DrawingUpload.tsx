@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { Building } from '@/lib/building';
+import type { Kept } from '@/lib/drawings';
 
 // Upload a CAD drawing set (PDF); Claude reads it into a building, or the drawing's own lines do and nothing is sent anywhere
 // (app/api/read-drawing, tools/read_drawing.py). What is sent, and to whom, is said before a file is chosen.
@@ -17,7 +18,60 @@ const API = '/api/read-drawing';
 const money = (n = 0) => `$${n.toFixed(2)}`;
 const STATE: Record<string, string> = { waiting: 'waiting', walls: 'reading walls', furniture: 'reading furniture', done: 'read', failed: 'failed', skipped: 'not read' };
 
-export default function DrawingUpload({ onBuilding }: { onBuilding: (b: Building, id: string) => void }) {
+const size = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${(bytes / 1e6).toFixed(1)} MB`);
+const wasSent = (d: Kept) => (d.lines || (d.sent && !Object.keys(d.sent).length) ? 'Nothing was sent anywhere.'
+  : d.sent ? `Sent: ${Object.entries(d.sent).map(([who, n]) => `${n} ${n === 1 ? 'picture' : 'pictures'} to ${who}`).join(', and ')}.`
+  : 'Read before this app kept a record of what it sends.');
+
+/** The drawings on this computer: what is kept, where, what was sent to whom, and a way to delete each for good. */
+function KeptDrawings({ changed, onDeleted }: { changed: string; onDeleted: (id: string) => void }) {
+  const [kept, setKept] = useState<{ where: string; days: number | null; drawings: Kept[] } | null>(null);
+  const [asking, setAsking] = useState(''); // the drawing whose delete waits for a second press
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [again, setAgain] = useState(0);
+
+  useEffect(() => {
+    let gone = false;
+    fetch(`${API}?kept=1`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => { if (d?.drawings && !gone) setKept(d); }).catch(() => { /* the list stays as it was */ });
+    return () => { gone = true; };
+  }, [changed, again]);
+
+  const del = async (id: string) => {
+    setBusy(true); setErr('');
+    const r = await fetch(`${API}?id=${id}`, { method: 'DELETE' }).catch(() => null);
+    const d = await r?.json().catch(() => null) as { error?: string } | null;
+    setBusy(false); setAsking(''); setAgain((n) => n + 1);
+    if (r?.ok || r?.status === 404) onDeleted(id); else setErr(d?.error ?? 'The app did not answer, so nothing is known to be deleted.');
+  };
+
+  if (!kept?.drawings.length) return null;
+  return (
+    <details className="hint" style={{ marginTop: 14 }}>
+      <summary>Kept on this computer: {kept.drawings.length} {kept.drawings.length === 1 ? 'drawing' : 'drawings'}, {size(kept.drawings.reduce((n, d) => n + d.bytes, 0))}</summary>
+      <p>Each one is its PDF, its check pictures and its building, in <span className="mono" style={{ overflowWrap: 'anywhere' }}>{kept.where}</span>. {kept.days ? `They are deleted ${kept.days} ${kept.days === 1 ? 'day' : 'days'} after the upload.` : 'They stay until you delete them.'}</p>
+      <ul className="floors">
+        {kept.drawings.map((d) => (
+          <li key={d.id}>
+            <span style={{ overflowWrap: 'anywhere' }}>{d.name}</span>
+            <span className="num">{new Date(d.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} · {size(d.bytes)}</span>
+            <small>{wasSent(d)}</small>
+            {asking === d.id ? (
+              <small role="alert" style={{ color: 'var(--ink)' }}>
+                This deletes the PDF, its check pictures and its building from this computer. It cannot be undone.{!d.lines && (!d.sent || Object.keys(d.sent).length > 0) && ' It does not reach what was already sent: Anthropic keeps that for up to 30 days, and another model server by its own rules.'}{' '}
+                <button type="button" className="linkish" disabled={busy} onClick={() => del(d.id)}>{busy ? 'Deleting…' : 'Delete for good'}</button>{' · '}
+                <button type="button" className="linkish" disabled={busy} onClick={() => setAsking('')}>Keep it</button>
+              </small>
+            ) : <button type="button" className="linkish" disabled={busy} aria-label={`Delete ${d.name}`} onClick={() => { setErr(''); setAsking(d.id); }}>Delete</button>}
+          </li>
+        ))}
+      </ul>
+      {err && <div className="err" role="alert" style={{ marginTop: 12 }}><p>{err}</p></div>}
+    </details>
+  );
+}
+
+export default function DrawingUpload({ onBuilding, onDeleted }: { onBuilding: (b: Building, id: string) => void; onDeleted: (id: string) => void }) {
   const [id, setId] = useState<string | null>(null);
   const [s, setS] = useState<Status | null>(null);
   const [pickedRaw, setPicked] = useState<number[] | null>(null);
@@ -166,6 +220,7 @@ export default function DrawingUpload({ onBuilding }: { onBuilding: (b: Building
       )}
 
       {err && <div className="err" role="alert" style={{ marginTop: 12 }}><p>{err}</p></div>}
+      <KeptDrawings changed={`${id} ${s?.done}`} onDeleted={(gone) => { if (gone === id) forget(); onDeleted(gone); }} />
     </div>
   );
 }

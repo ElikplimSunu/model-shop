@@ -10,7 +10,8 @@ vi.mock('../components/BuildingViewer', () => ({
   default: ({ b, roof, hidden }: { b: { name: string }; roof: boolean; hidden: number }) => <p data-testid="view">{`${b.name}|roof ${roof}|hidden ${hidden}`}</p>,
 }));
 let read: (b: unknown, id: string) => void = () => {};
-vi.mock('../components/DrawingUpload', () => ({ default: ({ onBuilding }: { onBuilding: typeof read }) => { read = onBuilding; return null; } }));
+let deleted: (id: string) => void = () => {};
+vi.mock('../components/DrawingUpload', () => ({ default: ({ onBuilding, onDeleted }: { onBuilding: typeof read; onDeleted: typeof deleted }) => { read = onBuilding; deleted = onDeleted; return null; } }));
 
 type Page = Record<string, (...a: unknown[]) => Record<string, unknown>>;
 const page = () => (window as unknown as { ModelShop: { page: Page } }).ModelShop.page;
@@ -100,4 +101,22 @@ test('a drawing that must not leave this computer is not shown to the assistant'
   expect(view()).toMatch(/^Secret house/);
   act(() => read({ ...SAMPLES[2], name: 'Open house' }, 'abc123')); // read by the cloud model already: nothing to hide
   expect(JSON.stringify(page().getState())).toMatch(/Open house/);
+});
+
+test('a deleted drawing leaves the screen, and undo cannot bring it back', () => {
+  const { unmount } = render(<Buildings />);
+  act(() => read({ ...SAMPLES[2], name: 'Gone house' }, 'mabc1234-00000001'));
+  run('setBuilding', JSON.stringify({ ...SAMPLES[2], name: 'Gone house, changed' }));
+  act(() => deleted('mabc1234-00000002')); // another drawing: this one stays
+  expect(view()).toMatch(/^Gone house, changed/);
+  run('showSample', SAMPLES[1].name);
+  act(() => deleted('mabc1234-00000001')); // it is only in undo now
+  expect(run('undo')).toMatchObject({ ok: false });
+  expect(view()).toMatch(new RegExp(`^${SAMPLES[1].name}`));
+
+  act(() => read({ ...SAMPLES[2], name: 'Gone house' }, 'mabc1234-00000001'));
+  act(() => deleted('mabc1234-00000001')); // it is on screen
+  expect(view()).toMatch(new RegExp(`^${SAMPLES[0].name}`));
+  expect(numbers()).not.toMatch(/Gone house/);
+  unmount();
 });

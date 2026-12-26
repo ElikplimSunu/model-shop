@@ -13,7 +13,7 @@ test('before a file is chosen the page says what is sent and to whom, and a tick
     if (init?.method === 'POST') { sent.push(init.body as FormData); return Response.json({ error: 'stop here' }, { status: 400 }); }
     return GET(new Request('http://127.0.0.1/api/read-drawing')); // the real answer of the real route
   }));
-  render(<DrawingUpload onBuilding={() => {}} />);
+  render(<DrawingUpload onBuilding={() => {}} onDeleted={() => {}} />);
   await waitFor(() => expect(document.body.textContent).toMatch(/To: Claude \(claude-[a-z0-9-]+\) at Anthropic\. Anthropic keeps what it is sent for up to 30 days/));
   const file = document.querySelector('input[type=file]')!;
   fireEvent.change(file, { target: { files: [pdf()] } });
@@ -33,4 +33,31 @@ test('a job given to another model server is named as such', async () => {
   vi.stubEnv('DRAWING_MODELS', 'sort=http://10.0.0.5:8080/v1#small,walls=http://10.0.0.5:8080/v1#small');
   const d = await (await GET(new Request('http://127.0.0.1/api/read-drawing'))).json();
   expect(d.readers).toEqual(['the model server at http://10.0.0.5:8080/v1', expect.stringMatching(/^Claude \(.+\) at Anthropic$/)]);
+});
+
+test('a kept drawing says what was sent, and is deleted only after a second press', async () => {
+  let drawings = [
+    { id: 'mabc1234-00000001', name: 'tower.pdf', at: 0, bytes: 2_400_000, lines: false, sent: { 'Claude (x) at Anthropic': 14 } },
+    { id: 'mabc1234-00000002', name: 'clinic.pdf', at: 0, bytes: 100_000, lines: true, sent: {} },
+  ];
+  const deleted: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'DELETE') { const id = url.split('id=')[1]; drawings = drawings.filter((d) => d.id !== id); return Response.json({ ok: true }); }
+    return Response.json(url.includes('kept') ? { where: '/x/.drawings', days: null, drawings } : { readers: [] });
+  }));
+  render(<DrawingUpload onBuilding={() => {}} onDeleted={(id) => deleted.push(id)} />);
+  await screen.findByText('Kept on this computer: 2 drawings, 2.5 MB');
+  expect(document.body.textContent).toMatch(/in \/x\/\.drawings\. They stay until you delete them/);
+  expect(document.body.textContent).toMatch(/tower\.pdf.*Sent: 14 pictures to Claude \(x\) at Anthropic\..*clinic\.pdf.*Nothing was sent anywhere\./);
+
+  fireEvent.click(screen.getByLabelText('Delete clinic.pdf'));
+  expect(screen.getByRole('alert').textContent).toMatch(/cannot be undone/);
+  expect(screen.getByRole('alert').textContent).not.toMatch(/Anthropic/);
+  fireEvent.click(screen.getByText('Keep it'));
+  fireEvent.click(screen.getByLabelText('Delete tower.pdf'));
+  expect(screen.getByRole('alert').textContent).toMatch(/does not reach what was already sent: Anthropic keeps that for up to 30 days/);
+  expect(deleted).toEqual([]);
+  fireEvent.click(screen.getByText('Delete for good'));
+  await waitFor(() => expect(deleted).toEqual(['mabc1234-00000001']));
+  await screen.findByText('Kept on this computer: 1 drawing, 100 KB');
 });
