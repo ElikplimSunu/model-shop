@@ -1,7 +1,8 @@
 'use client';
 
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { extents, wallsOf, type Building, type Point } from '@/lib/building';
+import Stroke from './Stroke';
+import { extents, lengthOf, pointOn, straights, wallsOf, type Building, type Point } from '@/lib/building';
 import type { Change } from '@/lib/compare';
 import { ends, same, type Part } from '@/lib/edit';
 import { doubtOf } from '@/lib/outlines';
@@ -92,17 +93,19 @@ export default function FloorPlan({ b, level, rule, picked, onPick, zoom, part, 
         })}
         <g className="things">{(lv.fixtures ?? []).map((f, i) => <path key={i} d={ring(footprint(f))} />)}</g>
         <path className="wall" d={plan.solid.map((s) => ring(s.corners)).join('')} />
-        <path className="door" d={plan.doors.filter((d) => !d.hung).map(({ corners: [a, c, d, f] }) => `M${X(a[0])} ${Y(a[1])}L${X(c[0])} ${Y(c[1])}M${X(d[0])} ${Y(d[1])}L${X(f[0])} ${Y(f[1])}`).join('')} />
+        <path className="door" d={plan.doors.filter((d) => !d.hung).map(({ corners: q }) => [q[0], q[q.length / 2 - 1], q[q.length / 2], q[q.length - 1]]).map(([a, c, d, f]) => `M${X(a[0])} ${Y(a[1])}L${X(c[0])} ${Y(c[1])}M${X(d[0])} ${Y(d[1])}L${X(f[0])} ${Y(f[1])}`).join('')} />
         <path className="leaf" d={plan.leaves.map(({ hinge, tip, shut }) => { // the leaf, and the quarter circle its edge sweeps
           const [c, p, q] = [hinge, tip, shut].map(([x, y]) => [X(x), Y(y)]), r = Math.hypot(p[0] - c[0], p[1] - c[1]).toFixed(2);
           return `M${c[0]} ${c[1]}L${p[0]} ${p[1]}A${r} ${r} 0 0 ${(p[0] - c[0]) * (q[1] - c[1]) - (p[1] - c[1]) * (q[0] - c[0]) > 0 ? 1 : 0} ${q[0]} ${q[1]}`;
         }).join('')} />
         <path className="window" d={plan.windows.map(({ corners: q }) => { // its two faces, and the glass down the middle
-          const mid = (m: Point, n: Point): Point => [(m[0] + n[0]) / 2, (m[1] + n[1]) / 2], [g, j] = [mid(q[0], q[3]), mid(q[1], q[2])];
-          return `${ring(q)}M${X(g[0])} ${Y(g[1])}L${X(j[0])} ${Y(j[1])}`;
+          const mid = (m: Point, n: Point): Point => [(m[0] + n[0]) / 2, (m[1] + n[1]) / 2], glass = q.slice(0, q.length / 2).map((p, i) => mid(p, q[q.length - 1 - i]));
+          return `${ring(q)}M${glass.map(([x, y]) => `${X(x)} ${Y(y)}`).join('L')}`;
         }).join('')} />
         {changes?.filter((c) => c.level === level).map((c, i) => { // where it was, dashed, and where it is now
-          const strip = ({ from: [ax, ay], to: [zx, zy], t }: NonNullable<Change['now']>, by: number) => { // the part's own outline, `by` metres wider all round
+          const strip = (p: NonNullable<Change['now']>, by: number) => { // the part's own outline, `by` metres wider all round
+            const { from: [ax, ay], to: [zx, zy], t } = p;
+            if (p.bow) { const w = { ...p, length: lengthOf(p), exterior: false }, n = straights(w, t).length, side = (d: number) => Array.from({ length: n + 1 }, (_, i) => pointOn(p, (w.length * i) / n, d)); return ring([...side(-t / 2 - by), ...side(t / 2 + by).reverse()]); }
             const L = Math.hypot(zx - ax, zy - ay) || 1, [u, v] = [(zx - ax) / L, (zy - ay) / L], h = t / 2 + by;
             return ring([[ax - u * by - v * h, ay - v * by + u * h], [zx + u * by - v * h, zy + v * by + u * h], [zx + u * by + v * h, zy + v * by - u * h], [ax - u * by + v * h, ay - v * by - u * h]]);
           };
@@ -122,8 +125,8 @@ export default function FloorPlan({ b, level, rule, picked, onPick, zoom, part, 
           })}
         </g>
         {onPart && [...wallsOf(lv).map((_, i): Part => ({ level, kind: 'wall', i })), ...(lv.openings ?? []).map((_, i): Part => ({ level, kind: 'opening', i }))].map((p) => { // on a reading, walls and openings can be picked here too
-          const { from, to } = ends(lv, p), w = p.kind === 'wall' ? p.i : lv.openings![p.i].wall;
-          return <line key={`${p.kind}${p.i}`} className="part" data-on={same(p, part ?? null) || undefined} x1={X(from[0])} y1={Y(from[1])} x2={X(to[0])} y2={Y(to[1])} strokeWidth={Math.max(6, (wallsOf(lv)[w].thickness ?? b.wallThickness) * k)}
+          const w = p.kind === 'wall' ? p.i : lv.openings![p.i].wall;
+          return <Stroke key={`${p.kind}${p.i}`} of={ends(lv, p)} X={X} Y={Y} className="part" data-on={same(p, part ?? null) || undefined} strokeWidth={Math.max(6, (wallsOf(lv)[w].thickness ?? b.wallThickness) * k)}
             onClick={(ev) => { ev.stopPropagation(); onPick(null); onPart(p); }} />;
         })}
         {on >= 0 && <path className="ring" d={[rooms[on].outline, ...rooms[on].holes].map(ring).join('')} />}

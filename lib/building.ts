@@ -39,6 +39,7 @@ export type Level = {
   sides?: number[]; // thickness of each outside wall, in the outline's order, when they are not all the building's
   walls?: [Point, Point, number?, Mark?][]; // interior walls, centrelines; an optional third number is that wall's own thickness
   maybe?: [Point, Point, number][]; // pairs of lines the reader took for furniture and left out: not built, but a person may want one back
+  curves?: { wall: number; bow: number }[]; // walls that are arcs, numbered as openings number them; bow: how far the wall's middle stands to the left of the straight line from its start to its end, in metres (to the right when negative)
   openings?: Opening[];
   fixtures?: Fixture[];
   sheet?: Sheet;
@@ -62,6 +63,7 @@ export type Building = {
   base?: number; // floor level of the first level, metres from the ground: -8.4 puts three 2.8 m basements underground
   parapet?: number; // solid wall round the roof edge, metres above the roof
   balustrade?: number; // glass on top of the parapet, metres
+  roof?: Roof; // a pitched roof with a gable at each end. Missing: a flat roof slab
   // ground round the building, metres from the ground floor (0). The first entry is the ground everywhere else;
   // each later one covers only its outline: a sunken yard, a raised terrace. Default: just under the ground-floor slab.
   site?: { level: number; outline?: Point[] }[];
@@ -69,10 +71,15 @@ export type Building = {
   grids?: { name: string; x?: number; y?: number }[]; // structural grid lines: x for a line up the plan at that x, y for one across it
 };
 
+/** Heights in metres from the ground floor (0). Eaves: where the underside of the roof meets the line of the outside walls. Ridge: the very top. */
+export type Roof = { eaves: number; ridge: number; along: 'x' | 'y'; overhang?: number }; // along: which way the ridge runs on the plan, over the middle of the top floor; overhang: how far it goes past the walls all round
+
 // Three.js space: x = plan x, y = up, z = -plan y (so north stays up the screen from above).
 export type Piece =
   | { kind: 'wall' | 'glass' | 'frame' | 'thing'; center: [number, number, number]; size: [number, number, number]; rotY: number; exterior?: boolean; roof?: boolean; mat?: Mat }
-  | { kind: 'slab'; outline: Point[]; holes?: Point[][]; y: number; thickness: number; roof?: boolean };
+  | { kind: 'slab'; outline: Point[]; holes?: Point[][]; y: number; thickness: number; roof?: boolean }
+  | { kind: 'solid'; of: 'wall' | 'slab'; points: P3[]; faces: number[][]; exterior?: boolean; roof: true }; // sloping parts: corners in plan x, plan y and height, and flat faces that run anticlockwise seen from outside
+export type P3 = [x: number, y: number, z: number];
 
 export type Mat = 'wood' | 'fabric' | 'porcelain' | 'steel' | 'stone' | 'plant';
 type Part = [x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, mat: Mat]; // a box in the fitting's own frame, front at -y
@@ -102,23 +109,74 @@ SHAPES.sofa = SHAPES.armchair;
 /** The boxes a fitting is made of, in its own frame: across, back and up from the floor. */
 export const partsOf = (f: Fixture): Part[] => SHAPES[f.kind]?.(f.size[0], f.size[1], f) ?? [];
 
-export type Wall = { from: Point; to: Point; length: number; exterior: boolean; thickness?: number; mark?: Mark; run?: [number, number] }; // no thickness: the building's; run: how far its body goes on past each end to close the corner, when that is not half its own thickness
+export type Wall = { from: Point; to: Point; length: number; exterior: boolean; thickness?: number; mark?: Mark; bow?: number; run?: [number, number]; meets?: [number, number] }; // no thickness: the building's; run: how far its body goes on past each end to close the corner, when that is not half its own thickness; meets: that, as a part of half its thickness, where it or its neighbour is curved
 
 const len = ([ax, ay]: Point, [bx, by]: Point) => Math.hypot(bx - ax, by - ay);
+
+type Line = { from: Point; to: Point; bow?: number };
+const FLAT = 0.005; // m: a curve made of straight pieces lies no further than this from the true one
+
+/** The circle a curved wall lies on, where on it the wall starts, and how far round it goes. Null for a straight wall. */
+export function circleOf({ from: a, to: b, bow }: Line): { c: Point; r: number; start: number; turn: number; side: 1 | -1 } | null {
+  const L = len(a, b);
+  if (!bow || !L) return null;
+  const side = bow > 0 ? 1 : -1, h = Math.abs(bow), r = (L * L / 4 + h * h) / (2 * h), k = side * (h - r) / L;
+  const c: Point = [(a[0] + b[0]) / 2 - (b[1] - a[1]) * k, (a[1] + b[1]) / 2 + (b[0] - a[0]) * k];
+  return { c, r, side, start: Math.atan2(a[1] - c[1], a[0] - c[0]), turn: 4 * Math.atan2(2 * h, L) }; // it bends away from its middle: clockwise when the middle stands to the left
+}
+/** How far a wall's body goes on past each end to close its corners, in metres. */
+export const runOf = (w: Wall, thickness: number): [number, number] => { const h = (w.thickness ?? thickness) / 2; return w.run ?? [h * (w.meets?.[0] ?? 1), h * (w.meets?.[1] ?? 1)]; };
+export const lengthOf = (w: Line) => { const o = circleOf(w); return o ? o.r * o.turn : len(w.from, w.to); };
+
+/** The point `s` metres along a wall and `d` to the left of its middle; before its start or past its end, the wall is carried on. */
+export function pointOn(w: Line, s: number, d = 0): Point {
+  const o = circleOf(w);
+  if (o) { const a = o.start - (o.side * s) / o.r, r = o.r + o.side * d; return [o.c[0] + r * Math.cos(a), o.c[1] + r * Math.sin(a)]; }
+  const L = len(w.from, w.to) || 1, u = [(w.to[0] - w.from[0]) / L, (w.to[1] - w.from[1]) / L];
+  return [w.from[0] + u[0] * s - u[1] * d, w.from[1] + u[1] * s + u[0] * d];
+}
+
+/** A wall, or its part from s0 to s1, as straight walls: itself when it is straight. The pieces of a curve run on just far enough for their outer faces to meet. */
+export function straights(w: Wall, thickness: number, part?: [number, number]): Wall[] {
+  const o = circleOf(w), t = w.thickness ?? thickness, [s0, s1] = part ?? [0, w.length];
+  if (!o) return [part ? { ...w, from: pointOn(w, s0), to: pointOn(w, s1), length: s1 - s0, run: [0, 0] } : w];
+  const n = Math.min(90, Math.max(1, Math.ceil((s1 - s0) / o.r / (2 * Math.acos(Math.max(0, 1 - FLAT / o.r)))))), step = (s1 - s0) / n;
+  const meet = (t / 2) * Math.tan(step / o.r / 2), [r0, r1] = part ? [meet, meet] : runOf(w, thickness);
+  const stops = Array.from({ length: n + 1 }, (_, i) => (!part && i === n ? w.to : !part && !i ? w.from : pointOn(w, s0 + i * step)));
+  return stops.slice(1).map((to, i) => ({ ...w, bow: undefined, from: stops[i], to, length: len(stops[i], to), run: [i ? meet : r0, i < n - 1 ? meet : r1] }));
+}
+
+const outsideOf = (lv: Level) => wallsOf(lv).slice(0, lv.outline.length);
+/** A floor's outline with every curved side as short straight ones. */
+export const outlineOf = (lv: Level): Point[] => (lv.curves?.length ? outsideOf(lv).flatMap((w) => straights(w, 0).map((p) => p.from)) : lv.outline);
 
 export function wallsOf(level: Level): Wall[] {
   const n = level.outline.length;
   const outer = level.outline.map((p, i) => ({ from: p, to: level.outline[(i + 1) % n], exterior: true, ...(level.sheet && { mark: level.sheet.outline }),
     ...(level.sides && { thickness: level.sides[i], run: [level.sides[(i + n - 1) % n] / 2, level.sides[(i + 1) % n] / 2] as [number, number] }) }));
   const inner = (level.walls ?? []).map(([a, b, t, mark]) => ({ from: a, to: b, exterior: false, ...(t !== undefined && { thickness: t }), ...(mark && { mark }) }));
-  return [...outer, ...inner].map((w) => ({ ...w, length: len(w.from, w.to) }));
+  const all = [...outer, ...inner].map((w, i): Wall => {
+    const bow = level.curves?.find((c) => c.wall === i)?.bow;
+    return { ...w, ...(bow && { bow }), length: bow ? lengthOf({ ...w, bow }) : len(w.from, w.to) };
+  });
+  if (all.some((w) => w.bow && w.exterior)) for (let i = 0; i < n; i++) { // a corner at a curve is seldom square: each wall goes on only to where the two outer faces meet
+    const [a, z] = [all[i], all[(i + 1) % n]];
+    if (!a.bow && !z.bow) continue;
+    const way = (w: Wall, end: 1 | -1) => Math.atan2(w.to[1] - w.from[1], w.to[0] - w.from[0]) + (end * Math.sign(w.bow ?? 0) * (circleOf(w)?.turn ?? 0)) / 2;
+    const bend = way(z, 1) - way(a, -1), k = Math.min(2, Math.abs(Math.tan((bend - 2 * Math.PI * Math.round(bend / 2 / Math.PI)) / 2)));
+    a.meets = [a.meets?.[0] ?? 1, k]; z.meets = [k, z.meets?.[1] ?? 1];
+    if (a.run) a.run = [a.run[0], a.run[1] * k];
+    if (z.run) z.run = [z.run[0] * k, z.run[1]];
+  }
+  return all;
 }
 
 /** A door's leaves as its drawing shows them, open at a right angle: each from its hinge, on the wall's face, to its tip; shut, the tip is at `shut`. */
 export function leavesOf(w: Wall, o: Opening, thickness: number): { hinge: Point; tip: Point; shut: Point }[] {
   if (!o.opens || !w.length || (o.door === 'double' ? false : o.door !== 'single' || !o.hinge)) return [];
-  const u = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length], side = o.opens === 'left' ? 1 : -1, face = side * (w.thickness ?? thickness) / 2;
-  const at = (s: number, d: number): Point => [w.from[0] + u[0] * s - u[1] * d, w.from[1] + u[1] * s + u[0] * d];
+  const side = o.opens === 'left' ? 1 : -1, face = side * (w.thickness ?? thickness) / 2;
+  const from = pointOn(w, o.at), to = pointOn(w, o.at + o.width), k = len(from, to) / o.width; // straight from jamb to jamb, in a curved wall too
+  const at = (s: number, d: number) => pointOn({ from, to }, (s - o.at) * k, d);
   const leaf = (s: number, r: number) => ({ hinge: at(s, face), tip: at(s, face + side * Math.abs(r)), shut: at(s + r, face) });
   const [a, z] = [o.at, o.at + o.width];
   return o.door === 'double' ? [leaf(a, o.width / 2), leaf(z, -o.width / 2)] : [o.hinge === 'start' ? leaf(a, o.width) : leaf(z, -o.width)];
@@ -126,18 +184,18 @@ export function leavesOf(w: Wall, o: Opening, thickness: number): { hinge: Point
 
 /** Outside size in metres, to the outside faces of the walls; height from the ground to the top of the roof slab, and depth below ground. */
 export function extents(b: Building) {
-  const pts = b.levels.flatMap((l) => l.outline);
+  const pts = b.levels.flatMap(outlineOf);
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]), half = b.wallThickness / 2;
   // the outside faces: half a wall beyond the centrelines, each side by its own thickness where the sides differ
-  const faces = b.levels.flatMap((l) => (l.sides ? wallsOf({ ...l, walls: [] }).filter((w) => w.length).flatMap((w) => { const [nx, ny] = [(w.from[1] - w.to[1]) / w.length * w.thickness! / 2, (w.to[0] - w.from[0]) / w.length * w.thickness! / 2]; return [w.from, w.to].flatMap(([x, y]): Point[] => [[x + nx, y + ny], [x - nx, y - ny]]); })
-    : l.outline.flatMap(([x, y]): Point[] => [[x - half, y - half], [x + half, y + half]])));
+  const faces = b.levels.flatMap((l) => (l.sides ? outsideOf(l).filter((w) => w.length).flatMap((w) => straights(w, b.wallThickness)).flatMap((w) => { const [nx, ny] = [(w.from[1] - w.to[1]) / w.length * w.thickness! / 2, (w.to[0] - w.from[0]) / w.length * w.thickness! / 2]; return [w.from, w.to].flatMap(([x, y]): Point[] => [[x + nx, y + ny], [x - nx, y - ny]]); })
+    : outlineOf(l).flatMap(([x, y]): Point[] => [[x - half, y - half], [x + half, y + half]])));
   const [left, right, low, high] = [Math.min(...faces.map((p) => p[0])), Math.max(...faces.map((p) => p[0])), Math.min(...faces.map((p) => p[1])), Math.max(...faces.map((p) => p[1]))];
   const slab = b.slab ?? 0.2;
   const base = b.base ?? 0;
   return {
     minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys),
     width: right - left, depth: high - low, left, high,
-    height: base + b.levels.reduce((h, l) => h + l.height, 0) + slab * b.levels.length, // floors between levels, plus the roof
+    height: b.roof?.ridge ?? base + b.levels.reduce((h, l) => h + l.height, 0) + slab * b.levels.length, // floors between levels, plus the roof
     below: Math.max(0, -base),
     ground: b.site?.[0]?.level ?? 0, // the main ground level, for heights measured from the ground
   };
@@ -170,6 +228,18 @@ export function problems(b: Building): string[] {
     });
     if (lv.maybe !== undefined && !(Array.isArray(lv.maybe) && lv.maybe.every((w) => Array.isArray(w) && w.length === 3 && [...(w[0] ?? []), ...(w[1] ?? []), w[2]].every(Number.isFinite)))) out.push(`${where}: maybe must be a list of [[x, y], [x, y], thickness], in metres.`);
     if (lv.sheet !== undefined && !(lv.sheet && [...(lv.sheet.size ?? []), ...(lv.sheet.at ?? []), lv.sheet.scale, lv.sheet.picture].filter(Number.isFinite).length === 6 && lv.sheet.scale > 0)) out.push(`${where}: sheet says where the plan is on the drawing; leave it as it was read, or take it out.`);
+    if (lv.curves !== undefined && !Array.isArray(lv.curves)) return out.push(`${where}: curves must be a list of { wall, bow }.`);
+    const straight = wallsOf({ ...lv, curves: undefined }), bent = new Set<number>();
+    const wrong = (lv.curves ?? []).flatMap((c, ci) => {
+      const w = straight[c?.wall], name = `${where}, curve ${ci + 1}`;
+      if (!w) return [`${name}: there is no wall ${c?.wall} (this level has walls 0 to ${straight.length - 1}).`];
+      if (bent.has(c.wall)) return [`${name}: wall ${c.wall} has a curve already.`];
+      bent.add(c.wall);
+      if (!Number.isFinite(c.bow) || !c.bow) return [`${name}: bow must be a number of metres: how far the wall's middle stands to the left of its ends, or to the right when negative.`];
+      const o = circleOf({ ...w, bow: c.bow });
+      return !o || Math.abs(c.bow) > w.length || o.r <= (w.thickness ?? b.wallThickness) / 2 + 0.1 ? [`${name}: wall ${c.wall} cannot bend that far. Its bow can be up to ${w.length.toFixed(2)} m, and its curve must be wider than the wall is thick.`] : [];
+    });
+    if (wrong.length) return out.push(...wrong);
     const walls = wallsOf(lv);
     (lv.openings ?? []).forEach((o, oi) => {
       const w = walls[o.wall];
@@ -192,7 +262,52 @@ export function problems(b: Building): string[] {
       else if (!(f.size?.[0] > 0 && f.size?.[1] > 0) || !f.at?.every(Number.isFinite)) out.push(`${where}, fitting ${fi + 1}: needs at [x, y] and a positive size [width, depth].`);
     });
   });
+  if (b.roof !== undefined && !out.length) {
+    const r = b.roof, top = ceilingOf(b);
+    if (!r || ![r.eaves, r.ridge, r.overhang ?? 0].every(Number.isFinite) || !['x', 'y'].includes(r.along) || (r.overhang ?? 0) < 0) out.push('roof: needs eaves and ridge, heights in metres from the ground floor, and along, "x" or "y", the way the ridge runs.');
+    else if (r.eaves < top - 1e-9) out.push(`roof: the eaves are below the top floor's ceiling, which is ${top.toFixed(2)} m from the ground floor.`);
+    else if (r.ridge < r.eaves + ROOF + 0.1) out.push(`roof: the ridge must be at least ${(ROOF + 0.1).toFixed(1)} m above the eaves.`);
+    else if (b.parapet || b.balustrade) out.push('roof: a pitched roof has no parapet or balustrade. Take one or the other out.');
+  }
   return out;
+}
+
+const ROOF = 0.2, CEILING = 0.05; // m: how thick a pitched roof is, straight down through it, and the ceiling under it
+/** The height of the top floor's ceiling. */
+const ceilingOf = (b: Building) => b.levels.reduce((h, l) => h + l.height, b.base ?? 0) + (b.slab ?? 0.2) * (b.levels.length - 1);
+
+/** A flat shape on the plan made solid between two heights, each a flat or sloping plane over it. The shape runs anticlockwise. */
+const between = (ring: Point[], low: (p: Point) => number, high: (p: Point) => number): { points: P3[]; faces: number[][] } => {
+  const n = ring.length;
+  return { points: [...ring.map((p): P3 => [...p, low(p)]), ...ring.map((p): P3 => [...p, high(p)])],
+    faces: [ring.map((_, i) => n - 1 - i), ring.map((_, i) => n + i), ...ring.map((_, i) => [i, (i + 1) % n, n + ((i + 1) % n), n + i])] };
+};
+/** What of a shape lies on one side of a line across the plan: `far` keeps where k * v[axis] > k * at. */
+const cut = (ring: Point[], axis: 0 | 1, at: number, k: 1 | -1): Point[] => ring.flatMap((p, i) => {
+  const q = ring[(i + 1) % ring.length], [a, z] = [k * (p[axis] - at), k * (q[axis] - at)];
+  return [...(a >= 0 ? [p] : []), ...(a * z < 0 ? [[p[0] + ((q[0] - p[0]) * a) / (a - z), p[1] + ((q[1] - p[1]) * a) / (a - z)] as Point] : [])];
+});
+const around = (r: Point[]) => r.reduce((s, [x, y], i) => { const [x2, y2] = r[(i + 1) % r.length]; return s + x * y2 - x2 * y; }, 0);
+
+/** A pitched roof: its two slopes, and what of the outside walls stands between the top floor's ceiling and the roof. */
+export function roofOf(b: Building): { slopes: { outline: Point[]; points: P3[]; faces: number[][]; area: number }[]; gables: { wall: number; points: P3[]; faces: number[][] }[]; under: (p: Point) => number } | null {
+  if (!b.roof) return null;
+  const { eaves, ridge, along, overhang = 0.4 } = b.roof, top = b.levels[b.levels.length - 1], line = outlineOf(top), axis = along === 'x' ? 1 : 0, vs = line.map((p) => p[axis]);
+  const [lo, hi] = [Math.min(...vs), Math.max(...vs)], mid = (lo + hi) / 2, half = (hi - lo) / 2, fall = (ridge - ROOF - eaves) / half;
+  const under = (p: Point) => ridge - ROOF - fall * Math.abs(p[axis] - mid), over = (p: Point) => under(p) + ROOF;
+  const xs = line.map((p) => p[0]), ys = line.map((p) => p[1]), o = overhang + b.wallThickness / 2;
+  // ponytail: one ridge over the box round the top floor; an L-shaped house would want a second one, with a valley
+  const box: Point[] = [[Math.min(...xs) - o, Math.min(...ys) - o], [Math.max(...xs) + o, Math.min(...ys) - o], [Math.max(...xs) + o, Math.max(...ys) + o], [Math.min(...xs) - o, Math.max(...ys) + o]];
+  const slopes = ([-1, 1] as const).map((k) => { const outline = cut(box, axis, mid, k); return { outline, ...between(outline, under, over), area: area(outline) * Math.hypot(1, fall) }; });
+  const ceiling = ceilingOf(b), gables = outsideOf(top).flatMap((w, wall) => straights(w, b.wallThickness).flatMap((p) => {
+    const t = (w.thickness ?? b.wallThickness) / 2, [r0, r1] = runOf(p, b.wallThickness), P = (s: number, d: number) => pointOn(p, s, d);
+    const strip = [P(-r0, -t), P(p.length + r1, -t), P(p.length + r1, t), P(-r0, t)];
+    return ([-1, 1] as const).flatMap((k) => { // each side of the ridge on its own, so that its top is one slope; none where the roof has come down to the ceiling
+      const ring = cut(cut(strip, axis, mid, k), axis, mid + (k * (ridge - ROOF - ceiling)) / fall, k === 1 ? -1 : 1);
+      return ring.length > 2 && Math.abs(around(ring)) > 1e-6 ? [{ wall, ...between(around(ring) > 0 ? ring : [...ring].reverse(), () => ceiling, under) }] : [];
+    });
+  }));
+  return { slopes, gables, under };
 }
 
 /**
@@ -207,6 +322,10 @@ export function pieces(b: Building): Piece[] {
   // A box along wall w: s0 to s1 along its centreline, y0 to y1 above `at` (the floor it stands on).
   const box = (w: Wall, at: number, s0: number, s1: number, y0: number, y1: number, kind: 'wall' | 'glass' | 'frame' = 'wall', depth = w.thickness ?? t, roof = false) => {
     if (s1 - s0 < 1e-6 || y1 - y0 < 1e-6) return;
+    if (w.bow) {
+      for (const p of straights({ ...w, thickness: depth }, depth, [s0, s1])) box(p, at, -p.run![0], p.length + p.run![1], y0, y1, kind, depth, roof);
+      return;
+    }
     const th = Math.atan2(w.to[1] - w.from[1], w.to[0] - w.from[0]), c = (s0 + s1) / 2;
     out.push({
       kind, rotY: th, size: [s1 - s0, y1 - y0, depth], exterior: w.exterior, ...(roof && { roof }),
@@ -215,11 +334,10 @@ export function pieces(b: Building): Piece[] {
   };
   let floor = b.base ?? 0;
   b.levels.forEach((lv) => {
-    out.push({ kind: 'slab', outline: lv.outline, y: floor - slab, thickness: slab });
+    out.push({ kind: 'slab', outline: outlineOf(lv), y: floor - slab, thickness: slab });
     wallsOf(lv).forEach((w, wi) => {
       const holes = (lv.openings ?? []).filter((o) => o.wall === wi).sort((a, z) => a.at - z.at);
-      const tw = w.thickness ?? t;
-      const run = w.run ?? [tw / 2, tw / 2];
+      const run = runOf(w, t);
       let cursor = -run[0];
       for (const o of holes) {
         const bottom = o.kind === 'door' || o.sill === undefined ? 0 : o.sill, top = bottom + o.height;
@@ -254,9 +372,16 @@ export function pieces(b: Building): Piece[] {
     floor += lv.height + slab;
   });
   const top = b.levels[b.levels.length - 1];
-  out.push({ kind: 'slab', outline: top.outline, y: floor - slab, thickness: slab, roof: true }); // flat roof
-  if (b.parapet) for (const w of wallsOf({ ...top, walls: [] })) { // round the roof edge, on top of the roof slab
-    const [r0, r1] = w.run ?? [t / 2, t / 2];
+  const pitched = roofOf(b);
+  if (pitched) {
+    out.push({ kind: 'slab', outline: outlineOf(top), y: floor - slab, thickness: CEILING, roof: true });
+    for (const { points, faces } of pitched.gables) out.push({ kind: 'solid', of: 'wall', points, faces, exterior: true, roof: true });
+    for (const { points, faces } of pitched.slopes) out.push({ kind: 'solid', of: 'slab', points, faces, roof: true });
+    return out;
+  }
+  out.push({ kind: 'slab', outline: outlineOf(top), y: floor - slab, thickness: slab, roof: true }); // flat roof
+  if (b.parapet) for (const w of outsideOf(top)) { // round the roof edge, on top of the roof slab
+    const [r0, r1] = runOf(w, t);
     box(w, floor, -r0, w.length + r1, 0, b.parapet, 'wall', w.thickness ?? t, true);
     if (b.balustrade) box(w, floor, -r0, w.length + r1, b.parapet, b.parapet + b.balustrade, 'glass', 0.02, true);
   }
@@ -353,5 +478,26 @@ export const SAMPLES: Building[] = [
         ],
       },
     ],
+  },
+  {
+    name: 'House with a round end and a pitched roof',
+    wallThickness: 0.23,
+    roof: { eaves: 3, ridge: 5.6, along: 'x', overhang: 0.5 },
+    levels: [{
+      name: 'Ground', height: 3,
+      outline: [[0, 0], [9, 0], [9, 7], [0, 7]],
+      walls: [[[5, 0], [5, 4.2], 0.12], [[5, 4.2], [0, 4.2], 0.12], [[5, 4.2], [5, 7], 0.12]],
+      curves: [{ wall: 1, bow: -2.2 }, { wall: 6, bow: -0.8 }],
+      rooms: [{ name: 'Living room', at: [8, 3.5] }, { name: 'Bedroom', at: [2.5, 2] }, { name: 'Kitchen', at: [2.5, 5.6] }],
+      openings: [
+        { wall: 0, at: 6.4, width: 1, height: 2.1, kind: 'door', door: 'single', hinge: 'start', opens: 'left' },
+        { wall: 1, at: 1.6, width: 1.8, height: 1.5, sill: 0.8, kind: 'window' },
+        { wall: 1, at: 5.2, width: 1.8, height: 1.5, sill: 0.8, kind: 'window' },
+        { wall: 0, at: 1.7, width: 1.5, height: 1.2, sill: 0.9, kind: 'window' },
+        { wall: 3, at: 0.8, width: 1.2, height: 1.2, sill: 1, kind: 'window' },
+        { wall: 4, at: 2.8, width: 0.9, height: 2.1, kind: 'door', door: 'single', hinge: 'end', opens: 'left' },
+        { wall: 6, at: 1, width: 0.9, height: 2.1, kind: 'door', door: 'single', hinge: 'start', opens: 'right' },
+      ],
+    }],
   },
 ];

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { expect, test } from 'vitest';
-import { area, SAMPLES, wallsOf, type Building, type Point } from '@/lib/building';
+import { area, runOf, SAMPLES, wallsOf, type Building, type Point } from '@/lib/building';
 import { planOf } from '@/lib/plan';
 import { roomsOf } from '@/lib/rooms';
 import FloorPlan, { type Picked } from './FloorPlan';
@@ -19,8 +19,8 @@ test('the walls on the plan are the walls in the numbers, cut exactly at their o
     walls.forEach((w, i) => {
       const t = w.thickness ?? b.wallThickness, sum = (s: typeof plan.solid) => s.filter((p) => p.wall === i).reduce((a, p) => a + area(p.corners), 0);
       const open = holes.filter((o) => o.wall === i).reduce((a, o) => a + o.width, 0);
-      expect(sum(plan.solid)).toBeCloseTo((w.length + t - open) * t, 6);
-      expect(sum([...plan.doors, ...plan.windows])).toBeCloseTo(open * t, 6);
+      expect(sum(plan.solid)).toBeCloseTo((w.length + runOf(w, t)[0] + runOf(w, t)[1] - open) * t, w.bow ? 1 : 6); // a curve is drawn in short straight lines: curves.test.ts
+      expect(sum([...plan.doors, ...plan.windows])).toBeCloseTo(open * t, w.bow ? 1 : 6);
     });
   }
 });

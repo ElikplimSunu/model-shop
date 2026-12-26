@@ -1,6 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useRef, useState } from 'react';
+import Stroke from './Stroke';
 import { wallsOf, type Building, type Point } from '@/lib/building';
 import { accept, addOpening, addWall, along, ends, markOf, moveWall, nameOf, remove, same, setOpening, snap, toCheck, type Part } from '@/lib/edit';
 
@@ -157,19 +158,19 @@ export default function SheetView({ b, level, src, zoom, part, setPart, tool, se
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={stop} onKeyDown={key}>
         <image href={src} x={ox} y={oy} width={sheet.size[0] * f} height={sheet.size[1] * f} />
         {parts.map((p, n) => {
-          const { from, to } = ends(lv, p), m = markOf(lv, p), check = m?.sure === false && !m.checked, w = Math.max(3, thick(p) * k);
-          const at4 = { x1: X(from[0]), y1: Y(from[1]), x2: X(to[0]), y2: Y(to[1]) }, name = nameOf(lv, p);
+          const line = ends(lv, p), m = markOf(lv, p), check = m?.sure === false && !m.checked, w = Math.max(3, thick(p) * k);
+          const at4 = { of: line, X, Y }, name = nameOf(lv, p);
           const kind = p.kind === 'opening' ? (lv.openings![p.i].kind === 'window' ? 'window' : 'door') : p.kind;
           return (
             <g key={`${p.kind}${p.i}`} data-part={n} data-kind={kind} data-check={check || undefined} data-checked={m?.checked} data-on={n === at || undefined} role="button" aria-pressed={n === at}
-              tabIndex={n === Math.max(0, at) ? 0 : -1} aria-label={`${name}, ${len(from, to).toFixed(2)} m${check ? ', to check' : ''}`}>
-              <title>{`${name}, ${len(from, to).toFixed(2)} m${check ? ', to check' : ''}`}</title>
-              <line className="hit" {...at4} strokeWidth={Math.max(HIT, w)} />
-              <line className="ink" {...at4} strokeWidth={w} />
+              tabIndex={n === Math.max(0, at) ? 0 : -1} aria-label={`${name}, ${line.length.toFixed(2)} m${check ? ', to check' : ''}`}>
+              <title>{`${name}, ${line.length.toFixed(2)} m${check ? ', to check' : ''}`}</title>
+              <Stroke className="hit" {...at4} strokeWidth={Math.max(HIT, w)} />
+              <Stroke className="ink" {...at4} strokeWidth={w} />
             </g>
           );
         })}
-        {e && <line className="around" x1={X(e.from[0])} y1={Y(e.from[1])} x2={X(e.to[0])} y2={Y(e.to[1])} strokeWidth={Math.max(3, thick(parts[at]) * k)} />}
+        {e && <Stroke className="around" of={e} X={X} Y={Y} strokeWidth={Math.max(3, thick(parts[at]) * k)} />}
         {e && !outer && picked?.kind !== 'maybe' && (['from', 'to'] as const).map((g) => (
           <g key={g} data-grip={g} aria-hidden="true"><circle className="hit" cx={X(e[g][0])} cy={Y(e[g][1])} r="16" /><circle className="grip" cx={X(e[g][0])} cy={Y(e[g][1])} r="6" /></g>
         ))}

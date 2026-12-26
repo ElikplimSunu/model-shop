@@ -2,10 +2,10 @@
 # requires-python = ">=3.12,<3.13"
 # dependencies = ["ifcopenshell==0.9.0.post1", "numpy==2.5.5", "pytest==9.2.0"]
 # ///
-"""Checks tools/to_ifc.py on the app's three samples, the demo clinic, the clinic as read back from its drawing, and three harder buildings (mixed wall thickness, grids,
-a basement below ground, a room inside a room). Free, no network once uv has the packages. From the project folder:
+"""Checks tools/to_ifc.py on the app's four samples, the demo clinic, the clinic as read back from its drawing, and harder buildings (mixed wall thickness, grids,
+a basement below ground, a room inside a room, curved walls under a parapet). Free, no network once uv has the packages. From the project folder:
 
-    uv run --quiet tools/check_ifc.py [building.json ...]   # no files: the built-in nine
+    uv run --quiet tools/check_ifc.py [building.json ...]   # no files: the built-in ones
 
 Each file must pass IfcOpenShell's validator with the IFC2X3 rules (pytest runs them), and read back as 3D:
 the outside size and height match the numbers, each storey's walls stand on its floor, each wall has its own
@@ -48,6 +48,10 @@ mixed = {**bungalow, 'name': 'Bungalow, thin inside walls, grids',
          'grids': [{'name': 'A', 'x': 0}, {'name': 'B', 'x': 6}, {'name': 'C', 'x': 12}, {'name': '1', 'y': 0}, {'name': '2', 'y': 8}]}
 basement = {**house, 'name': 'House over a basement', 'north': 90, 'base': -3.2, 'grids': [{'name': 'A', 'x': 0.5}, {'name': 'B', 'x': 8.5, 'y': None}, {'name': '1', 'y': 6.5}],
             'levels': [{**house['levels'][0], 'name': 'Basement'}] + house['levels']}
+
+# a wall bent to the left, one to the right with a door and a window in them, under a flat roof with a parapet
+round_ = {**bungalow, 'name': 'Bungalow with curved walls and a parapet', 'parapet': 0.6, 'balustrade': 0.4,
+          'levels': [{**bungalow['levels'][0], 'curves': [{'wall': 1, 'bow': -1.5}, {'wall': 3, 'bow': 0.7}, {'wall': 4, 'bow': 0.9}]}]}
 
 settings = ifcopenshell.geom.settings()
 settings.set('use-world-coords', True)
@@ -107,6 +111,52 @@ def extras(b, f):
     return n + len(round_roof)
 
 
+def along(a, z, bow):
+    """The point any way along a curved wall, found from three points of it: its ends and its middle."""
+    a, z = np.array(a, float), np.array(z, float)
+    u = (z - a) / np.linalg.norm(z - a)
+    m = (a + z) / 2 + np.array([-u[1], u[0]]) * bow
+    c = np.linalg.solve(2 * np.array([z - a, m - a]), [z @ z - a @ a, m @ m - a @ a])
+    r, k0, km = np.linalg.norm(a - c), *(math.atan2(*(p - c)[::-1]) for p in (a, m))
+    way = math.copysign(1, (km - k0 + math.pi) % (2 * math.pi) - math.pi)  # the short way from its start to its middle
+    return lambda s: c + r * np.array([math.cos(k0 + way * s / r), math.sin(k0 + way * s / r)])
+
+
+def bent_wall(el, bow, t, lv, i):
+    """A curved wall is a true arc in the file, both its axis and its body, with its middle where the numbers put it and the size of a ring's part."""
+    o = lv['outline']
+    a, z = [(o[k], o[(k + 1) % len(o)]) for k in range(len(o))][i] if i < len(o) else lv['walls'][i - len(o)][:2]
+    m, half = up.get_local_placement(el.ObjectPlacement), math.dist(a, z) / 2
+    r = (half ** 2 + bow ** 2) / 2 / abs(bow)
+    length = 4 * r * math.atan2(abs(bow), half)
+    ways = {x.RepresentationIdentifier: x.Items[0] for x in el.Representation.Representations}
+    axis = ways['Axis']
+    c, start, end = (m @ [*p.Coordinates, 0, 1] for p in (axis.BasisCurve.Position.Location, axis.Trim1[0], axis.Trim2[0]))
+    assert abs(axis.BasisCurve.Radius - r) < 1e-9 and np.allclose(start[:2], a, atol=1e-9) and np.allclose(end[:2], z, atol=1e-9), (el.Name, start, end)
+    middle = along(a, z, bow)(length / 2)
+    assert abs(math.dist(c[:2], middle) - r) < 1e-9 and np.allclose(along(a, z, bow)(length), z, atol=1e-9), el.Name
+    assert sum(x.ParentCurve.is_a('IfcTrimmedCurve') for x in ways['Body'].SweptArea.OuterCurve.Segments) == 2, el.Name
+    exact = ifcopenshell.geom.settings()
+    exact.set('disable-opening-subtractions', True), exact.set('mesher-linear-deflection', 1e-5), exact.set('mesher-angular-deflection', 0.02)
+    volume = ifcopenshell.util.shape.get_volume(ifcopenshell.geom.create_shape(exact, el).geometry)
+    assert abs(volume - length * t * lv['height']) < 1e-3 * volume, (el.Name, volume, length * t * lv['height'])
+
+
+def roof_of(b, f, ceiling):
+    """A pitched roof: two slopes under one IfcRoof, up to the ridge, each as big as the numbers say, and walls from the ceiling up to it."""
+    r, roof = b['roof'], f.by_type('IfcRoof')[0]
+    slopes = roof.IsDecomposedBy[0].RelatedObjects
+    boxes = [box(s) for s in slopes]
+    assert len(slopes) == 2 and roof.ShapeType == 'GABLE_ROOF' and abs(max(z[2] for _, z in boxes) - r['ridge']) < 1e-6, boxes
+    for s, want in zip(sorted(slopes, key=lambda s: s.Name), b['pitched']['slopes']):
+        flat = np.array(want['outline'])
+        got = ifcopenshell.util.shape.get_volume(ifcopenshell.geom.create_shape(settings, s).geometry)
+        assert abs(got - np.prod(np.ptp(flat, axis=0)) * 0.2) < 1e-6, (s.Name, got)
+    gables = [w for w in f.by_type('IfcWall') if w.Name.startswith('Gable')]
+    assert gables and all(abs(box(w)[0][2] - ceiling) < 1e-6 and box(w)[1][2] < r['ridge'] for w in gables)
+    assert abs(box(f.by_type('IfcCovering')[0])[0][2] - ceiling) < 1e-6
+
+
 def check(b):
     b = given(b)
     with tempfile.TemporaryDirectory() as d:
@@ -120,13 +170,16 @@ def check(b):
     t0, slab, base = b['wallThickness'], b.get('slab', 0.2), b.get('base', 0)
     # outside size and height, from every wall and slab
     lo, hi = np.full(3, 1e9), np.full(3, -1e9)
-    for el in f.by_type('IfcWallStandardCase') + f.by_type('IfcSlab'):
+    for el in [*f.by_type('IfcWallStandardCase')] + [s for s in f.by_type('IfcSlab') if not s.Name.startswith('Roof slope')]:
         a, z = box(el)
         lo, hi = np.minimum(lo, a), np.maximum(hi, z)
-    pts = [p for lv in b['levels'] for p in lv['outline']]
+    pts = [p for lv in b['levels'] for p in lv['slab']]
     want = [max(p[0] for p in pts) - min(p[0] for p in pts) + t0, max(p[1] for p in pts) - min(p[1] for p in pts) + t0]
-    assert np.allclose((hi - lo)[:2], want, atol=1e-6), (hi - lo, want)
-    top = base + sum(lv['height'] for lv in b['levels']) + slab * len(b['levels'])
+    assert np.allclose((hi - lo)[:2], want, atol=0.02 if any(lv.get('curves') for lv in b['levels']) else 1e-6), (hi - lo, want)  # curves are cut into flat pieces to be measured; bent_wall looks at the true arcs
+    pitched = b.get('pitched')
+    top = base + sum(lv['height'] for lv in b['levels']) + slab * (len(b['levels']) - bool(pitched))
+    if pitched:
+        roof_of(b, f, top)
     assert abs(lo[2] - (base - slab)) < 1e-6 and abs(hi[2] - top) < 1e-6, (lo[2], hi[2], base - slab, top)
 
     # each storey's walls on its floor, each wall its own thickness
@@ -142,6 +195,8 @@ def check(b):
             layers = ue.get_material(el)
             assert abs(layers.ForLayerSet.MaterialLayers[0].LayerThickness - t) < 1e-9 and abs(layers.OffsetFromReferenceLine + t / 2) < 1e-9, el.Name
             assert ue.get_type(el).Name == f'Wall {round(t * 1000)} mm'
+        for c in lv.get('curves') or []:
+            bent_wall(own[c['wall']], c['bow'], thick[c['wall']], lv, c['wall'])
         walls += len(own)
         floor += lv['height'] + slab
 
@@ -182,12 +237,18 @@ def check(b):
             assert el.Tag == o.get('tag') and (op == ops[o.get('door')] if o.get('door') != 'single' else op.startswith('SINGLE_SWING')), (o, op)
             if o.get('opens'):
                 a, z = np.array(lines[o['wall']], float)
+                bow = next((c['bow'] for c in lv.get('curves') or [] if c['wall'] == o['wall']), 0)
+                at = o['at']
+                if bow:  # the straight line between its two jambs, found by walking along the curve
+                    way = along(a, z, bow)
+                    a, z = way(at), way(at + o['width'])
+                    at = (math.dist(a, z) - o['width']) / 2
                 u = (z - a) / np.linalg.norm(z - a)
                 left = np.array([-u[1], u[0]])
                 assert np.allclose(m[:2, 1], left if o['opens'] == 'left' else -left), (o, m)
                 if o['door'] == 'single':
                     hinge = (m @ [0 if op.endswith('LEFT') else o['width'], 0, 0, 1])[:2]
-                    assert abs((hinge - a) @ u - (o['at'] + (0 if o['hinge'] == 'start' else o['width']))) < 1e-6, (o, op, hinge)
+                    assert abs((hinge - a) @ u - (at + (0 if o['hinge'] == 'start' else o['width']))) < 1e-6, (o, op, hinge)
 
     # north: a direction in the plan, clockwise from up the sheet
     a = np.radians(b.get('north', 0))
@@ -214,6 +275,8 @@ def check(b):
     # every floor and roof outline closed: it ends where it starts, or Revit warns about each one
     for el in f.by_type('IfcSlab'):
         for item in el.Representation.Representations[0].Items:
+            if item.is_a('IfcFacetedBrep'):  # a roof's slope: roof_of has looked at it
+                continue
             pts = item.SweptArea.OuterCurve.Points
             assert pts[0].Coordinates == pts[-1].Coordinates, el.Name
 
@@ -265,5 +328,5 @@ if not sys.argv[1:]:
         assert kept(f) == frame, part
     print(f'ok  stairs, furniture, parapet, ground and colours can each be left out ({whole}); walls, doors and windows stay the same to the micrometre')
 
-for b in [json.load(open(p)) for p in sys.argv[1:]] or samples + [mixed, basement, ring, full, json.loads((ROOT / 'public/samples/clinic.json').read_text()), json.loads((ROOT / 'public/samples/clinic-drawing/building.json').read_text())]:  # or the buildings named on the command line
+for b in [json.load(open(p)) for p in sys.argv[1:]] or samples + [round_, mixed, basement, ring, full, json.loads((ROOT / 'public/samples/clinic.json').read_text()), json.loads((ROOT / 'public/samples/clinic-drawing/building.json').read_text())]:  # or the buildings named on the command line
     check(b)

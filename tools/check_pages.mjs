@@ -212,7 +212,7 @@ const checks = [
     await tidy('walking on a phone');
   }, { size: 'phone' }),
 
-  () => check('the four examples stand in the viewer, and changed numbers change the building', async (p, { button }) => {
+  () => check('the examples stand in the viewer, and changed numbers change the building', async (p, { button }) => {
     await p.goto(`${at}/buildings/`);
     const list = p.locator('aside.left [aria-pressed]').filter({ hasNotText: 'sample drawing' }), n = await list.count(), seen = new Set();
     for (let i = 0; i < n; i++) { await list.nth(i).click(); await drawn(p); seen.add(await p.locator('aside.right h1, aside.right h2').first().innerText()); }
@@ -440,7 +440,8 @@ if (!STATIC) checks.push(
     const names = [1, 2, 3, 4, 5].map((n) => path.join(tmp, `in line ${process.pid} ${n}.pdf`)), bad = path.join(tmp, `in line ${process.pid} broken.pdf`);
     for (const f of names) writeFileSync(f, readFileSync(PDF));
     writeFileSync(bad, '%PDF-1.7\nnot really');
-    const all = async () => (await (await p.request.get(`${at}/api/read-drawing?kept=1`)).json()).drawings.filter((d) => d.name.startsWith(`in line ${process.pid} `)).reverse();
+    const again = { maxRetries: 2 }; // a connection left open between two looks may be shut by the server just as it is used again
+    const all = async () => (await (await p.request.get(`${at}/api/read-drawing?kept=1`, again)).json()).drawings.filter((d) => d.name.startsWith(`in line ${process.pid} `)).reverse();
     await p.goto(`${at}/buildings/`);
     await p.locator('.drop input[type=file]').setInputFiles([names[0], bad, ...names.slice(1)]);
     await p.getByRole('heading', { name: 'Other drawings' }).waitFor();
@@ -462,7 +463,7 @@ if (!STATIC) checks.push(
     }
     assert.ok(most <= 2, `${most} were read at once`);
     const done = await all(), built = [];
-    for (const d of done) if (d.state === 'read') built.push((await (await p.request.get(`${at}/api/read-drawing?id=${d.id}`)).json()).building);
+    for (const d of done) if (d.state === 'read') built.push((await (await p.request.get(`${at}/api/read-drawing?id=${d.id}`, again)).json()).building);
     assert.deepEqual(done.map((d) => d.state), ['read', 'failed', 'read', 'read', 'read', 'read']);
     for (const b of built) { assert.equal(b.levels.length, 2); assert.ok(b.levels.every((l) => l.walls.length > 3 && l.openings.length > 3)); assert.deepEqual(b.levels, built[0].levels, 'the same drawing gives the same building'); }
     await p.getByText(/^Kept on this computer/).click();
