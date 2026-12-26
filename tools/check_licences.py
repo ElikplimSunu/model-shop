@@ -102,6 +102,9 @@ def main():
     names = {n.lower() for n in re.findall(r'`([^`]+)`', page)}
     need = {f'public/samples/{p.name}': p.name for p in (ROOT / 'public/samples').iterdir()}
     need |= {f'the font {f}': f for f in re.search(r'import \{ (.+) \} from "next/font/google"', (ROOT / 'app/layout.tsx').read_text())[1].split(', ')}
+    for f in (f for group in ('reader', 'dxf') for f in json.loads((ROOT / 'tools/in_browser/files.json').read_text())[group]):
+        name = re.split(r'[-.]', f['url'].split('/')[-1])[0]
+        need[f'the reader in the browser: {name}'] = 'pyodide' if name == 'python_stdlib' else name
     for f in sorted(ROOT.glob('*_modal.py')):
         text = f.read_text()
         for repo in re.findall(r'github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?(?=[\s"@/])', text):
