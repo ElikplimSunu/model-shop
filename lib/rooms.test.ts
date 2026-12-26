@@ -98,3 +98,8 @@ test('room labels are checked like every other number', () => {
   for (const bad of [[{ name: 'Studio' }], [{ name: 5, at: [3, 2] }], [{ name: 'Studio', number: 1, at: [3, 2] }], [{ name: '', at: [3, 2] }], [null], 'Studio'])
     expect(withLabel(bad), JSON.stringify(bad)).toHaveLength(1);
 });
+
+test('a room takes the outside walls at their own thickness', () => {
+  const studio = SAMPLES[0], lv = { ...studio.levels[0], sides: [0.2, 0.4, 0.2, 0.1] };
+  expect(roomsOf(studio, lv)[0].area).toBeCloseTo((6 - 0.05 - 0.2) * (4 - 0.2), 2);
+});

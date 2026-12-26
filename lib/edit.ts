@@ -106,7 +106,7 @@ export function moveWall(b: Building, { level, i }: Part, from: Point, to: Point
   });
 }
 
-export const setThickness = (b: Building, { level, i }: Part, t: number): Building => change(b, level, (lv) => (i < lv.outline.length || !(t >= 0.03 && t <= 1.5) ? {} : { walls: lv.walls!.map((w, j) => (j === i - lv.outline.length ? [w[0], w[1], round(t), YOU] : w)) }));
+export const setThickness = (b: Building, { level, i }: Part, t: number): Building => change(b, level, (lv) => (!(t >= 0.03 && t <= 1.5) ? {} : i < lv.outline.length ? { sides: lv.outline.map((_, j) => (j === i ? round(t) : lv.sides?.[j] ?? b.wallThickness)) } : { walls: lv.walls!.map((w, j) => (j === i - lv.outline.length ? [w[0], w[1], round(t), YOU] : w)) }));
 
 /** Move an opening along its wall or change its width, keeping it on the wall. */
 export function setOpening(b: Building, { level, i }: Part, next: { at?: number; width?: number }): Building {

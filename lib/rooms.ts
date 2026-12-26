@@ -37,11 +37,11 @@ function toCentres(ring: Point[], walls: Wall[], t: number): Point[] {
     const q = ring[(i + 1) % ring.length], n = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, near = (a: number, b: number) => Math.abs(a - b) < 1e-5;
     let by = 0;
     for (const w of walls) {
-      const h = (w.thickness ?? t) / 2, u = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length];
+      const h = (w.thickness ?? t) / 2, [r0, r1] = w.run ?? [h, h], u = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length];
       const [a, z] = [p, q].map(([x, y]) => [(x - w.from[0]) * u[0] + (y - w.from[1]) * u[1], (y - w.from[1]) * u[0] - (x - w.from[0]) * u[1]]); // along the wall, and off its middle
       const m = (a[0] + z[0]) / 2;
-      if (near(Math.abs(a[1]), h) && near(a[1], z[1]) && m > -h && m < w.length + h) { by = h; break; } // its side
-      if ((near(a[0], w.length + h) && near(z[0], w.length + h) || near(a[0], -h) && near(z[0], -h)) && Math.abs(a[1] + z[1]) / 2 < h) by = h; // its end
+      if (near(Math.abs(a[1]), h) && near(a[1], z[1]) && m > -r0 && m < w.length + r1) { by = h; break; } // its side
+      if ((near(a[0], w.length + r1) && near(z[0], w.length + r1) || near(a[0], -r0) && near(z[0], -r0)) && Math.abs(a[1] + z[1]) / 2 < h) by = h; // its end
     }
     const d = [(q[0] - p[0]) / n, (q[1] - p[1]) / n]; // the wall is on the right of every edge
     return { p: [p[0] + d[1] * by, p[1] - d[0] * by], q: [q[0] + d[1] * by, q[1] - d[0] * by], d, by };
@@ -69,10 +69,11 @@ export function clear([outline, holes]: Shape): { at: Point; width: number } {
 
 export function roomsOf(b: Building, lv: Level, rule: Rule = 'faces'): Room[] {
   const all = wallsOf(lv).filter((w) => w.length > 0);
-  const walls = all.map((w) => { // each wall's body, run on by half its thickness at both ends like the 3D view's
+  const walls = all.map((w) => { // each wall's body, run on at both ends to close its corners, like the 3D view's
     const h = (w.thickness ?? b.wallThickness) / 2, u = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length];
     const at = (s: number, d: number): Point => [w.from[0] + u[0] * s - u[1] * d, w.from[1] + u[1] * s + u[0] * d];
-    return [at(-h, -h), at(w.length + h, -h), at(w.length + h, h), at(-h, h)];
+    const [r0, r1] = w.run ?? [h, h];
+    return [at(-r0, -h), at(w.length + r1, -h), at(w.length + r1, h), at(-r0, h)];
   });
   const found = shapes([lv.outline], walls, FillRule.NonZero).filter((s) => net(s) >= MIN).map((s): Room => {
     const [outline, holes] = s;

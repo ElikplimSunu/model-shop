@@ -34,6 +34,7 @@ export type Level = {
   name: string;
   height: number; // floor to ceiling
   outline: Point[]; // exterior wall centrelines, as a closed loop
+  sides?: number[]; // thickness of each outside wall, in the outline's order, when they are not all the building's
   walls?: [Point, Point, number?, Mark?][]; // interior walls, centrelines; an optional third number is that wall's own thickness
   maybe?: [Point, Point, number][]; // pairs of lines the reader took for furniture and left out: not built, but a person may want one back
   openings?: Opening[];
@@ -90,14 +91,17 @@ const SHAPES: Record<string, (w: number, d: number, f: Fixture) => Part[]> = {
   landing: (w, d, f) => [[-w / 2, w / 2, -d / 2, d / 2, (f.h ?? 1.4) - 0.15, f.h ?? 1.4, 'stone']],
 };
 SHAPES.sofa = SHAPES.armchair;
+/** The boxes a fitting is made of, in its own frame: across, back and up from the floor. */
+export const partsOf = (f: Fixture): Part[] => SHAPES[f.kind]?.(f.size[0], f.size[1], f) ?? [];
 
-export type Wall = { from: Point; to: Point; length: number; exterior: boolean; thickness?: number; mark?: Mark }; // no thickness: the building's
+export type Wall = { from: Point; to: Point; length: number; exterior: boolean; thickness?: number; mark?: Mark; run?: [number, number] }; // no thickness: the building's; run: how far its body goes on past each end to close the corner, when that is not half its own thickness
 
 const len = ([ax, ay]: Point, [bx, by]: Point) => Math.hypot(bx - ax, by - ay);
 
 export function wallsOf(level: Level): Wall[] {
   const n = level.outline.length;
-  const outer = level.outline.map((p, i) => ({ from: p, to: level.outline[(i + 1) % n], exterior: true, ...(level.sheet && { mark: level.sheet.outline }) }));
+  const outer = level.outline.map((p, i) => ({ from: p, to: level.outline[(i + 1) % n], exterior: true, ...(level.sheet && { mark: level.sheet.outline }),
+    ...(level.sides && { thickness: level.sides[i], run: [level.sides[(i + n - 1) % n] / 2, level.sides[(i + 1) % n] / 2] as [number, number] }) }));
   const inner = (level.walls ?? []).map(([a, b, t, mark]) => ({ from: a, to: b, exterior: false, ...(t !== undefined && { thickness: t }), ...(mark && { mark }) }));
   return [...outer, ...inner].map((w) => ({ ...w, length: len(w.from, w.to) }));
 }
@@ -112,16 +116,19 @@ export function leavesOf(w: Wall, o: Opening, thickness: number): { hinge: Point
   return o.door === 'double' ? [leaf(a, o.width / 2), leaf(z, -o.width / 2)] : [o.hinge === 'start' ? leaf(a, o.width) : leaf(z, -o.width)];
 }
 
-/** Outside size in metres: plan extents of the centrelines plus one wall thickness; height from the ground to the top of the roof slab, and depth below ground. */
+/** Outside size in metres, to the outside faces of the walls; height from the ground to the top of the roof slab, and depth below ground. */
 export function extents(b: Building) {
   const pts = b.levels.flatMap((l) => l.outline);
-  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]), half = b.wallThickness / 2;
+  // the outside faces: half a wall beyond the centrelines, each side by its own thickness where the sides differ
+  const faces = b.levels.flatMap((l) => (l.sides ? wallsOf({ ...l, walls: [] }).filter((w) => w.length).flatMap((w) => { const [nx, ny] = [(w.from[1] - w.to[1]) / w.length * w.thickness! / 2, (w.to[0] - w.from[0]) / w.length * w.thickness! / 2]; return [w.from, w.to].flatMap(([x, y]): Point[] => [[x + nx, y + ny], [x - nx, y - ny]]); })
+    : l.outline.flatMap(([x, y]): Point[] => [[x - half, y - half], [x + half, y + half]])));
+  const [left, right, low, high] = [Math.min(...faces.map((p) => p[0])), Math.max(...faces.map((p) => p[0])), Math.min(...faces.map((p) => p[1])), Math.max(...faces.map((p) => p[1]))];
   const slab = b.slab ?? 0.2;
   const base = b.base ?? 0;
   return {
     minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys),
-    width: Math.max(...xs) - Math.min(...xs) + b.wallThickness,
-    depth: Math.max(...ys) - Math.min(...ys) + b.wallThickness,
+    width: right - left, depth: high - low, left, high,
     height: base + b.levels.reduce((h, l) => h + l.height, 0) + slab * b.levels.length, // floors between levels, plus the roof
     below: Math.max(0, -base),
     ground: b.site?.[0]?.level ?? 0, // the main ground level, for heights measured from the ground
@@ -147,6 +154,7 @@ export function problems(b: Building): string[] {
     const where = `Level ${li + 1} (${lv.name})`;
     if (!(lv.height > 0)) out.push(`${where}: height must be positive.`);
     if (!(lv.outline?.length >= 3)) return out.push(`${where}: the outline needs at least 3 corners.`);
+    if (lv.sides !== undefined && !(Array.isArray(lv.sides) && lv.sides.length === lv.outline.length && lv.sides.every((t) => t > 0))) return out.push(`${where}: sides needs a thickness for each of its ${lv.outline.length} outside walls, a positive number of metres.`);
     const pts = [...lv.outline, ...(lv.walls ?? []).flatMap((w) => (Array.isArray(w) ? w.slice(0, 2) : [w]))];
     if (!pts.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))) return out.push(`${where}: every corner must be [x, y] in metres.`);
     (lv.walls ?? []).forEach((w, wi) => {
@@ -203,7 +211,8 @@ export function pieces(b: Building): Piece[] {
     wallsOf(lv).forEach((w, wi) => {
       const holes = (lv.openings ?? []).filter((o) => o.wall === wi).sort((a, z) => a.at - z.at);
       const tw = w.thickness ?? t;
-      let cursor = -tw / 2;
+      const run = w.run ?? [tw / 2, tw / 2];
+      let cursor = -run[0];
       for (const o of holes) {
         const bottom = o.kind === 'door' || o.sill === undefined ? 0 : o.sill, top = bottom + o.height;
         box(w, floor, cursor, o.at, 0, lv.height);
@@ -225,11 +234,11 @@ export function pieces(b: Building): Piece[] {
         }
         cursor = o.at + o.width;
       }
-      box(w, floor, cursor, w.length + tw / 2, 0, lv.height);
+      box(w, floor, cursor, w.length + run[1], 0, lv.height);
     });
     for (const f of lv.fixtures ?? []) {
       const r = ((f.rot ?? 0) * Math.PI) / 180, cos = Math.cos(r), sin = Math.sin(r);
-      for (const [x0, x1, y0, y1, z0, z1, mat] of SHAPES[f.kind]?.(f.size[0], f.size[1], f) ?? []) {
+      for (const [x0, x1, y0, y1, z0, z1, mat] of partsOf(f)) {
         const lx = (x0 + x1) / 2, ly = (y0 + y1) / 2, px = f.at[0] + lx * cos - ly * sin, py = f.at[1] + lx * sin + ly * cos;
         out.push({ kind: 'thing', mat, rotY: r, size: [x1 - x0, z1 - z0, y1 - y0], center: [px, floor + (z0 + z1) / 2, -py] });
       }
@@ -239,8 +248,9 @@ export function pieces(b: Building): Piece[] {
   const top = b.levels[b.levels.length - 1];
   out.push({ kind: 'slab', outline: top.outline, y: floor - slab, thickness: slab, roof: true }); // flat roof
   if (b.parapet) for (const w of wallsOf({ ...top, walls: [] })) { // round the roof edge, on top of the roof slab
-    box(w, floor, -t / 2, w.length + t / 2, 0, b.parapet, 'wall', t, true);
-    if (b.balustrade) box(w, floor, -t / 2, w.length + t / 2, b.parapet, b.parapet + b.balustrade, 'glass', 0.02, true);
+    const [r0, r1] = w.run ?? [t / 2, t / 2];
+    box(w, floor, -r0, w.length + r1, 0, b.parapet, 'wall', w.thickness ?? t, true);
+    if (b.balustrade) box(w, floor, -r0, w.length + r1, b.parapet, b.parapet + b.balustrade, 'glass', 0.02, true);
   }
   return out;
 }

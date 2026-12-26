@@ -260,7 +260,7 @@ def glazing(a, b, t, segs, step=0.05):
         (s0, d0), (s1, d1) = (((v[0] - a[0]) * u[0] + (v[1] - a[1]) * u[1], (v[0] - a[0]) * n[0] + (v[1] - a[1]) * n[1]) for v in (p, q))
         if min(s0, s1) < -0.5 or max(s0, s1) > L + 0.5 or min(abs(d0), abs(d1)) > t / 2 + 0.03:
             continue  # off this wall, or running on past its end as a grid line does
-        lo, hi = max(0, int(min(s0, s1) / step + EPS)), int(max(s0, s1) / step + EPS) + 1
+        lo, hi = max(0, int(min(s0, s1) / step + EPS)), max(0, int(max(s0, s1) / step + EPS) + 1)  # a line that ends before the wall starts covers none of it
         if abs(d1 - d0) < 0.02 * abs(s1 - s0):  # along the wall
             if max(abs(d0), abs(d1)) < t / 2 - 0.03 and abs(s1 - s0) >= 0.3:
                 glass[lo:hi] = True
@@ -282,6 +282,74 @@ def glazing(a, b, t, segs, step=0.05):
         i = j
     snap = lambda s: min(jambs, key=lambda j: abs(j - s), default=s)
     return [tuple(snap(s) if abs(snap(s) - s) < 0.12 else s for s in w) for w in out]
+
+
+SAME = 0.006  # two walls whose thickness differs by no more than this are one wall type: a line on paper is no surer
+
+
+def wall_types(levels, thick):
+    """Give the walls of a building the few thicknesses it was drawn with: 119, 120 and 122 mm become one type, by the most length.
+    Changes the levels in place, `maybe` walls too, and returns the building's own thickness as its type."""
+    length = {}
+    for lv in levels:
+        o = lv['outline']
+        for a, b, t in [(o[i], o[(i + 1) % len(o)], (lv.get('sides') or {i: thick})[i]) for i in range(len(o))] + [(w[0], w[1], w[2] if len(w) > 2 else thick) for w in lv['walls']]:
+            length[round(t, 3)] = length.get(round(t, 3), 0) + math.dist(a, b)
+    left, kind = dict(length), {}
+    while left:
+        near = lambda t: [k for k in left if abs(k - t) <= SAME + EPS]
+        best = max(sorted(left), key=lambda t: (sum(left[k] for k in near(t)), left[t]))  # the thickness with the most wall round it
+        group, top = near(best), max(left[k] for k in near(best))
+        # the one most walls have; when no one stands out, as in a drawing with rough lines, the middle, to 5 mm
+        own = next(k for k in group if left[k] == top)
+        if top < 0.5 * sum(left[k] for k in group):
+            own = round(round(sum(k * left[k] for k in group) / sum(left[k] for k in group) / 0.005) * 0.005, 3)
+        for k in group:
+            kind[k] = own
+            del left[k]
+    snap = lambda t: kind.get(round(t, 3)) or min(set(kind.values()), key=lambda k: abs(k - t))
+    for lv in levels:
+        lv['walls'] = [[*w[:2], snap(w[2]), *w[3:]] if len(w) > 2 else w for w in lv['walls']]
+        if lv.get('sides'):
+            lv['sides'] = [snap(t) for t in lv['sides']]
+            if all(t == snap(thick) for t in lv['sides']):
+                del lv['sides']
+    return snap(thick)
+
+
+def uneven(outline, bands, t):
+    """The outline and each side's own thickness, when some outside wall is thicker or thinner than the rest: the outside faces stay, the middles move."""
+    n, sides = len(outline), []
+    for i in range(n):
+        e = (outline[i], outline[(i + 1) % n])
+        L = math.dist(*e)
+        u = ((e[1][0] - e[0][0]) / L, (e[1][1] - e[0][1]) / L)
+        s = lambda p: (p[0] - e[0][0]) * u[0] + (p[1] - e[0][1]) * u[1]
+        on = [(w[2], LineString([(s(w[0]), 0), (s(w[1]), 0)])) for w in bands if turn(*w[:2], *e) < 0.05 and max(seg_dist(w[0], *e), seg_dist(w[1], *e)) <= abs(w[2] - t) / 2 + 0.05]
+        # how much of the side each thickness runs along; two thin bands side by side are the halves of a window, not a thin wall
+        runs = {k: unary_union([l for v, l in on if abs(v - k) <= SAME]).length for k, _ in on}
+        own = max(sorted(runs), key=runs.get, default=t)
+        other = unary_union([l for v, l in on if abs(v - own) > SAME]).length if runs else 0
+        sides.append(own if abs(own - t) > SAME and runs[own] >= 0.4 * L and other < 0.15 * L else t)
+    if all(s == t for s in sides):
+        return outline, None
+    lines = []  # each side's line, moved in or out so that its outside face stays where it was drawn
+    for i in range(n):
+        a, b = outline[i], outline[(i + 1) % n]
+        L = math.dist(a, b)
+        u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+        out = Polygon(outline).exterior.is_ccw and 1 or -1
+        d = (t - sides[i]) / 2 * out  # to the right of a side that runs anticlockwise is outside
+        lines.append(((a[0] + u[1] * d, a[1] - u[0] * d), u))
+    moved = []
+    for i in range(n):
+        (p, u), (q, v) = lines[i - 1], lines[i]
+        cross = u[0] * v[1] - u[1] * v[0]
+        if abs(cross) < 0.05:
+            return outline, None  # two sides in one line with different thickness: a step this does not draw
+        s = ((q[0] - p[0]) * v[1] - (q[1] - p[1]) * v[0]) / cross
+        moved.append([round(p[0] + u[0] * s, 3), round(p[1] + u[1] * s, 3)])
+    return moved, [round(s, 3) for s in sides]
 
 
 def read(page, box, X0, Y0, ppm, span=None):
@@ -307,7 +375,8 @@ def read(page, box, X0, Y0, ppm, span=None):
     outline = [[round(float(v), 3) for v in p] for p in Polygon(inner.exterior).simplify(0.02).exterior.coords][:-1]
     low = min(range(len(outline)), key=lambda i: (round(sum(outline[i]), 1), outline[i][0]))
     outline = outline[low:] + outline[:low]  # always from the same corner, the lower left one: walls are numbered from it, and shapely may start anywhere
-    sides = [(outline[i], outline[(i + 1) % len(outline)], t) for i in range(len(outline))]
+    outline, own = uneven(outline, pairs, t)
+    sides = [(outline[i], outline[(i + 1) % len(outline)], (own or {i: t})[i]) for i in range(len(outline))]
     inside = [w for w in carried(pairs, find_doors(sw, pairs, segs)[0], segs) if pdf_walls._cover(w[0], w[1], [s[:2] for s in sides], 0.25) < 0.6 and inner.buffer(0.3).contains(LineString(w[:2]))]
     doors, lost = find_doors(sw, inside + sides, segs)
     walls = connected(once(inside), sides, doors)
@@ -338,10 +407,10 @@ def read(page, box, X0, Y0, ppm, span=None):
         for s0, s1 in gaps(a, b, th, segs):
             if not any(o['wall'] == i and o['at'] < s1 - 0.1 and o['at'] + o['width'] > s0 + 0.1 for o in openings):
                 openings.append({'wall': i, 'at': round(max(0, s0), 3), 'width': round(min(math.dist(a, b), s1) - max(0, s0), 3), 'height': 2.1, 'kind': 'door'})
-    for i, (a, b, _) in enumerate(sides):
-        for s0, s1 in glazing(a, b, t, glass):
+    for i, (a, b, th) in enumerate(sides):
+        for s0, s1 in glazing(a, b, th, glass):
             if not any(o['wall'] == i and o['at'] < s1 - 0.1 and o['at'] + o['width'] > s0 + 0.1 for o in openings):
                 openings.append({'wall': i, 'at': round(max(0, s0), 3), 'width': round(min(math.dist(a, b), s1) - max(0, s0), 3), 'height': 1.5, 'sill': 0.9, 'kind': 'window'})
     hang(openings, lines, doors)
-    return {'outline': outline, 'walls': [[list(w[0]), list(w[1]), w[2], {'from': 'lines', 'sure': bool(p)}] for w, p in zip(walls, sure)],
+    return {'outline': outline, **({'sides': own} if own else {}), 'walls': [[list(w[0]), list(w[1]), w[2], {'from': 'lines', 'sure': bool(p)}] for w, p in zip(walls, sure)],
             'openings': [{**o, 'from': 'lines', 'sure': 'door' in o} for o in openings], 'maybe': [[list(w[0]), list(w[1]), w[2]] for w in maybe]}, round(t, 3), doubts

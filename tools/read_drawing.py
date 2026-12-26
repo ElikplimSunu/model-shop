@@ -612,6 +612,8 @@ def clean_walls(d, note):
     wall = lambda w: w[:2] + ((own(w[:3]) or [round(t, 3) if num(t) else 0.2]) + [w[3]] if len(w) == 4 else own(w))  # a fourth says where it comes from
     t = d.get('wallThickness')
     lv = {'outline': outline, 'walls': [wall(w) for w in d.get('walls') or [] if isinstance(w, list) and len(w) in (2, 3, 4) and pt(w[0]) and pt(w[1])], 'openings': []}
+    if len(d.get('sides') or []) == len(outline):
+        lv['sides'] = d['sides']
     if d.get('maybe'):
         lv['maybe'] = d['maybe']
     segs = walls_of(lv)
@@ -1083,7 +1085,8 @@ def run(job, a):
 
     # 5. stack: one level per chosen floor, in level order; a failed floor keeps its place with the outline below or above it
     slab = 0.2
-    thick = statistics.median([t for _, t in results.values() if t] or [0.2])
+    import read_lines  # tools/read_lines.py
+    thick = read_lines.wall_types([lv for lv, _ in results.values()], statistics.median([t for _, t in results.values() if t] or [0.2]))
     levels = []
     for j in chosen:
         f = floors[j]
@@ -1091,13 +1094,13 @@ def run(job, a):
             lv = {**results[j][0], 'rooms': rooms_in(f, results[j][0]['outline'])}  # from the drawing's text, never from a model
         else:
             near = min(results, key=lambda k: abs(k - j))
-            lv = {'outline': results[near][0]['outline'], 'walls': [], 'openings': [], 'fixtures': []}
+            lv = {**{k: v for k, v in results[near][0].items() if k in ('outline', 'sides')}, 'walls': [], 'openings': [], 'fixtures': []}
             f['name'] += ' (not read)'
         h = round(max(2.0, f['storey'] - slab), 2)
         lv['openings'] = [{**o, 'height': round(min(o['height'], h - o.get('sill', 0)), 3)} for o in lv['openings'] if h - o.get('sill', 0) > 0.3]
         levels.append({'name': f['name'], 'height': h, **lv})
     app = json.loads((Path(__file__).resolve().parent.parent / 'package.json').read_text())['version']
-    building = {'name': project or 'Building from a drawing', 'source': {'file': hashlib.sha256((job.dir / 'input.pdf').read_bytes()).hexdigest(), 'app': app, 'read': time.strftime('%Y-%m-%d'), 'ai': not a.lines}, 'wallThickness': round(thick, 2), 'slab': slab, 'levels': levels,
+    building = {'name': project or 'Building from a drawing', 'source': {'file': hashlib.sha256((job.dir / 'input.pdf').read_bytes()).hexdigest(), 'app': app, 'read': time.strftime('%Y-%m-%d'), 'ai': not a.lines}, 'wallThickness': round(thick, 3), 'slab': slab, 'levels': levels,
                 'grids': grid_lines([floors[j] for j in chosen], lx is not None and ly is not None and not job.s.get('warning'))}
     if floors[chosen[0]]['level'] < 0:
         building['base'] = floors[chosen[0]]['level']

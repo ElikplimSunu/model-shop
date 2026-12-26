@@ -10,7 +10,7 @@ Keeps what a Revit user builds on: storeys at their floor levels, walls along th
 thickness (one wall type per thickness), doors and windows filling holes in their walls, floor slabs, the flat
 roof, the rooms with their areas, and the grid lines. The rooms come worked out, as each level's "spaces"
 (lib/rooms.ts, withRooms: the app adds them before it calls this); a building without them gets none. IFC2X3, because Revit opens it as well as links it.
-ponytail: leaves out furniture, stairs, the parapet, the site and colours; add them when a Revit user needs them.
+Stairs, furniture, the parapet, the ground and colours come the same way (lib/ifc.ts, forIfc), each only if it was asked for.
 """
 import json
 import math
@@ -21,7 +21,7 @@ import ifcopenshell
 import ifcopenshell.api as api
 import ifcopenshell.util.element
 
-for _m in ('project', 'owner', 'root', 'unit', 'context', 'aggregate', 'geometry', 'material', 'spatial', 'type', 'pset', 'feature', 'grid'):
+for _m in ('project', 'owner', 'root', 'unit', 'context', 'aggregate', 'geometry', 'material', 'spatial', 'type', 'pset', 'feature', 'grid', 'style'):
     __import__(f'ifcopenshell.api.{_m}')
 import ifcopenshell.api.owner.settings as owner_settings
 
@@ -86,6 +86,46 @@ def build(b):
     def pset(el, name, props):
         api.pset.edit_pset(f, pset=api.pset.add_pset(f, product=el, name=name), properties=props)
 
+    # colours: one style per material of the 3D view, so a viewer shows the building as the app does
+    look, painted = b.get('look') or {}, {}
+
+    def paint(rep, *names):
+        """Colour a body: one name for all of it, or one for each solid."""
+        if not look:
+            return rep
+        for name in names:
+            if name not in painted:
+                painted[name] = api.style.add_style(f, name=f'Model Shop {name}')
+                r, g, bl = look[name]
+                api.style.add_surface_style(f, style=painted[name], ifc_class='IfcSurfaceStyleRendering', attributes={
+                    'SurfaceColour': {'Name': None, 'Red': r, 'Green': g, 'Blue': bl}, 'Transparency': 0.5 if name == 'glass' else 0.0, 'ReflectanceMethod': 'NOTDEFINED'})
+        api.style.assign_representation_styles(f, shape_representation=rep, styles=[painted[n] for n in (names if len(names) > 1 else names * len(rep.Items))])
+        return rep
+
+    line = lambda pts: f.createIfcPolyline([f.createIfcCartesianPoint((float(p[0]), float(p[1]))) for p in [*pts, pts[0]]])
+
+    def solid(outline, z, depth, holes=()):
+        shape = f.createIfcArbitraryProfileDefWithVoids('AREA', None, line(outline), [line(h) for h in holes]) if holes else f.createIfcArbitraryClosedProfileDef('AREA', None, line(outline))
+        return f.createIfcExtrudedAreaSolid(shape, f.createIfcAxis2Placement3D(f.createIfcCartesianPoint((0.0, 0.0, float(z)))), f.createIfcDirection((0.0, 0.0, 1.0)), float(depth))
+
+    solids = lambda items: f.createIfcShapeRepresentation(body, 'Body', 'SweptSolid', items)
+    materials = {}
+
+    def made_of(el, names):
+        for n in names:
+            materials.setdefault(n, None)
+            materials[n] = materials[n] or api.material.add_material(f, name=n.capitalize())
+        if len(names) == 1:
+            api.material.assign_material(f, products=[el], material=materials[names[0]])
+        else:
+            some = api.material.add_material_set(f, set_type='IfcMaterialList')
+            for n in names:
+                api.material.add_list_item(f, material_list=some, material=materials[n])
+            api.material.assign_material(f, products=[el], type='IfcMaterialList', material=some)
+
+    if b.get('ground'):  # flat ground, 0.1 m thick below its level, with a hole where the building stands
+        api.geometry.assign_representation(f, product=site, representation=paint(solids([solid(g['outline'], g['y'] - 0.1, 0.1, g['holes']) for g in b['ground']]), 'ground'))
+
     src = b.get('source') or {}
     READ = {'lines': 'The drawing\'s lines, no AI', 'ai': 'An AI model', 'tag': 'Its tag alone, no AI', 'you': 'Put in by a person'}
 
@@ -116,15 +156,16 @@ def build(b):
             el = api.root.create_entity(f, cls, name=name, predefined_type=predefined)
             api.spatial.assign_container(f, products=[el], relating_structure=storey)
             api.geometry.edit_object_placement(f, product=el, matrix=matrix)
-            api.geometry.assign_representation(f, product=el, representation=rep)
+            if rep:
+                api.geometry.assign_representation(f, product=el, representation=rep)
             return el
 
         outline = [tuple(p[:2]) for p in lv['outline']]
         ring = outline + outline[:1]  # a closed profile ends where it starts, or Revit warns and closes it itself
-        add('IfcSlab', f'{lv["name"]} floor', api.geometry.add_slab_representation(f, context=body, depth=slab, polyline=ring), place(0, 0, floor - slab), 'FLOOR')
+        add('IfcSlab', f'{lv["name"]} floor', paint(api.geometry.add_slab_representation(f, context=body, depth=slab, polyline=ring), 'slab'), place(0, 0, floor - slab), 'FLOOR')
 
         n = len(outline)
-        walls = [(outline[i], outline[(i + 1) % n], True, t0, (lv.get('sheet') or {}).get('outline')) for i in range(n)]
+        walls = [(outline[i], outline[(i + 1) % n], True, (lv.get('sides') or [t0] * n)[i], (lv.get('sheet') or {}).get('outline')) for i in range(n)]
         walls += [(tuple(w[0]), tuple(w[1]), False, w[2] if len(w) > 2 else t0, w[3] if len(w) > 3 else None) for w in lv.get('walls') or []]
         made = []
         for wi, (a, z, ext, t, mark) in enumerate(walls):
@@ -136,7 +177,7 @@ def build(b):
             api.geometry.edit_object_placement(f, product=w, matrix=place(a[0], a[1], floor, th))
             # Revit draws a wall along a line: the axis is the centreline, corner to corner, and the body is centred on it
             api.geometry.assign_representation(f, product=w, representation=api.geometry.add_axis_representation(f, context=axis, axis=((0.0, 0.0), (L, 0.0))))
-            api.geometry.assign_representation(f, product=w, representation=api.geometry.add_wall_representation(f, context=body, length=L, height=H, offset=-t / 2, thickness=t))
+            api.geometry.assign_representation(f, product=w, representation=paint(api.geometry.add_wall_representation(f, context=body, length=L, height=H, offset=-t / 2, thickness=t), 'outside' if ext else 'inside'))
             pset(w, 'Pset_WallCommon', {'IsExternal': ext})
             trace(w, lv, mark, a, z)
             made.append((w, th, a, ext, t))
@@ -164,11 +205,11 @@ def build(b):
                 rep = api.geometry.add_door_representation(f, context=body, overall_height=o['height'], overall_width=o['width'], operation_type=op if 'SWING' in op else 'DOUBLE_DOOR_SLIDING' if op == 'DOUBLE_DOOR_SLIDING' else 'SINGLE_SWING_LEFT',
                                                          lining_properties={'LiningDepth': t, 'LiningOffset': 0.0, 'CasingDepth': 0.0, 'CasingThickness': 0.0,
                                                                             'LiningToPanelOffsetY': (t - 0.035) / 2, 'ThresholdDepth': t})  # frame the full wall depth, no trim sticking out
-                el = add('IfcDoor', f'Door {size}', rep, frame @ (place(o['at'] + o['width'], t / 2, sill, math.pi) if turned else place(o['at'], -t / 2, sill)))
+                el = add('IfcDoor', f'Door {size}', paint(rep, 'wood'), frame @ (place(o['at'] + o['width'], t / 2, sill, math.pi) if turned else place(o['at'], -t / 2, sill)))
                 api.type.assign_type(f, related_objects=[el], relating_type=door_style(op), should_map_representations=False)
             else:
                 rep = api.geometry.add_window_representation(f, context=body, overall_height=o['height'], overall_width=o['width'], partition_type='SINGLE_PANEL')
-                el = add('IfcWindow', f'Window {size}', rep, frame @ place(o['at'], -t / 2, sill))
+                el = add('IfcWindow', f'Window {size}', paint(rep, *['frame'] * (len(rep.Items) - 1), 'glass'), frame @ place(o['at'], -t / 2, sill))
             if o.get('tag'):
                 el.Tag = o['tag']
             el.OverallWidth, el.OverallHeight = o['width'], o['height']
@@ -177,23 +218,48 @@ def build(b):
             trace(el, lv, o, P(o['at']), P(o['at'] + o['width']))
             pset(el, 'Pset_DoorCommon' if door else 'Pset_WindowCommon', {'IsExternal': ext})
 
+        # furniture, fittings and stairs, each a few boxes in its own frame
+        for ti, th_ in enumerate(lv.get('things') or []):
+            parts, kind = th_['parts'], th_['kind']
+            at = place(*th_['at'], floor, math.radians(th_['rot']))
+            rep = paint(solids([solid([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], z0, z1 - z0) for x0, x1, y0, y1, z0, z1, _ in parts]), *[p[6] for p in parts])
+            name = f'{kind.capitalize() if kind != "wc" else "WC"} {ti + 1}'
+            if kind == 'stair':  # the steps are a flight, and the flight is part of the stair
+                stair = add('IfcStair', name, None, at)
+                stair.ShapeType = 'STRAIGHT_RUN_STAIR'
+                flight = api.root.create_entity(f, 'IfcStairFlight', name=f'{name}, flight')
+                api.aggregate.assign_object(f, products=[flight], relating_object=stair)
+                api.geometry.edit_object_placement(f, product=flight, matrix=at)
+                api.geometry.assign_representation(f, product=flight, representation=rep)
+                flight.NumberOfRiser, flight.NumberOfTreads = len(parts), len(parts)
+                flight.RiserHeight, flight.TreadLength = parts[0][5] - parts[0][4], parts[0][3] - parts[0][2]
+                made_of(flight, ['stone'])
+                continue
+            el = add('IfcSlab', name, rep, at, 'LANDING') if kind == 'landing' else add('IfcFlowTerminal' if kind in ('wc', 'basin', 'sink') else 'IfcFurnishingElement', name, rep, at)
+            made_of(el, list(dict.fromkeys(p[6] for p in parts)))
+
         # rooms: a space is part of its storey, not something standing in it. IFC2X3 puts the room number in Name and the name in LongName
         for si, s in enumerate(lv.get('spaces') or []):
             space = api.root.create_entity(f, 'IfcSpace', name=s['number'] or s['name'] or f'Room {si + 1}')
             space.LongName, space.CompositionType, space.InteriorOrExteriorSpace = s['name'], 'ELEMENT', 'INTERNAL'
             api.aggregate.assign_object(f, products=[space], relating_object=storey)
             api.geometry.edit_object_placement(f, product=space, matrix=place(0, 0, floor))
-            line = lambda pts: f.createIfcPolyline([f.createIfcCartesianPoint((float(x), float(y))) for x, y in [*pts, pts[0]]])
-            shape = f.createIfcArbitraryProfileDefWithVoids('AREA', None, line(s['outline']), [line(h) for h in s['holes']]) if s['holes'] else f.createIfcArbitraryClosedProfileDef('AREA', None, line(s['outline']))
-            solid = f.createIfcExtrudedAreaSolid(shape, f.createIfcAxis2Placement3D(f.createIfcCartesianPoint((0.0, 0.0, 0.0))), f.createIfcDirection((0.0, 0.0, 1.0)), float(H))
-            api.geometry.assign_representation(f, product=space, representation=f.createIfcShapeRepresentation(body, 'Body', 'SweptSolid', [solid]))
+            api.geometry.assign_representation(f, product=space, representation=solids([solid(s['outline'], 0, H, s['holes'])]))
             q = api.pset.add_qto(f, product=space, name='BaseQuantities')
             api.pset.edit_qto(f, qto=q, properties={'NetFloorArea': round(s['area'], 6), 'Height': float(H)})
             q.MethodOfMeasurement = 'Inside faces of the walls, doorways closed'
 
         floor += H + slab
         if li == len(b['levels']) - 1:  # the flat roof on the top level, as in the app
-            add('IfcSlab', 'Roof', api.geometry.add_slab_representation(f, context=body, depth=slab, polyline=ring), place(0, 0, floor - slab), 'ROOF')
+            add('IfcSlab', 'Roof', paint(api.geometry.add_slab_representation(f, context=body, depth=slab, polyline=ring), 'slab'), place(0, 0, floor - slab), 'ROOF')
+            for wi, (a, z, _, t, _) in enumerate(walls[:n] if b.get('parapet') else []):  # round the roof's edge: plain walls, so no storey's own walls are mixed up with them
+                L, at = math.dist(a, z), place(a[0], a[1], floor, math.atan2(z[1] - a[1], z[0] - a[0]))
+                strip = lambda half: [(-t / 2, -half), (L + t / 2, -half), (L + t / 2, half), (-t / 2, half)]
+                p = add('IfcWall', f'Parapet {wi + 1}', paint(solids([solid(strip(t / 2), 0, b['parapet'])]), 'outside'), at)
+                pset(p, 'Pset_WallCommon', {'IsExternal': True})
+                api.material.assign_material(f, products=[p], material=masonry)
+                if b.get('balustrade'):
+                    add('IfcRailing', f'Glass balustrade {wi + 1}', paint(solids([solid(strip(0.01), b['parapet'], b['balustrade'])]), 'glass'), at, 'BALUSTRADE')
 
     # grid lines running 2 m past the building each way, written once and hung on the building rather than a storey.
     # Revit 2026 makes one Revit grid per grid line in the file and runs it through every floor of the building;
