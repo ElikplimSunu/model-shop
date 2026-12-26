@@ -1,7 +1,7 @@
 // The building as an energy program wants it (gbXML 7.03): every room a closed box that shares its walls and floors with its
 // neighbours, with no thickness. So rooms are measured to the middle of their walls and from floor to floor.
 import { ClipType, FillRule } from 'clipper2-ts';
-import { area, wallsOf, type Building, type Level, type Opening, type Point } from './building.ts';
+import { area, outlineOf, straights, wallsOf, type Building, type Level, type Opening, type Point } from './building.ts';
 import { net, roomsOf, shapes, type Room, type Shape } from './rooms.ts';
 
 type P3 = [number, number, number];
@@ -43,10 +43,15 @@ function holesOn(lv: Level, a: Point, b: Point, z: number): { hole: Hole; of: Op
   const L = gap(a, b), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], walls = wallsOf(lv);
   const at = (p: Point) => ({ s: (p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1], d: Math.abs((p[1] - a[1]) * u[0] - (p[0] - a[0]) * u[1]) });
   return (lv.openings ?? []).flatMap((o, i) => {
-    const w = walls[o.wall], v = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length];
-    const ends = [o.at, o.at + o.width].map((s) => at([w.from[0] + v[0] * s, w.from[1] + v[1] * s]));
-    const lo = Math.max(0, Math.min(ends[0].s, ends[1].s)), hi = Math.min(L, Math.max(ends[0].s, ends[1].s));
-    if (Math.max(ends[0].d, ends[1].d) > 0.01 || hi - lo < 0.02) return [];
+    // a curved wall is many flat ones here, and a window in it is cut into as many
+    let start = 0;
+    const part = straights(walls[o.wall], 0).map((w) => { const s0 = start; start += w.length; return { w, s0 }; }).map(({ w, s0 }) => {
+      const k = walls[o.wall].length / start, v = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length], bent = !!walls[o.wall].bow;
+      const ends = [o.at, o.at + o.width].map((s) => s / k - s0).map((s) => (bent ? Math.max(0, Math.min(w.length, s)) : s)).map((s) => at([w.from[0] + v[0] * s, w.from[1] + v[1] * s]));
+      return { ends, lo: Math.max(0, Math.min(ends[0].s, ends[1].s)), hi: Math.min(L, Math.max(ends[0].s, ends[1].s)) };
+    }).find(({ ends, lo, hi }) => Math.max(ends[0].d, ends[1].d) <= 0.01 && hi - lo >= 0.02);
+    if (!part) return [];
+    const { lo, hi } = part;
     const low = z + (o.sill ?? 0), top = low + o.height, on = (s: number, h: number): P3 => [a[0] + u[0] * s, a[1] + u[1] * s, h];
     const door = o.kind === 'door' || (o.kind === undefined && o.sill === undefined);
     return [{ of: o, hole: { type: door ? (o.door === 'sliding' ? 'SlidingDoor' as const : 'NonSlidingDoor' as const) : 'FixedWindow' as const, name: `${door ? 'Door' : 'Window'} ${o.tag ?? i + 1}`, points: [on(lo, low), on(hi, low), on(hi, top), on(lo, top)] } }];
@@ -69,19 +74,20 @@ export function energyOf(b: Building): Energy {
   b.levels.forEach((lv, level) => {
     const height = lv.height + slab, top = z + height, corners: Point[] = [];
     const snap = (p: Point): Point => { const c = corners.find((k) => gap(k, p) < SNAP); if (!c) corners.push(p); return c ?? p; };
-    lv.outline.forEach(snap);
+    const outline = outlineOf(lv);
+    outline.forEach(snap);
     const here = roomsOf(b, lv, 'centres').map((r: Room, i) => {
       const shape: Shape = [r.outline.map(snap), r.holes.map((h) => h.map(snap))], id = `room-${level + 1}-${i + 1}`;
       spaces.push({ id, name: [r.number, r.name].filter(Boolean).join(' ') || `${lv.name}, room ${i + 1}`, level, area: net(shape), height });
       return { id, shape };
     });
-    const missed = area(lv.outline) - here.reduce((s, r) => s + net(r.shape), 0);
+    const missed = area(outline) - here.reduce((s, r) => s + net(r.shape), 0);
     if (Math.abs(missed) > 0.05) doubts.push(`${lv.name}: ${Math.abs(missed).toFixed(1)} m² of the floor is in no room (ducts and gaps between walls)`);
 
     // walls: an edge that a neighbour has the other way round is shared, one along the outline is outside
     const sides = here.flatMap(({ id, shape: [o, h] }) => [o, ...h].flatMap((ring) => edges(ring, corners)).map(([p, q]) => ({ id, p, q })));
     const used = new Set<number>(), shown = new Map<Opening, number>();
-    const outer = edges(lv.outline, corners);
+    const outer = edges(outline, corners);
     sides.forEach(({ id, p, q }, i) => {
       if (used.has(i)) return;
       const j = sides.findIndex((s, k) => k !== i && !used.has(k) && gap(s.p, q) < SNAP && gap(s.q, p) < SNAP);
@@ -95,7 +101,7 @@ export function energyOf(b: Building): Energy {
         points: [[...p, z], [...q, z], [...q, top], [...p, top]], holes: holes.map((h) => h.hole),
       });
     });
-    const lost = (lv.openings ?? []).filter((o) => (shown.get(o) ?? 0) < o.width - 0.01).length;
+    const lost = (lv.openings ?? []).filter((o) => (shown.get(o) ?? 0) < o.width * 0.998 - 0.01).length;
     if (lost) doubts.push(`${lv.name}: ${lost} ${lost === 1 ? 'door or window is' : 'doors or windows are'} left out or cut short, in walls that end inside a room or stand in no room's side`);
 
     // floors and roofs: where a room lies over another they share a floor, and what is left over meets the ground or the air
@@ -107,6 +113,7 @@ export function energyOf(b: Building): Energy {
     below = here;
     z = top;
   });
+  if (b.roof) doubts.push('The pitched roof is taken as a flat one over the top floor: the space under it is not a room here');
   const round = new Map(spaces.map((s) => [s.id, [0, 0, 0]]));
   for (const s of surfaces) s.rooms.forEach((r, k) => facing(s.points).forEach((v, m) => { round.get(r)![m] += k ? -v : v; }));
   for (const s of spaces) if (Math.hypot(...round.get(s.id)!) > 0.02) doubts.push(`${s.name}: its walls do not quite meet, so it is not closed. Look at its corners on the drawing`);

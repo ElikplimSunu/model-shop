@@ -110,7 +110,7 @@ def repeats(lv, words, lines, rows):
         for j, (t, x, y) in enumerate(words):
             if t != tag or j in {k for _, k in placed}:
                 continue
-            for wall in range(n):
+            for wall in [i for i in range(n) if not any(c['wall'] == i for c in lv.get('curves') or [])]:
                 a, b = lines[wall][:2]
                 L, s = math.dist(a, b), along({'wall': wall}, x, y)
                 off = abs((x - a[0]) * (b[1] - a[1]) - (y - a[1]) * (b[0] - a[0])) / L

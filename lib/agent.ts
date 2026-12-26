@@ -1,4 +1,4 @@
-import { area, extents, problems, SAMPLES, wallsOf, type Building } from './building';
+import { area, extents, outlineOf, problems, SAMPLES, wallsOf, type Building } from './building';
 import { ends, markOf, nameOf, toCheck, why } from './edit';
 import { roomDoubts, RULES } from './outlines';
 import { roomsOf } from './rooms';
@@ -17,7 +17,7 @@ export function read(text: string): { b?: Building; issues: string[] } {
 /** Per level, what the page's Measured list shows: area inside the wall centrelines, walls, doors and windows, and the rooms, measured inside the wall faces. */
 export const levelFacts = (b: Building) => b.levels.map((lv) => {
   const doors = (lv.openings ?? []).filter((o) => o.kind === 'door' || o.sill === undefined).length;
-  return { name: lv.name, height_m: lv.height, area_m2: +area(lv.outline).toFixed(1), walls: wallsOf(lv).length, doors, windows: (lv.openings?.length ?? 0) - doors,
+  return { name: lv.name, height_m: lv.height, area_m2: +area(outlineOf(lv)).toFixed(1), walls: wallsOf(lv).length, doors, windows: (lv.openings?.length ?? 0) - doors,
     rooms: roomsOf(b, lv).map((r) => ({ name: r.name, number: r.number, area_m2: +r.area.toFixed(1) })) };
 });
 

@@ -909,6 +909,19 @@ def tags(f):
     return out[:400]
 
 
+def curves_of(lv):
+    """The walls of a floor that are arcs, by their number."""
+    from curves import Curve  # tools/curves.py
+    walls = walls_of(lv) if lv.get('curves') else []
+    return {c['wall']: Curve(*walls[c['wall']], c['bow']) for c in lv.get('curves') or []}
+
+
+def edge_of(lv):
+    """A floor's outline with its curved sides in short straight pieces."""
+    bent = curves_of(lv)
+    return [p for i, q in enumerate(lv['outline']) for p in (bent[i].points(step=0.2)[:-1] if i in bent else [q])]
+
+
 def walls_of(lv):
     o = lv['outline']
     return [(o[i], o[(i + 1) % len(o)]) for i in range(len(o))] + [tuple(w[:2]) for w in lv.get('walls') or []]  # a third number is the wall's thickness
@@ -948,12 +961,14 @@ def clean_walls(d, note):
         lv['sides'] = d['sides']
     if d.get('maybe'):
         lv['maybe'] = d['maybe']
-    segs = walls_of(lv)
+    if d.get('curves'):  # only the lines give these, never the model
+        lv['curves'] = d['curves']
+    segs, bent = walls_of(lv), curves_of(lv)
     dropped = 0
     for op in d.get('openings') or []:
         try:
             (ax, ay), (bx, by) = segs[op['wall']]
-            L = math.hypot(bx - ax, by - ay)
+            L = bent[op['wall']].length if op['wall'] in bent else math.hypot(bx - ax, by - ay)
             if op['at'] < -0.01 or op['at'] + op['width'] > L + 0.01 or op['width'] <= 0:
                 raise ValueError
             o = {'wall': op['wall'], 'at': max(0, op['at']), 'width': min(op['width'], L - max(0, op['at'])), 'height': op.get('height', 2.1)}
@@ -994,7 +1009,21 @@ def from_text(f, lv, rows):
     """The tags beside the doors and windows and their sizes in the schedule, from the text alone (no AI). Returns what to check."""
     import schedules  # tools/schedules.py
     words = [(w['text'].upper(), (x - f['X0']) / f['ppm'], (f['Y0'] - y) / f['ppm']) for w in f['words'] for x, y in [centre(w)]]
-    return schedules.apply(lv, words, walls_of(lv), rows)
+    bent, lines = curves_of(lv), walls_of(lv)
+    for o in lv['openings']:  # in a curved wall, a door or window is matched on a straight line of its own, 2 m longer at each end
+        if o['wall'] in bent:
+            w, s = bent[o['wall']], o['at']
+            p, q = w.at(s), w.at(s + o['width'])
+            u = (q[0] - p[0]) / math.dist(p, q), (q[1] - p[1]) / math.dist(p, q)
+            lines.append(((p[0] - 2 * u[0], p[1] - 2 * u[1]), (q[0] + 2 * u[0], q[1] + 2 * u[1])))
+            o.update(wall=len(lines) - 1, at=2, bent=(o['wall'], s))
+    doubts = schedules.apply(lv, words, lines, rows)
+    for o in lv['openings']:
+        if 'bent' in o:
+            wall, s = o.pop('bent')
+            o.update(wall=wall, width=min(o['width'], bent[wall].length))
+            o['at'] = round(min(max(0, s + o['at'] - 2), bent[wall].length - o['width']), 3)
+    return doubts
 
 
 def placed(f):
@@ -1103,9 +1132,13 @@ def check(f, im, lv, path):
     im = Image.blend(im, Image.new('RGB', im.size, 'white'), 0.45)
     d = ImageDraw.Draw(im)
     P = f['px']
-    for a, b in walls_of(lv):
-        d.line([P(*a), P(*b)], fill=(40, 90, 220), width=5)
+    bent = curves_of(lv)
+    for i, (a, b) in enumerate(walls_of(lv)):
+        d.line([P(*p) for p in (bent[i].points() if i in bent else (a, b))], fill=(40, 90, 220), width=5)
     for o in lv['openings']:
+        if o['wall'] in bent:
+            d.line([P(*p) for p in bent[o['wall']].points(o['at'], o['at'] + o['width'])], fill=(230, 120, 20) if o['kind'] == 'door' else (200, 30, 200), width=9)
+            continue
         (ax, ay), (bx, by) = walls_of(lv)[o['wall']]
         L = math.hypot(bx - ax, by - ay) or 1
         s, e = o['at'] / L, (o['at'] + o['width']) / L
@@ -1547,10 +1580,10 @@ def run_floors(job, a, pdf, saved):
     for j in chosen:
         f = floors[j]
         if j in results:
-            lv = {**results[j][0], 'rooms': rooms_in(f, results[j][0]['outline'])}  # from the drawing's text, never from a model
+            lv = {**results[j][0], 'rooms': rooms_in(f, edge_of(results[j][0]))}  # from the drawing's text, never from a model
         else:
             near = min(results, key=lambda k: abs(k - j))
-            lv = {**{k: v for k, v in results[near][0].items() if k in ('outline', 'sides')}, 'walls': [], 'openings': [], 'fixtures': []}
+            lv = {**{k: v for k, v in results[near][0].items() if k in ('outline', 'sides')}, **({'curves': c} if (c := [c for c in results[near][0].get('curves') or [] if c['wall'] < len(results[near][0]['outline'])]) else {}), 'walls': [], 'openings': [], 'fixtures': []}
             f['name'] += ' (not read)'
         h = round(max(2.0, f['storey'] - slab), 2)
         shown, usual = heights.heights(lv, f['name'], drawn_up, rows) if j in results else (0, 0)

@@ -1,5 +1,5 @@
 // Correcting a reading: each function takes a building and gives back a changed copy, never touching the first.
-import { wallsOf, type Building, type Level, type Mark, type Opening, type Point, type Wall } from './building.ts';
+import { circleOf, pointOn, straights, wallsOf, type Building, type Level, type Mark, type Opening, type Point, type Wall } from './building.ts';
 
 /** One wall, door or window of a floor; a wall is numbered as openings number it. `maybe`: a pair of lines the reader left out. */
 export type Part = { level: number; kind: 'wall' | 'opening' | 'maybe'; i: number };
@@ -8,22 +8,29 @@ const YOU: Mark = { from: 'you', sure: true, checked: true };
 const round = (v: number) => +v.toFixed(3);
 const near = ([x, y]: Point): Point => [round(x), round(y)];
 const dist = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
-const on = (w: { from: Point; to: Point }, s: number): Point => { const L = dist(w.from, w.to) || 1; return [w.from[0] + ((w.to[0] - w.from[0]) * s) / L, w.from[1] + ((w.to[1] - w.from[1]) * s) / L]; };
+type Line = { from: Point; to: Point; bow?: number };
 
 /** A point's place along a wall and its distance from the wall's line. */
-export function along(w: { from: Point; to: Point }, [x, y]: Point) {
+export function along(w: Line, [x, y]: Point) {
+  const o = circleOf(w);
+  if (o) { // how far round from the wall's middle, so that a point past either end stays past that end
+    const d = [x - o.c[0], y - o.c[1]], a = o.side * (o.start - Math.atan2(d[1], d[0])) - o.turn / 2, L = o.r * o.turn;
+    return { s: L / 2 + o.r * (a - 2 * Math.PI * Math.round(a / (2 * Math.PI))), off: Math.abs(Math.hypot(d[0], d[1]) - o.r), L };
+  }
   const L = dist(w.from, w.to) || 1, u = [(w.to[0] - w.from[0]) / L, (w.to[1] - w.from[1]) / L], d = [x - w.from[0], y - w.from[1]];
   return { s: d[0] * u[0] + d[1] * u[1], off: Math.abs(d[0] * u[1] - d[1] * u[0]), L };
 }
 /** The point of a wall nearest to p, and how far that is. */
-export const nearest = (w: { from: Point; to: Point }, p: Point) => { const { s, L } = along(w, p), at = on(w, Math.max(0, Math.min(L, s))); return { at, gap: dist(at, p) }; };
+export const nearest = (w: Line, p: Point) => { const { s, L } = along(w, p), at = pointOn(w, Math.max(0, Math.min(L, s))); return { at, gap: dist(at, p) }; };
 
-export const ends = (lv: Level, part: Part): { from: Point; to: Point } => {
-  if (part.kind === 'maybe') { const [from, to] = lv.maybe![part.i]; return { from, to }; }
+/** Where a part starts and ends, how long it is, and for a curved wall the points along its curve. */
+export const ends = (lv: Level, part: Part): { from: Point; to: Point; length: number; via?: Point[] } => {
+  if (part.kind === 'maybe') { const [from, to] = lv.maybe![part.i]; return { from, to, length: dist(from, to) }; }
   const walls = wallsOf(lv);
-  if (part.kind === 'wall') return walls[part.i];
+  if (part.kind === 'wall') { const w = walls[part.i]; return { ...w, ...(w.bow && { via: [w.from, ...straights(w, 0).map((p) => p.to)] }) }; }
   const o = lv.openings![part.i], w = walls[o.wall];
-  return { from: on(w, o.at), to: on(w, o.at + o.width) };
+  const [from, to] = [pointOn(w, o.at), pointOn(w, o.at + o.width)];
+  return { from, to, length: o.width, ...(w.bow && { via: [from, ...straights(w, 0, [o.at, o.at + o.width]).map((p) => p.to)] }) };
 };
 export const markOf = (lv: Level, part: Part): Partial<Mark> | undefined => part.kind === 'opening' ? lv.openings?.[part.i] : part.kind === 'wall' ? wallsOf(lv)[part.i]?.mark : undefined;
 const open = (m?: Partial<Mark>) => m?.sure === false && !m.checked;
@@ -70,8 +77,8 @@ const change = (b: Building, level: number, f: (lv: Level) => Partial<Level>): B
 function settle(before: Wall[], after: Wall[], openings: Opening[]): Opening[] {
   return openings.flatMap((o) => {
     const [w, v] = [before[o.wall], after[o.wall]];
-    if (w.from.join() === v.from.join() && w.to.join() === v.to.join()) return [o];
-    const s = along(v, on(w, o.at + o.width / 2)).s - o.width / 2;
+    if (w.from.join() === v.from.join() && w.to.join() === v.to.join() && w.bow === v.bow) return [o];
+    const s = along(v, pointOn(w, o.at + o.width / 2)).s - o.width / 2;
     return o.width > v.length + 1e-6 ? [] : [{ ...o, at: round(Math.max(0, Math.min(v.length - o.width, s))) }];
   });
 }
@@ -83,7 +90,8 @@ export function remove(b: Building, { level, kind, i }: Part): Building {
     if (kind === 'opening') return { openings: lv.openings!.filter((_, j) => j !== i) };
     const n = lv.outline.length;
     if (i < n) return {};
-    return { walls: lv.walls!.filter((_, j) => j !== i - n), openings: (lv.openings ?? []).filter((o) => o.wall !== i).map((o) => (o.wall > i ? { ...o, wall: o.wall - 1 } : o)) };
+    return { walls: lv.walls!.filter((_, j) => j !== i - n), openings: (lv.openings ?? []).filter((o) => o.wall !== i).map((o) => (o.wall > i ? { ...o, wall: o.wall - 1 } : o)),
+      ...(lv.curves && { curves: lv.curves.filter((c) => c.wall !== i).map((c) => (c.wall > i ? { ...c, wall: c.wall - 1 } : c)) }) };
   });
 }
 
@@ -111,12 +119,24 @@ export function moveWall(b: Building, { level, i }: Part, from: Point, to: Point
       return near([p[0] + u[0] * d, p[1] + u[1] * d]);
     };
     const walls = (lv.walls ?? []).map((w, j): NonNullable<Level['walls']>[number] => j === i - n ? [near(from), near(to), w[2] ?? b.wallThickness, YOU] : [follow(w[0], w[0], w[1]), follow(w[1], w[0], w[1]), ...(w.slice(2) as [number?, Mark?])]);
-    const next = { ...lv, outline, walls };
-    return { outline, walls, openings: settle(before, wallsOf(next), lv.openings ?? []), ...(i < n && lv.sheet && { sheet: { ...lv.sheet, outline: YOU } }) };
+    const curves = lv.curves?.map((c) => { const w = wallsOf({ ...lv, outline, walls, curves: undefined })[c.wall]; return { ...c, bow: Math.max(-w.length, Math.min(w.length, c.bow)) }; }); // a wall made shorter bends no further than it can
+    const next = { ...lv, outline, walls, ...(curves && { curves }) };
+    return { outline, walls, ...(curves && { curves }), openings: settle(before, wallsOf(next), lv.openings ?? []), ...(i < n && lv.sheet && { sheet: { ...lv.sheet, outline: YOU } }) };
   });
 }
 
 export const setThickness = (b: Building, { level, i }: Part, t: number): Building => change(b, level, (lv) => (!(t >= 0.03 && t <= 1.5) ? {} : i < lv.outline.length ? { sides: lv.outline.map((_, j) => (j === i ? round(t) : lv.sides?.[j] ?? b.wallThickness)) } : { walls: lv.walls!.map((w, j) => (j === i - lv.outline.length ? [w[0], w[1], round(t), YOU] : w)) }));
+
+/** Bend a wall: its middle stands `bow` metres to the left of the straight line from its start to its end, to the right when negative, and 0 makes it straight. */
+export function setBow(b: Building, { level, i }: Part, bow: number): Building {
+  return change(b, level, (lv) => {
+    const before = wallsOf(lv), { from, to, thickness: t = b.wallThickness } = before[i], L = dist(from, to), k = Math.max(-L, Math.min(L, round(bow)));
+    if (k && (circleOf({ from, to, bow: k })?.r ?? 0) <= t / 2 + 0.1) return {};
+    const curves = [...(lv.curves ?? []).filter((c) => c.wall !== i), ...(k ? [{ wall: i, bow: k }] : [])], n = lv.outline.length;
+    return { curves: curves.length ? curves : undefined, openings: settle(before, wallsOf({ ...lv, curves }), lv.openings ?? []),
+      ...(i >= n ? { walls: lv.walls!.map((w, j) => (j === i - n ? [w[0], w[1], w[2] ?? b.wallThickness, YOU] : w)) } : lv.sheet && { sheet: { ...lv.sheet, outline: YOU } }) };
+  });
+}
 
 /** Move an opening along its wall or change its size, keeping it on the wall and under the ceiling. A height a person gives is no longer assumed. */
 export function setOpening(b: Building, { level, i }: Part, next: { at?: number; width?: number; height?: number; sill?: number }): Building {
@@ -149,7 +169,7 @@ export function snap(lv: Level, p: Point, from?: Point, skip = -1, reach = 0.2):
   if (from) { const [dx, dy] = [Math.abs(p[0] - from[0]), Math.abs(p[1] - from[1])]; if (dy < 0.14 * dx) q = [p[0], from[1]]; else if (dx < 0.14 * dy) q = [from[0], p[1]]; }
   const hit = wallsOf(lv).map((w, i) => ({ w, i, ...nearest(w, q) })).filter(({ i, gap }) => i !== skip && gap < reach).sort((a, z) => a.gap - z.gap)[0];
   if (!hit) return near(q);
-  if (!from) return near(hit.at);
+  if (!from || hit.w.bow) return near(hit.at);
   // keep the drawn line's direction: meet the wall where that line crosses it
   const u = [q[0] - from[0], q[1] - from[1]], v = [hit.w.to[0] - hit.w.from[0], hit.w.to[1] - hit.w.from[1]], cross = u[0] * v[1] - u[1] * v[0];
   if (Math.abs(cross) < 0.3 * Math.hypot(...u) * Math.hypot(...v)) return near(q);

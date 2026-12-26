@@ -11,8 +11,8 @@ import FloorPlan, { keyOf, titleOf, type Picked } from './FloorPlan';
 import { Studio, useDark } from './ModelViewer';
 import { Pad, Rooms, startAt, useStill, Walker, Where, type Way } from './Walk';
 import SheetView, { nextAfter, type Tool } from './SheetView';
-import { extents, grounds, wallsOf, type Building, type Piece } from '@/lib/building';
-import { accept, ends, exists, floorsOf, heightOf, markOf, nameOf, partAt, remove, setOpening, setThickness, why, type Part } from '@/lib/edit';
+import { extents, grounds, outlineOf, pointOn, wallsOf, type Building, type Piece } from '@/lib/building';
+import { accept, ends, exists, floorsOf, heightOf, markOf, nameOf, partAt, remove, setBow, setOpening, setThickness, why, type Part } from '@/lib/edit';
 import Metres from './Metres';
 import { energyOf, toGbXml } from '@/lib/gbxml';
 import { doubtOf } from '@/lib/outlines';
@@ -25,6 +25,18 @@ import { workbook } from '@/lib/xlsx';
 import { download, slug } from '@/lib/save';
 
 type Controls = ComponentRef<typeof OrbitControls>;
+
+/** A piece with sloping sides: each flat face its own fan of triangles, so its edges stay sharp. */
+function Solid({ p, mat }: { p: Extract<Piece, { kind: 'solid' }>; mat: THREE.Material }) {
+  const geo = useMemo(() => {
+    const g = new THREE.BufferGeometry(), at = p.faces.flatMap((f) => f.slice(2).flatMap((_, k) => [f[0], f[k + 1], f[k + 2]])).flatMap((i) => { const [x, y, z] = p.points[i]; return [x, z, -y]; });
+    g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+    g.computeVertexNormals();
+    return g;
+  }, [p]);
+  useEffect(() => () => geo.dispose(), [geo]);
+  return <mesh geometry={geo} material={mat} castShadow receiveShadow />;
+}
 
 function Slab({ p, mat }: { p: Extract<Piece, { kind: 'slab' }>; mat: THREE.Material }) {
   const geo = useMemo(() => {
@@ -175,13 +187,15 @@ export type Reading = { src: (picture: number) => string; onSheet: boolean; setO
 
 /** The picked part in 3D: a see-through block that shows through the walls in front of it. */
 function Picked3D({ b, part }: { b: Building; part: Part }) {
-  const lv = b.levels[part.level], { from, to } = ends(lv, part), L = Math.hypot(to[0] - from[0], to[1] - from[1]), o = part.kind === 'opening' ? lv.openings![part.i] : null;
+  const lv = b.levels[part.level], { from, to, via = [from, to] } = ends(lv, part), o = part.kind === 'opening' ? lv.openings![part.i] : null;
   const t = (part.kind === 'maybe' ? lv.maybe![part.i][2] : wallsOf(lv)[o ? o.wall : part.i].thickness ?? b.wallThickness) + 0.08, [z, h] = o ? [o.sill ?? 0, o.height] : [0, lv.height];
   return (
-    <mesh position={[(from[0] + to[0]) / 2, floorsOf(b)[part.level] + z + h / 2, -(from[1] + to[1]) / 2]} rotation={[0, Math.atan2(to[1] - from[1], to[0] - from[0]), 0]} renderOrder={5}>
-      <boxGeometry args={[L + 0.04, h + 0.02, t]} />
-      <meshBasicMaterial color="#e0a800" transparent opacity={0.6} depthTest={false} toneMapped={false} />
-    </mesh>
+    <>{via.slice(1).map((q, i) => { const p = via[i]; return (
+      <mesh key={i} position={[(p[0] + q[0]) / 2, floorsOf(b)[part.level] + z + h / 2, -(p[1] + q[1]) / 2]} rotation={[0, Math.atan2(q[1] - p[1], q[0] - p[0]), 0]} renderOrder={5}>
+        <boxGeometry args={[Math.hypot(q[0] - p[0], q[1] - p[1]) + (via.length > 2 ? 0 : 0.04), h + 0.02, t]} />
+        <meshBasicMaterial color="#e0a800" transparent opacity={0.6} depthTest={false} toneMapped={false} />
+      </mesh>
+    ); })}</>
   );
 }
 
@@ -229,7 +243,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
     return {
       outside: std(c.outside ?? '#d6d1c7', 0.9),
       inside: std(c.inside ?? '#f1eee8', 0.85),
-      slab: std('#a8a39a', 0.9),
+      slab: std('#a8a39a', 0.9), roof: std('#8a5a48', 0.85),
       glass: new THREE.MeshStandardMaterial({ color: c.glass ?? '#4f6b7d', roughness: 0.04, metalness: 0.35, transparent: true, opacity: 0.6, envMapIntensity: 1.4 }),
       frame: std(c.frame ?? '#3b3f44', 0.45, 0.6),
       // ponytail: fittings share six fixed materials; per-item colours when a drawing gives them
@@ -237,7 +251,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
       stone: std('#cfcac0', 0.8), plant: std('#4d7a45', 0.9),
     };
   }, [colors]);
-  const matOf = (p: Exclude<Piece, { kind: 'slab' }>) => p.kind === 'thing' ? mats[p.mat ?? 'wood'] : p.kind === 'glass' ? mats.glass : p.kind === 'frame' ? mats.frame : p.exterior ? mats.outside : mats.inside;
+  const matOf = (p: Exclude<Piece, { kind: 'slab' | 'solid' }>) => p.kind === 'thing' ? mats[p.mat ?? 'wood'] : p.kind === 'glass' ? mats.glass : p.kind === 'frame' ? mats.frame : p.exterior ? mats.outside : mats.inside;
   useEffect(() => () => Object.values(mats).forEach((m) => m.dispose()), [mats]);
   const e = extents(b);
   const sun = sunFor(e);
@@ -247,11 +261,9 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
 
   // dimension labels on the ground-floor exterior walls, pushed 0.8 m outside the wall
   const ground = b.levels[0];
-  const ccw = ground.outline.reduce((s, [x, y], i) => { const [x2, y2] = ground.outline[(i + 1) % ground.outline.length]; return s + x * y2 - x2 * y; }, 0) > 0;
+  const edge = outlineOf(ground), ccw = edge.reduce((s, [x, y], i) => { const [x2, y2] = edge[(i + 1) % edge.length]; return s + x * y2 - x2 * y; }, 0) > 0;
   const labels = wallsOf(ground).filter((w) => w.exterior).map((w) => {
-    const [dx, dy] = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length];
-    const [nx, ny] = ccw ? [dy, -dx] : [-dy, dx];
-    const mx = (w.from[0] + w.to[0]) / 2 + nx * 0.8, my = (w.from[1] + w.to[1]) / 2 + ny * 0.8;
+    const [mx, my] = pointOn(w, w.length / 2, ccw ? -0.8 : 0.8);
     return { pos: [mx, (b.base ?? 0) + 0.02, -my] as [number, number, number], text: `${w.length.toFixed(2)} m` };
   });
 
@@ -297,6 +309,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
         <Crew run={`${b.name}|${b.levels.length}`} name={b.name}>{/* puts a new building up piece by piece */}
           {parts.map((p, i) => p.kind === 'slab'
             ? <Slab key={i} p={p} mat={mats.slab} />
+            : p.kind === 'solid' ? <Solid key={i} p={p} mat={p.of === 'wall' ? mats.outside : mats.roof} />
             : <mesh key={i} material={matOf(p)} position={p.center} rotation={[0, p.rotY, 0]} castShadow={p.kind !== 'glass'} receiveShadow>
                 <boxGeometry args={p.size} />
               </mesh>)}
@@ -315,7 +328,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
       </div>
 
       {walk && inside && spot ? <Where b={b} all={inside.all} spot={spot} still={still} /> : here && size ? (
-        <p className="sizes" role="status"><b>{nameOf(b.levels[here.level], here)}, <span className="num">{Math.hypot(size.to[0] - size.from[0], size.to[1] - size.from[1]).toFixed(2)} m</span></b>{plan === null && ` on ${b.levels[here.level].name}`}. {mark?.sure === false && !mark.checked && <><mark>To check</mark> </>}{why(b.levels[here.level], here)}{here.kind === 'opening' && ` ${heightOf(b.levels[here.level].openings![here.i]).replace(/^./, (c) => c.toUpperCase())}`}</p>
+        <p className="sizes" role="status"><b>{nameOf(b.levels[here.level], here)}, <span className="num">{size.length.toFixed(2)} m</span></b>{plan === null && ` on ${b.levels[here.level].name}`}. {mark?.sure === false && !mark.checked && <><mark>To check</mark> </>}{why(b.levels[here.level], here)}{here.kind === 'opening' && ` ${heightOf(b.levels[here.level].openings![here.i]).replace(/^./, (c) => c.toUpperCase())}`}</p>
       ) : onSheet && tool ? (
         <p className="sizes" role="status">{TOOLS[tool]}</p>
       ) : onSheet ? (
@@ -335,6 +348,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
             {here.kind === 'opening' && <Metres label="Height" value={b.levels[here.level].openings![here.i].height} onSet={(height) => reading!.onEdit(setOpening(b, here, { height }))} />}
             {here.kind === 'opening' && b.levels[here.level].openings![here.i].sill !== undefined && <Metres label="Sill" least={0} value={b.levels[here.level].openings![here.i].sill!} onSet={(sill) => reading!.onEdit(setOpening(b, here, { sill }))} />}
             {here.kind === 'wall' && <Metres label="Thickness" value={wallsOf(b.levels[here.level])[here.i].thickness ?? b.wallThickness} onSet={(t) => reading!.onEdit(setThickness(b, here, t))} />}
+            {here.kind === 'wall' && <Metres label="Curve" least={-50} title="How far its middle stands off the straight line between its two ends. 0 is a straight wall; a minus sign bends it the other way." value={wallsOf(b.levels[here.level])[here.i].bow ?? 0} onSet={(v) => reading!.onEdit(setBow(b, here, v))} />}
             {!onSheet && anySheet && b.levels[here.level].sheet && <button type="button" onClick={() => { setPlan(here.level); reading!.setOnSheet(true); }}>See it on the drawing</button>}
           </> : (
             <span className="pair" role="group" aria-label="Draw what is missing">
