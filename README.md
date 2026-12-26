@@ -52,7 +52,7 @@ The app has three pages, linked from the header. Switching pages never drops a m
 
 ### Buildings (`/buildings`)
 
-- **A building typed as measurements.** You describe the building as numbers in metres, in JSON (a plain text format for structured data): the outline of each floor, the inside walls (each may give its own thickness), the doors and windows (a door may say how it opens), the floor heights, and optionally the grid lines. Code in `lib/building.ts` turns those numbers into exact walls, glass, window frames and floor slabs. No AI is involved here, so nothing is guessed. Three samples are built in: a studio, a two-bedroom bungalow and a two-storey house.
+- **A building typed as measurements.** You describe the building as numbers in metres, in JSON (a plain text format for structured data): the outline of each floor, the inside walls (each may give its own thickness), which walls are curved (`curves`: the wall's number, and how far its middle stands out from the straight line between its ends), a pitched roof (`roof`: the heights of its eaves and its ridge, and which way the ridge runs), the doors and windows (a door may say how it opens), the floor heights, and optionally the grid lines. Code in `lib/building.ts` turns those numbers into exact walls, glass, window frames and floor slabs. No AI is involved here, so nothing is guessed. Three samples are built in: a studio, a two-bedroom bungalow and a two-storey house.
 - **Rooms.** Every space closed by walls is a room, listed with its area under its floor, and named from the labels in the numbers. A drawing's own room names and numbers are picked up from its text, with no AI. A room is measured to the inside faces of its walls, doorways closed; the floor's own area is measured inside the wall centrelines, so it is larger. Areas are exact for the numbers on the page. For a drawing they are only as good as the walls that were read: a missed wall turns two rooms into one, which then shows both names, and short notes inside a room can pass for its name.
 - **A floor plan with the rooms on it.** Switch the view from 3D to Plan to see one floor from above, to scale: walls at their thickness, windows, door openings, fittings, grid lines, and each room's number, name and area. Pick a room on the plan or in the list and it is marked in both. A room to check is highlighted in both. The plan can be made larger, and works with the arrow keys. A door is drawn with its swing when that is known, and as a gap when it is not.
 - **Room outlines as files.** Each floor's rooms download as `.dxf` (for CAD and space software) and `.geojson`, in metres from the building's own corner. The `.dxf` keeps fixed layers: `ROOM-OUTLINE`, `ROOM-HOLE`, `ROOM-NUMBER`, `ROOM-NAME` and `ROOM-AREA`. You choose whether rooms are measured to the inside faces of the walls or to their middle. Above each list, the page says what to check first and where: a space with two names or none, a room without a number, a label outside every room. Those rooms are marked in the list too, as with a highlighter. The two files are made in the browser, so they work in the static copy too.
@@ -496,7 +496,7 @@ This writes the demo clinic's `.ifc` file with a Uniclass code on every part and
 uv run --quiet tools/check_ifc.py
 ```
 
-This checks the `.ifc` writer on the three samples, the demo clinic and three harder buildings (thin inside walls with grid lines; three storeys over a basement; a room inside a room). Each file must pass IfcOpenShell's validator with the IFC2X3 rules, and read back as 3D at the right size and height, with every wall on its floor at its own thickness, every door and window inside its own hole, each grid line at its place with its name, and each room named, on its floor and as big as it says. It needs `pnpm install` first, because the rooms are worked out in `lib/rooms.ts`. The rooms have not been opened in Revit yet.
+This checks the `.ifc` writer on the four samples, the demo clinic and harder buildings (thin inside walls with grid lines; curved walls under a parapet; three storeys over a basement; a room inside a room). Each file must pass IfcOpenShell's validator with the IFC2X3 rules, and read back as 3D at the right size and height, with every wall on its floor at its own thickness, every door and window inside its own hole, each grid line at its place with its name, and each room named, on its floor and as big as it says. It needs `pnpm install` first, because the rooms are worked out in `lib/rooms.ts`. The rooms have not been opened in Revit yet.
 
 ```bash
 uv run --quiet tools/check_outlines.py
@@ -510,6 +510,7 @@ python3 tools/pdf_walls.py
 uv run --quiet tools/test_text_check.py
 uv run --quiet tools/test_drawings.py
 uv run --quiet tools/test_grids.py
+uv run --quiet tools/test_curves.py
 uv run --quiet tools/test_seen.py
 uv run --quiet tools/test_levels.py
 uv run --quiet tools/test_dxf.py
@@ -610,6 +611,7 @@ tools/read_lines.py             Reads a floor from the drawing's own lines, with
 tools/shut_in.py                The walls round the process that opens a PDF: no key, no network, limits
 tools/test_hostile.py           Damaged, oversized and trapped PDFs, and a program that tries to get out
 tools/test_grids.py             Odd grid names, a grid at an angle, and none
+tools/test_curves.py            Curved walls, with the doors and windows in them, as PDF and DXF
 tools/scale.py                  The scale of a plan, measured two ways, in metric or feet and inches
 tools/dxf_sheets.py             A DXF laid out as PDF pages, with its wall layers marked; tools/test_dxf.py checks it against the same buildings as PDFs
 tools/schedules.py              Door and window tags on a plan, and the schedules with their sizes
@@ -744,7 +746,7 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 
 **Buildings**
 
-- Straight walls and flat roofs only. A door whose swing is not known is an opening without a leaf, and sliding and folding doors have no leaf either. Furniture and fittings are simple boxes.
+- A roof is flat, or pitched with one ridge over the whole top floor: no hips and no valleys. The energy file takes a pitched roof as a flat one, and says so. Curved walls are parts of circles, and are read from a drawing only without AI, from its lines; a round end that stands out past the outermost grid line is cut off, and flagged. The pitch of a roof is never read from a drawing. Both were checked on made-up drawings only. A door whose swing is not known is an opening without a leaf, and sliding and folding doors have no leaf either. Furniture and fittings are simple boxes.
 - The ground around a building is cut out by its bounding box (the smallest rectangle that holds the whole plan), so an L-shaped plan leaves bare ground in its inner corner.
 
 **Drawings**

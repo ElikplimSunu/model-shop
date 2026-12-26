@@ -1,8 +1,9 @@
 // What changed between two issues of a drawing set: two readings laid on each other by their grid letters, wall by wall.
-import { onPaper, wallsOf, type Building, type Level, type Opening, type Point } from './building.ts';
+import { nearest } from './edit.ts';
+import { circleOf, lengthOf, onPaper, pointOn, wallsOf, type Building, type Level, type Opening, type Point } from './building.ts';
 import type { Cell, Table } from './xlsx.ts';
 
-type Line = { from: Point; to: Point };
+type Line = { from: Point; to: Point; bow?: number };
 export type Change = {
   what: 'added' | 'removed' | 'moved' | 'changed'; kind: 'wall' | 'door' | 'window' | 'floor';
   level: number; // the floor of the later building; for a floor that is gone, the one now nearest to its place
@@ -15,26 +16,26 @@ const REACH = 2; // a wall or door that went further than this is one removed an
 
 const sub = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]], add = (a: Point, b: Point): Point => [a[0] + b[0], a[1] + b[1]];
 const dot = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1], dist = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-const middle = ({ from, to }: Line): Point => [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+const middle = (w: Line): Point => pointOn(w, lengthOf(w) / 2);
 const median = (v: number[]) => [...v].sort((a, z) => a - z)[Math.floor(v.length / 2)];
 const m = (v: number) => `${v.toFixed(2)} m`, mm = (v: number) => Math.round(v * 1000);
 /** A move in words, as it looks on the sheet. */
 const way = ([x, y]: Point) => [Math.abs(x) >= 0.02 && `${m(Math.abs(x))} to the ${x > 0 ? 'right' : 'left'}`, Math.abs(y) >= 0.02 && `${m(Math.abs(y))} ${y > 0 ? 'up' : 'down'}`].filter(Boolean).join(' and ');
 
 type Wall = Line & { t: number; out: boolean; L: number; u: Point };
-const wall = (from: Point, to: Point, t: number, out: boolean): Wall => { const L = dist(from, to); return { from, to, t, out, L, u: L ? [(to[0] - from[0]) / L, (to[1] - from[1]) / L] : [1, 0] }; };
+const wall = (from: Point, to: Point, t: number, out: boolean, bow?: number): Wall => { const L = dist(from, to); return { from, to, t, out, ...(bow && { bow }), L, u: L ? [(to[0] - from[0]) / L, (to[1] - from[1]) / L] : [1, 0] }; };
 const off = (w: Wall, p: Point) => { const d = sub(p, w.from); return d[1] * w.u[0] - d[0] * w.u[1]; }; // metres to the left of the wall's line
 const s = (w: Wall, p: Point) => dot(sub(p, w.from), w.u); // metres along it
 const parallel = (a: Wall, b: Wall) => Math.abs(a.u[0] * b.u[1] - a.u[1] * b.u[0]) < 0.03;
 const lap = (a: Wall, b: Wall) => { const [p, q] = [s(a, b.from), s(a, b.to)]; return Math.min(a.L, Math.max(p, q)) - Math.max(0, Math.min(p, q)); };
-const gap = (w: Wall, p: Point) => { const k = Math.max(0, Math.min(w.L, s(w, p))); return dist(add(w.from, [w.u[0] * k, w.u[1] * k]), p); };
+const gap = (w: Wall, p: Point) => { if (w.bow) return nearest(w, p).gap; const k = Math.max(0, Math.min(w.L, s(w, p))); return dist(add(w.from, [w.u[0] * k, w.u[1] * k]), p); };
 
 /** A floor's walls, moved by `by`. Pieces of one wall in a row count as one, because a reader may cut it at a crossing and may not. */
 function walls(b: Building, lv: Level, by: Point): Wall[] {
-  const all = wallsOf(lv).filter((w) => w.length > 0.01).map((w) => wall(add(w.from, by), add(w.to, by), w.thickness ?? b.wallThickness, w.exterior));
+  const all = wallsOf(lv).filter((w) => w.length > 0.01).map((w) => wall(add(w.from, by), add(w.to, by), w.thickness ?? b.wallThickness, w.exterior, w.bow));
   for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
     const [a, c] = [all[i], all[j]];
-    if (a.out !== c.out || Math.abs(a.t - c.t) > 0.005 || !parallel(a, c) || Math.abs(off(a, c.from)) > 0.02 || Math.abs(off(a, c.to)) > 0.02 || lap(a, c) < -0.02) continue;
+    if (a.bow || c.bow || a.out !== c.out || Math.abs(a.t - c.t) > 0.005 || !parallel(a, c) || Math.abs(off(a, c.from)) > 0.02 || Math.abs(off(a, c.to)) > 0.02 || lap(a, c) < -0.02) continue;
     const ends = [a.from, a.to, c.from, c.to].sort((p, q) => s(a, p) - s(a, q));
     all[i] = wall(ends[0], ends[3], a.t, a.out); all.splice(j, 1); i = -1; break;
   }
@@ -46,7 +47,7 @@ function holes(b: Building, lv: Level, by: Point, hosts: Wall[]): Hole[] {
   const raw = wallsOf(lv);
   return (lv.openings ?? []).flatMap((o) => {
     const w = raw[o.wall]; if (!w?.length) return [];
-    const at = (k: number): Point => add(by, [w.from[0] + ((w.to[0] - w.from[0]) * k) / w.length, w.from[1] + ((w.to[1] - w.from[1]) * k) / w.length]);
+    const at = (k: number): Point => add(by, pointOn(w, k));
     const line = { from: at(o.at), to: at(o.at + o.width) }, c = middle(line);
     const host = hosts.reduce((best, h) => (gap(h, c) + (h.out === w.exterior ? 0 : 1) < gap(best, c) + (best.out === w.exterior ? 0 : 1) ? h : best), hosts[0]);
     return [{ ...line, o, door: o.kind === 'door' || (o.kind === undefined && o.sill === undefined), t: w.thickness ?? b.wallThickness, host }];
@@ -86,9 +87,13 @@ function floor(before: Building, a: Level, after: Building, b: Level, by: Point,
     out.push({ what: 'changed', kind: 'wall', level, text: `${name(q)} is ${m(Math.abs(q.L - p.L))} ${q.L > p.L ? 'longer' : 'shorter'}`, was: p, now: q });
   }
   for (const [p, q] of [...same, ...stretched, ...moved]) if (Math.abs(p.t - q.t) > 0.01) out.push({ what: 'changed', kind: 'wall', level, text: `${name(q)}: ${mm(p.t)} mm thick, now ${mm(q.t)} mm`, was: p, now: q });
+  for (const [p, q] of [...same, ...stretched, ...moved]) {
+    const was = (p.bow ?? 0) * (dot(p.u, q.u) > 0 ? 1 : -1), now = q.bow ?? 0, r = (w: Wall) => m(circleOf(w)!.r); // the same bend drawn from the other end has the other sign
+    if (Math.abs(was - now) >= LEAST) out.push({ what: 'changed', kind: 'wall', level, text: `${name(q)}: ${was ? `curved, radius ${r(p)}` : 'straight'}, now ${now ? `curved, radius ${r(q)}` : 'straight'}`, was: p, now: q });
+  }
   const [gone, fresh] = left();
-  for (const p of gone) out.push({ what: 'removed', kind: 'wall', level, text: `${name(p)} removed, ${m(p.L)} long${carried(H, p)}`, was: p });
-  for (const q of fresh) out.push({ what: 'added', kind: 'wall', level, text: `${name(q)} added, ${m(q.L)} long${carried(G, q)}`, now: q });
+  for (const p of gone) out.push({ what: 'removed', kind: 'wall', level, text: `${name(p)} removed, ${m(lengthOf(p))} long${carried(H, p)}`, was: p });
+  for (const q of fresh) out.push({ what: 'added', kind: 'wall', level, text: `${name(q)} added, ${m(lengthOf(q))} long${carried(G, q)}`, now: q });
 
   // doors and windows: where each should be if it went with its wall. Those of a wall that came or went are told with it.
   const [hs, gs] = [H.filter((h) => twin.has(h.host)), G.filter((g) => back.has(g.host))];
@@ -111,9 +116,10 @@ function floor(before: Building, a: Level, after: Building, b: Level, by: Point,
   const [ph, pg] = [new Set(pairs.map((p) => p[0])), new Set(pairs.map((p) => p[1]))];
   for (const h of hs) if (!ph.has(h)) out.push({ what: 'removed', kind: h.door ? 'door' : 'window', level, text: `${call(h)} removed, ${m(h.o.width)} wide`, was: h });
   for (const g of gs) if (!pg.has(g)) out.push({ what: 'added', kind: g.door ? 'door' : 'window', level, text: `${call(g)} added, ${m(g.o.width)} wide`, now: g });
-  return out.map((c) => ({ ...c, ...(c.was && { was: { from: c.was.from, to: c.was.to, t: c.was.t } }), ...(c.now && { now: { from: c.now.from, to: c.now.to, t: c.now.t } }) }));
+  return out.map((c) => ({ ...c, ...(c.was && { was: only(c.was) }), ...(c.now && { now: only(c.now) }) }));
 }
 
+const only = ({ from, to, t, bow }: Line & { t: number }) => ({ from, to, t, ...(bow && { bow }) });
 const plain = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 /** Everything that changed from `before` to `after`, in the later building's metres. */

@@ -25,6 +25,8 @@ from reportlab.pdfgen.canvas import Canvas
 from shapely import unary_union
 from shapely.geometry import LineString, Point, Polygon
 
+from curves import Curve
+
 W, H = 594 * mm, 420 * mm  # A2, landscape
 WALL, THIN, GRID = 0.6, 0.25, 0.2  # line weights in points: cut walls heavy, everything else light
 LEFT, TOP, AWAY, BUBBLE = 25 * mm, 30 * mm, 42 * mm, 5 * mm  # the bubbles' distance from the sheet's edge and from the plan; their radius
@@ -120,7 +122,8 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
         in_pens(c, how['pens'])
     k = 1000 * mm / scale  # points per metre
     walls = walls_of(b, lv)
-    pts = [p for l in b['levels'] for p in l['outline']]
+    curves = {c['wall']: Curve(*walls[c['wall']][:2], c['bow']) for c in lv.get('curves') or []}
+    pts = [p for l in b['levels'] for p in l['outline']] + [w.at(w.length * i / 24) for w in curves.values() for i in range(25)]
     x0, y0, x1, y1 = min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)
     P = lambda x, y: (LEFT + AWAY + (x - x0) * k, H - TOP - AWAY - (y1 - y) * k)
 
@@ -136,13 +139,21 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
 
     c.layer = 'A-DOOR'
     # walls: the union of their bodies less the openings, each edge its own line, as CAD programs export them
-    body = unary_union([strip(a, *along(a, z)[:2], -t / 2, along(a, z)[2] + t / 2, t / 2) for a, z, t in walls])
+    body = unary_union([Polygon(curves[i].strip(-t / 2, curves[i].length + t / 2, t / 2)) if i in curves else strip(a, *along(a, z)[:2], -t / 2, along(a, z)[2] + t / 2, t / 2) for i, (a, z, t) in enumerate(walls)])
+    def arc(w, s0, s1, d, wide):  # along a curved wall, d to its left
+        (x, y), q = P(*w.c), (w.r + w.side * d) * k
+        c.setLineWidth(wide); c.setDash([]); c.arc(x - q, y - q, x + q, y + q, math.degrees(w.angle(s0)), math.degrees(w.angle(s1) - w.angle(s0)))
     busy = unary_union([body.buffer(-0.01)] + [Polygon(corners(f)) for f in lv.get('fixtures') or []])
     holes, sides = [], {}
     for i, o in enumerate(lv.get('openings') or []):
         a, z, t = walls[o['wall']]
         u, v, _ = along(a, z)
-        holes.append(strip(a, u, v, o['at'], o['at'] + o['width'], t / 2 + 0.01))
+        bent = curves.get(o['wall'])
+        if bent:  # a door in a curved wall is flat, from jamb to jamb
+            p, q = bent.at(o['at']), bent.at(o['at'] + o['width'])
+            u, v, _ = along(p, q)
+            a = p[0] - u[0] * o['at'], p[1] - u[1] * o['at']
+        holes.append(Polygon(bent.strip(o['at'], o['at'] + o['width'], t / 2 + 0.01)) if bent else strip(a, u, v, o['at'], o['at'] + o['width'], t / 2 + 0.01))
         Q = lambda s, d: (a[0] + u[0] * s + v[0] * d, a[1] + u[1] * s + v[1] * d)
         s0, s1 = o['at'], o['at'] + o['width']
         if o.get('kind') == 'door' or 'sill' not in o:
@@ -176,15 +187,27 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
         else:
             c.layer = 'A-GLAZ'
             for d in (-t / 2, -0.02, 0.02, t / 2):
-                line(Q(s0, d), Q(s1, d), THIN)
+                arc(bent, s0, s1, d, THIN) if bent else line(Q(s0, d), Q(s1, d), THIN)
             c.layer = 'A-DOOR'
     c.layer = 'A-WALL'
     cut = body.difference(unary_union(holes)) if holes else body
     for poly in getattr(cut, 'geoms', [cut]):
         for ring in (poly.exterior, *poly.interiors):
             q = list(ring.simplify(1e-6).coords)
+            face = lambda p, r: next(((w, d) for i, w in curves.items() for d in (walls[i][2] / 2, -walls[i][2] / 2) if math.dist(p, r) < 0.1 and all(abs(math.dist(w.c, e) - w.r - w.side * d) < 1e-6 for e in (p, r))), None)
+            runs = []  # the short pieces of a curve's face, put together again as one arc
             for p, r in zip(q, q[1:]):
-                line(p, r, heavy)
+                f = face(p, r)
+                if f and runs and runs[-1][0] == f and math.dist(runs[-1][2], p) < 1e-9:
+                    runs[-1][2], runs[-1][3] = r, runs[-1][3] + math.dist(p, r)
+                else:
+                    runs.append([f, p, r, math.dist(p, r)])
+            for f, p, r, _ in runs:
+                if not f:
+                    line(p, r, heavy); continue
+                w, d = f
+                arc(w, w.along(p)[0], w.along(r)[0], d, heavy)
+
     def lines_in(area, w):
         for g in getattr(area, 'geoms', [area]):
             if g.geom_type == 'LineString' and g.length > 0.01:
@@ -232,6 +255,11 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
         if o.get('tag') and how.get('tags', True) and not (how.get('every') and i % how['every'] == 2):
             a, z, t = walls[o['wall']]
             u, v, _ = along(a, z)
+            if o['wall'] in curves:
+                w = curves[o['wall']]
+                p, q = w.at(o['at']), w.at(o['at'] + o['width'])
+                u, v, _ = along(p, q)
+                a = p[0] - u[0] * o['at'], p[1] - u[1] * o['at']
             s, d = o['at'] + o['width'] / 2, -sides.get(i, 1) * (t / 2 + 0.28)
             if o.get('kind') != 'door' and Polygon(lv['outline']).contains(Point(a[0] + u[0] * s + v[0] * d, a[1] + u[1] * s + v[1] * d)):
                 d = -d

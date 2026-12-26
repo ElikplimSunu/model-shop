@@ -1,6 +1,6 @@
 // The rooms, floors, doors and windows of a building as COBie tables (version 2.4, the sheets and columns of the US National BIM Standard).
 // COBie wants a word in every column, so what a drawing does not say (maker, serial number, warranty) is "n/a", for the owner's team to fill in.
-import { wallsOf, type Building, type Level, type Opening, type Point } from './building.ts';
+import { pointOn, wallsOf, type Building, type Level, type Opening } from './building.ts';
 import { roomCode, titleOf, type Codes, type PartKind } from './codes.ts';
 import { holds, roomsOf, type Room } from './rooms.ts';
 import type { Cell, Table } from './xlsx.ts';
@@ -34,8 +34,8 @@ function namer() {
 
 /** The rooms on the two sides of a door or window, looked for just past the faces of its wall. */
 function beside(b: Building, lv: Level, o: Opening, rooms: Room[]): number[] {
-  const w = wallsOf(lv)[o.wall], u = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length], s = o.at + o.width / 2, d = (w.thickness ?? b.wallThickness) / 2 + 0.1;
-  return [d, -d].flatMap((k) => { const p: Point = [w.from[0] + u[0] * s - u[1] * k, w.from[1] + u[1] * s + u[0] * k], i = rooms.findIndex((r) => holds(r, p)); return i < 0 ? [] : [i]; });
+  const w = wallsOf(lv)[o.wall], s = o.at + o.width / 2, d = (w.thickness ?? b.wallThickness) / 2 + 0.1;
+  return [d, -d].flatMap((k) => { const p = pointOn(w, s, k), i = rooms.findIndex((r) => holds(r, p)); return i < 0 ? [] : [i]; });
 }
 
 /** The COBie workbook's sheets. `by` is the email of whoever hands it over: COBie puts it on every row. `on` is when. */

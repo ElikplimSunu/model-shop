@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { area, extents, grounds, leavesOf, pieces, pretty, problems, SAMPLES, wallsOf, type Piece, type Point } from './building';
 
-type Box = Exclude<Piece, { kind: 'slab' }>;
+type Box = Exclude<Piece, { kind: 'slab' | 'solid' }>;
 
 /** World-space bounds of a set of boxes (rotated about y). */
 function bounds(boxes: Box[]) {
@@ -82,7 +82,7 @@ describe('building from numbers', () => {
   });
 
   it('reports the outside height up to the top of the roof', () => {
-    for (const b of SAMPLES) {
+    for (const b of SAMPLES.filter((s) => !s.roof)) { // a pitched one: curves.test.ts
       const roof = pieces(b).find((p) => p.kind === 'slab' && p.roof) as Extract<Piece, { kind: 'slab' }>;
       near(extents(b).height, roof.y + roof.thickness);
     }
@@ -122,7 +122,7 @@ describe('building from numbers', () => {
   it('puts a parapet round the roof with a glass balustrade on top, both lifted with the roof', () => {
     const b = { ...studio, parapet: 1.2, balustrade: 0.94 };
     const roofTop = extents(b).height; // 2.9
-    const parapet = pieces(b).filter((p): p is Box => p.kind !== 'slab' && !!p.roof);
+    const parapet = pieces(b).filter((p): p is Box => p.kind !== 'slab' && p.kind !== 'solid' && !!p.roof);
     const solid = parapet.filter((p) => p.kind === 'wall'), glass = parapet.filter((p) => p.kind === 'glass');
     expect(solid).toHaveLength(4);
     expect(glass).toHaveLength(4);

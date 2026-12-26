@@ -1,7 +1,7 @@
 // The rooms of a level, worked out from its walls: what is left of the floor once every wall is cut away.
 // Its own file, so lib/building.ts keeps no dependency. The .ts ending lets tools/check_ifc.py run this with plain node.
 import { booleanOpDWithPolyTree, ClipType, FillRule, pointInPolygonD, PointInPolygonResult, PolyTreeD, type PolyPathD } from 'clipper2-ts';
-import { area, wallsOf, type Building, type Level, type Point, type Wall } from './building.ts';
+import { area, outlineOf, pointOn, runOf, straights, wallsOf, type Building, type Level, type Point, type Wall } from './building.ts';
 
 /** How a room is measured, doorways closed: to the inside faces of its walls, or to the middle of them. */
 export type Rule = 'faces' | 'centres';
@@ -37,7 +37,7 @@ function toCentres(ring: Point[], walls: Wall[], t: number): Point[] {
     const q = ring[(i + 1) % ring.length], n = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, near = (a: number, b: number) => Math.abs(a - b) < 1e-5;
     let by = 0;
     for (const w of walls) {
-      const h = (w.thickness ?? t) / 2, [r0, r1] = w.run ?? [h, h], u = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length];
+      const h = (w.thickness ?? t) / 2, [r0, r1] = runOf(w, t), u = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length];
       const [a, z] = [p, q].map(([x, y]) => [(x - w.from[0]) * u[0] + (y - w.from[1]) * u[1], (y - w.from[1]) * u[0] - (x - w.from[0]) * u[1]]); // along the wall, and off its middle
       const m = (a[0] + z[0]) / 2;
       if (near(Math.abs(a[1]), h) && near(a[1], z[1]) && m > -r0 && m < w.length + r1) { by = h; break; } // its side
@@ -73,14 +73,12 @@ export const holds = (r: { outline: Point[]; holes: Point[][] }, p: Point) => po
   && !r.holes.some((h) => pointInPolygonD(at2(p), path(h), 6) === PointInPolygonResult.IsInside);
 
 export function roomsOf(b: Building, lv: Level, rule: Rule = 'faces'): Room[] {
-  const all = wallsOf(lv).filter((w) => w.length > 0);
+  const all = wallsOf(lv).filter((w) => w.length > 0).flatMap((w) => straights(w, b.wallThickness));
   const walls = all.map((w) => { // each wall's body, run on at both ends to close its corners, like the 3D view's
-    const h = (w.thickness ?? b.wallThickness) / 2, u = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length];
-    const at = (s: number, d: number): Point => [w.from[0] + u[0] * s - u[1] * d, w.from[1] + u[1] * s + u[0] * d];
-    const [r0, r1] = w.run ?? [h, h];
+    const h = (w.thickness ?? b.wallThickness) / 2, at = (s: number, d: number) => pointOn(w, s, d), [r0, r1] = runOf(w, b.wallThickness);
     return [at(-r0, -h), at(w.length + r1, -h), at(w.length + r1, h), at(-r0, h)];
   });
-  const found = shapes([lv.outline], walls, FillRule.NonZero).filter((s) => net(s) >= MIN).map((s): Room => {
+  const found = shapes([outlineOf(lv)], walls, FillRule.NonZero).filter((s) => net(s) >= MIN).map((s): Room => {
     const [outline, holes] = s;
     const inside = (lv.rooms ?? []).filter(({ at }) => holds({ outline, holes }, at));
     const join = (parts: (string | undefined)[]) => parts.filter(Boolean).join(' + ') || null; // two labels in one space: open plan, or a wall is missing

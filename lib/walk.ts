@@ -1,7 +1,7 @@
 // Walking through a building at eye height: where a person can stand, what stops them, and how stairs lead from floor to floor.
 // No drawing here, so lib/walk.test.ts can walk every room of a building without a browser.
 import { FillRule, pointInPolygonD, PointInPolygonResult } from 'clipper2-ts';
-import { grounds, pieces, type Building, type Fixture, type Piece, type Point } from './building.ts';
+import { grounds, outlineOf, pieces, type Building, type Fixture, type Piece, type Point } from './building.ts';
 import { roomsOf, shapes, type Room } from './rooms.ts';
 
 export const EYE = 1.6; // metres above the feet
@@ -47,10 +47,10 @@ export function openPieces(b: Building): Piece[] {
 
 /** Everything that can be stood on or walked into. */
 export function placeOf(b: Building): Place {
-  const all = openPieces(b), xs = b.levels.flatMap((l) => l.outline);
+  const all = openPieces(b), xs = b.levels.flatMap(outlineOf);
   const lo = [0, 1].map((k) => Math.min(...xs.map((p) => p[k]))), hi = [0, 1].map((k) => Math.max(...xs.map((p) => p[k])));
   const reach = Math.max(hi[0] - lo[0], hi[1] - lo[1]) / 2 + FAR;
-  const boxes = all.flatMap((p): Box[] => (p.kind === 'slab' ? [] : [{ c: [p.center[0], -p.center[2]], u: [Math.cos(p.rotY), Math.sin(p.rotY)], half: [p.size[0] / 2, p.size[2] / 2], low: p.center[1] - p.size[1] / 2, top: p.center[1] + p.size[1] / 2 }]));
+  const boxes = all.flatMap((p): Box[] => (p.kind === 'slab' || p.kind === 'solid' ? [] : [{ c: [p.center[0], -p.center[2]], u: [Math.cos(p.rotY), Math.sin(p.rotY)], half: [p.size[0] / 2, p.size[2] / 2], low: p.center[1] - p.size[1] / 2, top: p.center[1] + p.size[1] / 2 }]));
   const near: Place['near'] = new Map(); // what is in or beside each metre of the plan, so that a step does not look at the whole building
   for (const b of boxes) {
     const [ex, ey] = [0, 1].map((k) => Math.abs(b.u[k]) * b.half[0] + Math.abs(b.u[1 - k]) * b.half[1] + R);

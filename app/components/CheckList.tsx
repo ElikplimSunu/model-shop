@@ -8,7 +8,7 @@ import { useAccount } from '../account';
 import Metres from './Metres';
 import { download, slug } from '@/lib/save';
 
-const long = (b: Building, p: Part) => { const { from, to } = ends(b.levels[p.level], p); return Math.hypot(to[0] - from[0], to[1] - from[1]).toFixed(2); };
+const long = (b: Building, p: Part) => ends(b.levels[p.level], p).length.toFixed(2);
 export const openCount = (b: Building) => b.levels.reduce((n, lv, i) => n + toCheck(lv, i).length, 0);
 const all = (b: Building) => b.levels.flatMap((lv, level) => [...wallsOf(lv).map((_, i): Part => ({ level, kind: 'wall', i })), ...(lv.openings ?? []).map((_, i): Part => ({ level, kind: 'opening', i }))]);
 
