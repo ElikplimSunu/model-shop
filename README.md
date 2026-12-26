@@ -15,9 +15,9 @@ The heavy AI work runs on rented GPUs (graphics cards that do the maths for AI m
 
 ![The Objects page: a typed description becomes a picture, the picture is approved, and it becomes a 3D model](docs/media/words-to-3d.gif)
 
-**A building from its measurements** (or from its CAD drawings, read by Claude)
+**A drawing becomes a building** (read by Claude, or on your own computer with no AI)
 
-![The Buildings page: the sample studio, bungalow and two-storey house, each built in 3D at true size from its measurements, with wall lengths labelled](docs/media/buildings.gif)
+![The Buildings page: what was read from a clinic's drawing lies over the plan, the clinic turns in 3D at true size, its roof is lifted, its rooms are measured, and a scan of the floor shows one wall that was built elsewhere](docs/media/buildings.gif)
 
 ## Contents
 
@@ -141,6 +141,7 @@ A DXF is first laid out as PDF pages (`tools/dxf_sheets.py`): each paper sheet t
 2. **Find each floor (no AI).** From the PDF's text layer (the real, selectable text inside a PDF, as opposed to a picture of text) it finds the grid bubbles (the lettered and numbered circles at the ends of the structural grid lines) and the dimension numbers written between them, and measures the scale from those. The scale written on the sheet is never trusted. Lines put in between later (B.1, A') are read too. A plan drawn at an angle on its sheet is turned until its grid is straight. A building with no grid at all is measured from its dimension lines and placed by the outer faces of its left and bottom walls; with several floors, that is listed as something to check. It also reads each floor's level mark, such as +2.80.
    - **Heights.** Sections and elevations mark the level of each storey (`5.100 (1F)`, `+3.20 FIRST FLOOR`). `tools/levels.py` reads those marks and gives each floor its level and its height, up to the roof. Two drawings that disagree are listed, and the plan's own mark is kept. On an elevation the marks also give the scale upwards, so a window or a door found there by its width gets its real sill and head, if the schedule does not already give them.
    - **Words that are shapes.** Many programs export text as outlines, so the file holds no text at all. A small text recogniser (PP-OCRv6, about 30 MB, installed with the reader) then reads every page on this computer, in 5 to 20 seconds a page (`tools/see_text.py`). A misread digit would make a building of the wrong size, so the numbers are believed only when a row of dimensions adds up to the total written beside it, at the scale measured. Otherwise the floor is left out and the page says which sum failed. Room names and tags have no such check, and are listed as something to look at.
+   - **Scans.** A page that is one big picture is levelled first: turned straight, its folds and shadows evened out, its specks taken off. Then its lines are traced (`tools/scans.py`), its words are recognised as above, and from there on it is read like any other drawing. A scan too coarse to read is refused. Every wall, door and window from a scan is marked to be checked.
 3. **Wait for you.** The page lists the floors found, with an estimated price, and waits for you to choose, for as long as you like. Nothing costly starts unseen.
 4. **Walls, doors and windows.** One Claude reading per floor, given the floor's picture plus the measured grid and scale.
 5. **How doors open, and their sizes (no AI).** The hinge and the side a door opens to come from its swing, the quarter circle drawn beside it. A tag next to a door or window, such as D4, is looked up in the door or window schedule (a ruled table of tags and sizes), and the schedule's sizes win. The page lists where the two disagree, and tags with no door or window beside them. A door with no swing drawn is marked as not known, never guessed.
@@ -520,13 +521,14 @@ uv run --quiet tools/test_drawings.py
 uv run --quiet tools/test_grids.py
 uv run --quiet tools/test_curves.py
 uv run --quiet tools/test_seen.py
+uv run --quiet tools/test_scans.py
 uv run --quiet tools/test_levels.py
 uv run --quiet tools/test_dxf.py
 uv run --quiet tools/test_models.py
 uv run --quiet tools/test_hostile.py
 ```
 
-These check the drawing reader's free steps: pairing lines into walls, stopping a PDF whose numbers are not text, and, on the demo clinic's own drawings, finding the grid lines, scale and levels and measuring every inside wall to within 2 cm of its place and 5 mm of its thickness. Then the whole clinic is read from its lines alone and every wall, door, window, room name and room number must come back, with none extra. `test_grids.py` does the same with odd grid names, with the plan at three angles on its sheet, and with no grid. The last one runs the whole reader with a stand-in for the AI model, so everything around the model is tested. No key, no cost.
+These check the drawing reader's free steps: pairing lines into walls, stopping a PDF whose numbers are not text, and, on the demo clinic's own drawings, finding the grid lines, scale and levels and measuring every inside wall to within 5 mm of its place and of its thickness. Then the whole clinic is read from its lines alone and every wall, door, window, room name and room number must come back, with none extra. `test_scans.py` turns drawings into scans (askew, folded, grainy, unevenly lit), reads them, and checks that every part comes back marked to be looked at. `test_grids.py` does the same as the clinic's test with odd grid names, with the plan at three angles on its sheet, and with no grid. The last one runs the whole reader with a stand-in for the AI model, so everything around the model is tested. No key, no cost.
 
 ```bash
 pnpm exec vitest run
@@ -623,6 +625,7 @@ tools/test_curves.py            Curved walls, with the doors and windows in them
 tools/scale.py                  The scale of a plan, measured two ways, in metric or feet and inches
 tools/dxf_sheets.py             A DXF laid out as PDF pages, with its wall layers marked; tools/test_dxf.py checks it against the same buildings as PDFs
 tools/schedules.py              Door and window tags on a plan, and the schedules with their sizes
+tools/scans.py                  Lines traced from a scanned drawing; tools/pretend_scan.py makes a scan of a drawing to test it on
 tools/pdf_walls.py              Walls measured from the drawing's own lines, with a self-check
 benchmark/                      Made-up drawings in eight styles with exact answers, and our reader's results
 lib/quantities.ts               The building counted and measured, as tables; lib/xlsx.ts writes them as a spreadsheet
@@ -757,12 +760,12 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 
 **Buildings**
 
-- A roof is flat, pitched with one ridge over the whole top floor, or hipped: every wall has a slope, all equally steep, with a valley where two wings meet. A hipped roof needs a top floor with straight walls and square corners. Two gabled wings that meet are not possible yet. In the energy file the space under a pitched roof is an unheated room of its own. Curved walls are parts of circles, and are read from a drawing only without AI, from its lines; a round end that stands out past the outermost grid line is cut off, and flagged. The pitch of a roof is never read from a drawing. Both were checked on made-up drawings only. A door whose swing is not known is an opening without a leaf, and sliding and folding doors have no leaf either. Furniture and fittings are simple boxes.
+- A roof is flat, pitched with one ridge over the whole top floor, or hipped: every wall has a slope, all equally steep, with a valley where two wings meet. A hipped roof needs a top floor with straight walls and square corners. Two gabled wings that meet are not possible yet. In the energy file the space under a pitched roof is an unheated room of its own. Curved walls are parts of circles, and are read from a drawing only without AI, from its lines; a round end that stands out past the outermost grid line is read whole, and flagged to be looked at. The pitch of a roof is never read from a drawing. Both were checked on made-up drawings only. A door whose swing is not known is an opening without a leaf, and sliding and folding doors have no leaf either. Furniture and fittings are simple boxes.
 - The ground around a building is cut out by its bounding box (the smallest rectangle that holds the whole plan), so an L-shaped plan leaves bare ground in its inner corner.
 
 **Drawings**
 
-- Only DXF files and PDFs exported from CAD. In a PDF whose text was turned into shapes the words are recognised first (up to 40 pages), and a floor is left out when no row of its dimensions adds up. A scan is refused without AI, because it has no lines to measure walls from; with AI it has not been tried on a real one.
+- DXF files, PDFs exported from CAD, and scans. In a PDF whose text was turned into shapes the words are recognised first (up to 40 pages), and a floor is left out when no row of its dimensions adds up. A scan can be read without AI (step 2 of the drawing reader), but only made-up scans have been tried: 0.82 on the 64 benchmark drawings against 0.97 for the same drawings as CAD files. Many doors drawn without a swing are missed, and so are thin or pale walls. The sheet has to be flat and the right way up or on its side: no phone photo, no sheet upside down, and 200 dots per inch or more. With AI, no real scan has been tried either.
 - The scale comes from the dimensions written on the plan, in millimetres, centimetres, metres, or feet and inches: from the numbers between grid lines and, separately, from the numbers on the dimension lines. When the two disagree the page says so and the floor is left unticked. A plan with neither gets a warning and is left unticked too.
 - A floor whose level neither its plan nor a section or elevation gives is placed between its neighbours: a guess, and the page says so. So is a door or window height that no schedule and no elevation gives: the usual one stands in, marked as assumed in the app, the spreadsheet and the `.ifc`. Heights inside the building are never taken from an elevation, which does not show them.
 - Readings must be checked against the check pictures. Doors are the weakest part.

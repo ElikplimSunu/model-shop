@@ -629,6 +629,22 @@ def label_lines(words, box):
     return pick('x', gy), gy
 
 
+def on_strokes(page, words, at, k):
+    """Grid lines where they are drawn and not where their letters stand: a letter's middle is a point or so off its line, 2 cm on the building.
+    The line looked for begins at the letter's bubble. When one has none, all stay as they were, so that the bays keep their widths."""
+    along, aside = (('x0', 'x1'), ('top', 'bottom')) if k == 0 else (('top', 'bottom'), ('x0', 'x1'))
+    thin = [((s[along[0]] + s[along[1]]) / 2, s[aside[0]], s[aside[1]]) for s in [*page.lines, *page.rects] if abs(s[along[1]] - s[along[0]]) < 0.8 and s[aside[1]] - s[aside[0]] > 2]
+    out = {}
+    for text, v in at.items():
+        w = next(w for w in words if w['text'] == text and abs(centre(w)[k] - v) < 0.01)
+        mid, size = centre(w)[1 - k], w['size']
+        by = [(abs(x - v), x) for x, a, z in thin if abs(x - v) < 0.3 * size and min(abs(a - mid), abs(z - mid)) < 2.5 * size]
+        if not by:
+            return at
+        out[text] = min(by)[1]
+    return out
+
+
 LEVEL = re.compile(r'[+\-±]\d{1,3}\.\d{2,3}')  # a level mark: +2.80, -5.60, ±0.00
 
 
@@ -695,18 +711,20 @@ def the_pdf(job):
     return seen if seen.exists() else job.dir / 'input.pdf'
 
 
-def see(job, pages, lines):
-    """Read the words of a set that has none as text, on this computer, into a copy of it."""
+def see(job, pages, scan):
+    """Read the words of a set that has none as text, on this computer, into a copy of it; of a scan the lines too."""
     import see_text  # tools/see_text.py
-    if lines and see_text.scanned(job.dir / 'input.pdf'):
-        raise Stop('this PDF is a scan, a picture of the drawing, so it has no lines to measure walls from. Without AI only a drawing exported from a CAD program can be read. Nothing was charged')
     if pages > MAX_SEEN:
         raise Stop(f'no page of this PDF has its dimension numbers stored as text, and with {pages} pages it is too long to read them from their shapes '
                    f'(at most {MAX_SEEN}). Nothing was charged. Send the floor plans alone, or export the set again with its text as text')
     job.log(f'No page has its numbers as text, so the words of its {pages} page(s) are read from their shapes, on this computer: some 10 seconds a page')
     tmp = job.dir / 'seen.tmp'
     with PDFIUM:
-        see_text.add_text(job.dir / 'input.pdf', tmp, note=lambda i, n: job.log(f'Page {i + 1} of {pages}: {n} words'))
+        if scan:
+            import scans  # tools/scans.py
+            scans.redraw(job.dir / 'input.pdf', tmp, note=lambda i, n, k, turned: job.log(f'Page {i + 1} of {pages}: turned by {turned:.1f} degrees, {n} words, {k} lines'))
+        else:
+            see_text.add_text(job.dir / 'input.pdf', tmp, note=lambda i, n: job.log(f'Page {i + 1} of {pages}: {n} words'))
     if text_check(tmp) < 3:
         tmp.unlink()
         raise Stop('no page of this PDF has its dimension numbers stored as text, and none could be read from its shapes either, so no floor can be measured. '
@@ -773,16 +791,19 @@ def within(words, box):
     return [w for w in words if w['x0'] >= box[0] and w['x1'] <= box[2] and w['top'] >= box[1] and w['bottom'] <= box[3]]
 
 
+def words_in(pdf, page, plan, box):
+    return within(turned_words(pdf.pages[plan['page'] - 1], page, plan['turn']) if plan.get('turn') else page.extract_words(extra_attrs=['size', 'upright']), box)
+
+
 def find_floor(pdf, plan, own=None):
     """own: points per metre as the file itself says (a DXF knows its unit), a third way beside the two that read the numbers.
     A plan marked bare has no grid: its scale comes from its dimension lines and its place from its outside walls."""
     page = page_of(pdf, plan)
     box = plan['box']
-    all_words = turned_words(pdf.pages[plan['page'] - 1], page, plan['turn']) if plan.get('turn') else page.extract_words(extra_attrs=['size', 'upright'])
-    words = within(all_words, box)
+    words = words_in(pdf, page, plan, box)
     if not words:
         raise Stop('this plan has no words that can be read, so it cannot be measured')
-    gx, gy = ({}, {}) if plan.get('bare') else label_lines(words, box)
+    gx, gy = ({}, {}) if plan.get('bare') else (on_strokes(page, words, at, k) for k, at in enumerate(label_lines(words, box)))
     if not plan.get('bare') and (len(gx) < 2 or len(gy) < 2):
         for turn in [] if plan.get('turn') else angles(page, words, box):
             there = turned(pdf, plan['page'], turn)
@@ -1032,19 +1053,46 @@ def placed(f):
                             ('its place over the other floors: there is no grid, so their left and bottom walls were put in line', f.get('over'))) if so]
 
 
+def wider(page, f, others, sides):
+    """The plan's part of the sheet, half as far again on some sides, but not onto the paper of another plan."""
+    l, t, r, b = f['box']
+    w, h = (r - l) / 2, (b - t) / 2
+    new = [max(0, l - w) if 'left' in sides else l, max(0, t - h) if 'top' in sides else t, min(page.width, r + w) if 'right' in sides else r, min(page.height, b + h) if 'bottom' in sides else b]
+    for x0, y0, x1, y1 in others:
+        if x0 < new[2] and x1 > new[0] and y0 < new[3] and y1 > new[1]:
+            new = [max(new[0], x1) if x1 <= l else new[0], max(new[1], y1) if y1 <= t else new[1], min(new[2], x0) if x0 >= r else new[2], min(new[3], y0) if y0 >= b else new[3]]
+    return new
+
+
 def lines_floor(job, pdf, i, f, rows):
     """A floor from the drawing's own lines alone; what it could not place is listed, never guessed."""
     import read_lines  # tools/read_lines.py
-    im = render(pdf, f)
-    frame_text(f, im)
     job.floor(i, state='walls')
     X, Y = [(x - f['X0']) / f['ppm'] for x in f['gx'].values()], [(f['Y0'] - y) / f['ppm'] for y in f['gy'].values()]
     page = page_of(pdf, f)
     with PDFIUM:  # one floor at a time: pdfplumber reads the shared file too
-        lv, thick, doubts = read_lines.read(page, f['box'], f['X0'], f['Y0'], f['ppm'], (min(X), min(Y), max(X), max(Y)) if X else None)
+        look = lambda box: read_lines.read(page, box, f['X0'], f['Y0'], f['ppm'], (min(X), min(Y), max(X), max(Y)) if X else None)
+        lv, thick, doubts = look(f['box'])
+        if short := next((d for d in doubts if d.startswith(read_lines.SHORT)), None):  # is it cut off by the edge of the plan's part of the sheet, as a round end past the last grid line is?
+            others = [p['box'] for p in job.s.get('plans', []) if p['page'] == f['page'] and p['name'] != f['name']]
+            box = f['box'] if f.get('turn') and others else wider(page, f, others, [side for side in read_lines.SIDES if side in short])
+            try:
+                again = look(box)
+            except ValueError:
+                again = None
+            if again and not any(d.startswith(read_lines.SHORT) for d in again[2]):
+                (lv, thick, doubts), f['box'] = again, box
+                f['words'] = words_in(pdf, page, f, box)
+    im = render(pdf, f)
+    frame_text(f, im)
     lv = {**clean_walls({**lv, 'wallThickness': thick}, lambda m: job.log(f"{f['name']}: {m}"))[0], 'fixtures': []}
     lv['sheet'] = sheet(job, pdf, i, f, im, {'from': 'lines', 'sure': not any(d.startswith('the outline') for d in doubts)})
     doubts += ([] if lv['walls'] else ['the inside walls: none were found in the lines']) + from_text(f, lv, rows) + placed(f)
+    if job.s.get('scan'):  # traced from a picture: a person looks at every part of it
+        for m in [w[3] for w in lv['walls'] if len(w) > 3] + lv['openings'] + [lv['sheet']['outline']]:
+            m['sure'] = False
+        lv['sheet']['scan'] = True
+        doubts.append('all of it: this is a scan, a picture of a drawing, whose lines had to be traced. Every wall, door and window is marked to be checked')
     check(f, im, lv, job.dir / f"check-{i}.jpg")
     for d in doubts:
         job.log(f"{f['name']}: doubtful, {d}")
@@ -1338,8 +1386,12 @@ def run(job, a):
             job.log(f"This DXF only points to {len(said['missing'])} other drawing(s), which are not in it: {', '.join(said['missing'][:5])}. What they hold is not read. Bind them in the CAD program first")
     pdf = open_pdf(job.dir / 'input.pdf')
     if not (said and said['areas']):  # with its unit known, a DXF can be measured without a single number
-        if text_check(job.dir / 'input.pdf') < 5:
-            see(job, len(pdf.pages), a.lines)
+        import see_text
+        with PDFIUM:
+            scan = a.lines and see_text.scanned(job.dir / 'input.pdf')
+        job.s['scan'] = scan
+        if scan or text_check(job.dir / 'input.pdf') < 5:
+            see(job, len(pdf.pages), scan)
             pdf, job.s['seen'] = open_pdf(the_pdf(job)), True
     jobs = set() if a.lines else ({'sort'} if not a.boxes else set()) | ({'walls', 'furniture'} if not a.stop_after else set())
     if isinstance(job.reply, Outside):
@@ -1504,7 +1556,7 @@ def run(job, a):
         job.log('Stopped after step 2', done=True)
         return
 
-    keep = ('lines', 'pages', 'seen', 'warning', 'left_out', 'floors', 'estimate', 'project')
+    keep = ('lines', 'pages', 'seen', 'scan', 'warning', 'left_out', 'floors', 'estimate', 'project')
     saved = {'how': how, 'floors': floors, 'legends': legends, 'project': project, 'dxf': bool(said), 'shared': lx is not None and ly is not None, 's': {k: job.s[k] for k in keep if k in job.s},
              'openings': [[*key, sorted(sizes)] for key, sizes in said_up['openings'].items()]}
     job.keep('steps.json', saved)

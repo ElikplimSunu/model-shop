@@ -1,0 +1,62 @@
+# /// script
+# requires-python = ">=3.12,<3.15"
+# dependencies = ["pdfplumber==0.11.10", "fonttools==4.63.0", "pillow==13.0.0", "rapidocr==3.10.1", "onnxruntime==1.28.0", "reportlab==5.1.0", "shapely==2.2.0"]
+# ///
+"""Scanned drawings:  uv run --quiet tools/test_scans.py
+
+Made-up floors are drawn, then turned into scans: askew, folded, unevenly lit, grainy, dusty (tools/pretend_scan.py). What is read from
+the pictures is scored against the exact answers. A sheet fed in sideways must do nearly as well (a door more or less changes from scan to scan), the scanner's own text layer must make no
+difference, every part must be marked to be checked, and a scan too coarse to read is refused in plain words. No API key and no cost.
+tools/benchmark.py ours --scan 200 does the same with all 64 benchmark drawings.
+"""
+import argparse, contextlib, io, json, tempfile
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import benchmark
+import pretend_scan
+import read_drawing as rd
+import see_text
+
+CASES = {  # which drawing, how it is scanned, and the least it has to score
+    'at 1:50': ('01-plain', {'dpi': 200, 'turn': 1.2}, 0.9),
+    'at 1:100, hatched': ('02-hatched', {'dpi': 200, 'turn': -0.7}, 0.9),
+    'fed in sideways': ('01-plain', {'dpi': 200, 'turn': 0.5, 'side': 1}, 0.85),
+    'with a text layer of its own': ('01-plain', {'dpi': 200, 'turn': 1.2}, 0.9),  # the first one again: the layer may not change the reading
+    'too coarse': ('02-plain', {'dpi': 50}, None),
+}
+
+
+def read(name, how, layer):
+    with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
+        job = rd.Job(Path(d), cap=0)
+        pretend_scan.scan(benchmark.HOME / 'drawings' / f'{name}.pdf', job.dir / 'input.pdf', **how)
+        if layer:  # as many scanners write it: words over a picture that still lies askew
+            see_text.add_text(job.dir / 'input.pdf', job.dir / 'with.pdf')
+            (job.dir / 'with.pdf').replace(job.dir / 'input.pdf')
+        try:
+            rd.run(job, argparse.Namespace(boxes=None, only=None, stop_after=None, yes=True, cap=0, lines=True))
+        except rd.Stop as e:
+            return str(e), job.s
+        return json.loads((job.dir / 'building.json').read_text()), job.s
+
+
+if __name__ == '__main__':
+    with ProcessPoolExecutor(3) as ex:
+        got, scores = dict(zip(CASES, ex.map(read, *zip(*[(n, how, 'layer' in case) for case, (n, how, _) in CASES.items()])))), {}
+    for case, (name, _, least) in CASES.items():
+        b, s = got[case]
+        if least is None:
+            assert isinstance(b, str) and 'Nothing was charged' in b or 'could be measured' in b, f'{case}: {b}'
+            print(f'ok  a scan {case} is refused:', b[:110])
+            continue
+        assert not isinstance(b, str), f'{case}: {b}'
+        score, wrong = benchmark.score_floor(json.loads((benchmark.HOME / 'answers' / f"{name.split('-')[0]}.json").read_text()), b)
+        scores[case] = score['score']
+        assert score['score'] >= least, f'{case}: {score} {wrong}'
+        lv = b['levels'][0]
+        assert lv['sheet']['scan'] and not any(m['sure'] for m in [w[3] for w in lv['walls']] + lv['openings'] + [lv['sheet']['outline']]), f'{case}: a part of a scan passes for sure'
+        assert any('this is a scan' in d for d in s['floors'][0]['doubts']), s['floors'][0]['doubts']
+        print(f"ok  a scan {case}: {score['score']:.2f} (walls {score['walls']:.2f}, doors {score['doors']:.2f}, windows {score['windows']:.2f}), and every part is marked to be checked")
+    a, b = scores['at 1:50'], scores['with a text layer of its own']
+    assert abs(a - b) < 0.02, f'the text layer changed the reading: {a} without, {b} with it'

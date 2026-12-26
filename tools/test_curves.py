@@ -4,8 +4,8 @@
 # ///
 """Curved walls, read from drawings whose exact answers are known:  uv run --quiet tools/test_curves.py
 
-Two made-up floors are drawn as a PDF and as a DXF by draw_building.py and read back from their lines alone: a house with a round
-end and a curved inside wall, and one with a rounded corner that runs on smoothly from its two sides and a side that bends inwards.
+Three made-up floors are drawn as a PDF and as a DXF by draw_building.py and read back from their lines alone: a house with a round
+end and a curved inside wall, the same with no grid line beyond its round end, and one with a rounded corner that runs on smoothly from its two sides and a side that bends inwards.
 Every wall must lie where it was drawn, straight or curved, and every door and window must be found on it. No API key and no cost.
 """
 import argparse, json, math, shutil, tempfile
@@ -45,7 +45,8 @@ def walls(b):
     return out
 
 
-for b in (ROUND, CORNER):
+PAST = {**ROUND, 'name': 'Round end past the last grid line', 'grids': [g for g in ROUND['grids'] if g['name'] != 'D']}  # so the plan's part of the sheet, found by its grid, cuts it off
+for b in (ROUND, PAST, CORNER):
     for kind in ('pdf', 'dxf'):
         with tempfile.TemporaryDirectory() as d:
             job = rd.Job(Path(d), cap=0)
