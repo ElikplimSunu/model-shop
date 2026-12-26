@@ -27,8 +27,8 @@ function kindOf(bytes: Buffer): 'pdf' | 'dxf' | 'dwg' | null {
 /** The access key a drawing came in with, and the most its reading may cost. Kept with the drawing. */
 export type By = { key: string; name: string; dollars: number };
 
-/** Keep the file and put it in line to be read; `lines` reads it with no AI. */
-export function take(bytes: Buffer, name: string, lines: boolean, by?: By): { id: string } | { error: string; status: number } {
+/** Keep the file and put it in line to be read; `lines` reads it with no AI, and `all` then without asking which floors: it is free. */
+export function take(bytes: Buffer, name: string, lines: boolean, by?: By, all = false): { id: string } | { error: string; status: number } {
   if (bytes.length > MAX_BYTES) return { error: TOO_BIG, status: 413 };
   const kind = kindOf(bytes);
   if (kind === 'dwg') return { error: 'That is a DWG, a closed format this app cannot open. Save it as a DXF and upload that: in AutoCAD, Save As and choose DXF, or type DXFOUT. Without AutoCAD, the free ODA File Converter does the same.', status: 400 };
@@ -38,6 +38,7 @@ export function take(bytes: Buffer, name: string, lines: boolean, by?: By): { id
   writeFileSync(at(id, `input.${kind}`), bytes);
   writeFileSync(at(id, 'name.txt'), name.slice(0, 200));
   if (by) writeFileSync(at(id, 'by.json'), JSON.stringify(by));
+  if (all && lines) writeFileSync(at(id, 'all'), ''); // the reader takes every floor it is sure of and does not ask
   enqueue(id, lines);
   return { id };
 }
