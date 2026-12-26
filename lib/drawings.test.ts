@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
@@ -93,7 +93,7 @@ test('the page is told what is kept, where, for how long and what was sent to wh
 
 test('the server looks for old drawings when it starts and then every hour, and only in the Node server', async () => {
   const sweep = vi.fn(async () => {}); // a stand-in: this test is about when, not what
-  vi.doMock('@/lib/drawings', () => ({ sweep }));
+  vi.doMock('@/lib/drawings', () => ({ sweep, advance: () => {} }));
   vi.useFakeTimers();
   const { register } = await import('@/instrumentation');
   vi.stubEnv('NEXT_RUNTIME', 'edge');
@@ -126,3 +126,53 @@ test('a correction is saved beside what was read, and what was read can always b
   await lib.remove(id); await lib.remove(going);
   expect(existsSync(file(''))).toBe(false);
 });
+
+test('drawings wait in line, the first come first, as many at once as the setting says, and one that fails holds nobody up', async () => {
+  rmSync(jobs, { recursive: true, force: true });
+  // a reader that reads until it is told how to end: a file "end" in its folder with the status to leave. "asks" makes it ask for floors first
+  const reader = path.join(root, 'patient.sh');
+  writeFileSync(reader, `#!/bin/sh\nif [ -z "$5" ]; then echo '{"stage":"confirm","done":false,"lines":false,"cost":0.02}' > "$4/status.json"; while [ ! -f "$4/go.json" ]; do sleep 0.02; done; fi\necho '{"stage":"read","done":false}' > "$4/status.json"; while [ ! -f "$4/end" ]; do sleep 0.02; done; mv "$4/end" "$4/status.json"\n`);
+  chmodSync(reader, 0o755);
+  vi.stubEnv('UV_BIN', reader); vi.stubEnv('DRAWINGS_AT_ONCE', '2');
+  const send = async (name: string, here = true) => {
+    const form = new FormData();
+    form.append('file', new File(['%PDF-1.7'], `${name}.pdf`));
+    if (here) form.append('here', '1');
+    return (await (await api.POST(new Request('http://127.0.0.1/api/read-drawing', { method: 'POST', body: form }))).json() as { id: string }).id;
+  };
+  const get = async (id: string) => (await api.GET(url(`&id=${id}`))).json();
+  const line = () => lib.kept().map((d) => `${d.name[0]} ${d.state}${d.place ? ` ${d.place}` : ''}`).sort();
+  const end = (id: string, error: string | null = null) => { writeFileSync(path.join(jobs, id, 'building.json'), '{}'); writeFileSync(path.join(jobs, id, 'end.new'), JSON.stringify({ done: true, error })); renameSync(path.join(jobs, id, 'end.new'), path.join(jobs, id, 'end')); };
+  const soon = (want: string[]) => vi.waitFor(() => { lib.advance(); expect(line()).toEqual(want); }, 5000); // the server looks every 2 seconds
+  const act = (id: string, action: string, body = {}) => api.POST(new Request(`http://127.0.0.1/api/read-drawing?id=${id}&action=${action}`, { method: 'POST', body: JSON.stringify(body) }));
+
+  const [a, b, c, d, e] = [await send('a'), await send('b'), await send('c'), await send('d'), await send('e')];
+  expect(line()).toEqual(['a reading', 'b reading', 'c waiting 1', 'd waiting 2', 'e waiting 3']);
+  expect(await get(d)).toMatchObject({ stage: 'queued', place: 2, lines: true, sent: {}, done: false });
+  await act(d, 'cancel');
+  expect(await get(d)).toMatchObject({ done: true, error: 'Cancelled.' });
+  end(a, 'No walls were found.'); // a fails, and c has its place
+  await soon(['a failed', 'b reading', 'c reading', 'd failed', 'e waiting 1']);
+  await lib.remove(b); // deleted while it is read
+  await soon(['a failed', 'c reading', 'd failed', 'e reading']);
+
+  // one that asks which floors to read holds nobody up, and waits its turn again once they are chosen
+  end(c); end(e);
+  const f = await send('f', false), g = await send('g');
+  await soon(['a failed', 'c read', 'd failed', 'e read', 'f asks', 'g reading']);
+  const h = await send('h'), i = await send('i');
+  expect((await act(f, 'go', { floors: [0] })).status).toBe(200);
+  expect((await act(f, 'go', { floors: [1] })).status).toBe(409); // chosen already
+  expect(await get(f)).toMatchObject({ stage: 'queued', place: 2, cost: 0.02 });
+  await soon(['a failed', 'c read', 'd failed', 'e read', 'f waiting 2', 'g reading', 'h reading', 'i waiting 1']);
+  end(g); end(i); end(h);
+  await soon(['a failed', 'c read', 'd failed', 'e read', 'f reading', 'g read', 'h read', 'i read']);
+  expect(JSON.parse(readFileSync(path.join(jobs, f, 'go.json'), 'utf8'))).toEqual({ floors: [0] });
+  end(f);
+
+  vi.stubEnv('UV_BIN', path.join(root, 'nowhere')); // no reader at all: each says so, and none is left waiting
+  const j = await send('j'), k = await send('k');
+  for (const id of [j, k]) expect((await get(id)).error).toMatch(/is uv installed/);
+  for (const off of ['', '0', '-1', 'many']) { vi.stubEnv('DRAWINGS_AT_ONCE', off); expect(lib.atOnce()).toBe(1); }
+  rmSync(jobs, { recursive: true, force: true });
+}, 20_000);

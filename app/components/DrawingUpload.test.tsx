@@ -54,8 +54,8 @@ test('with no AI set up, every drawing is read here and the page offers nothing 
 
 test('a kept drawing says what was sent, and is deleted only after a second press', async () => {
   let drawings = [
-    { id: 'mabc1234-00000001', name: 'tower.pdf', at: 0, bytes: 2_400_000, lines: false, sent: { 'Claude (x) at Anthropic': 14 } },
-    { id: 'mabc1234-00000002', name: 'clinic.pdf', at: 0, bytes: 100_000, lines: true, sent: {} },
+    { id: 'mabc1234-00000001', name: 'tower.pdf', state: 'read', at: 0, bytes: 2_400_000, lines: false, sent: { 'Claude (x) at Anthropic': 14 } },
+    { id: 'mabc1234-00000002', name: 'clinic.pdf', state: 'read', at: 0, bytes: 100_000, lines: true, sent: {} },
   ];
   const deleted: string[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {

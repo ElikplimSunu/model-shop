@@ -18,7 +18,7 @@ export default function Changes({ b, job, other, setOther, found, on, onPick }: 
   useEffect(() => {
     if (STATIC) return;
     let gone = false;
-    fetch('/api/read-drawing?kept=1', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => { if (d?.drawings && !gone) setKept(d.drawings); }).catch(() => { /* a file can still be opened */ });
+    fetch('/api/read-drawing?kept=1', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => { if (d?.drawings && !gone) setKept(d.drawings.filter((k: Kept) => k.state === 'read')); }).catch(() => { /* a file can still be opened */ });
     return () => { gone = true; };
   }, [job]);
 

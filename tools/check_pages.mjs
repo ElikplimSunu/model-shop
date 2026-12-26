@@ -5,7 +5,7 @@
 // The first time: pnpm exec playwright install chromium. Pictures of a page that fails go to test-results/.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -41,7 +41,7 @@ async function app() {
     cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'],
     // set here, so what is in .env.local is not used and nothing can cost money
     env: { ...process.env, ANTHROPIC_API_KEY: '', NVIDIA_API_KEY: '', HF_TOKEN: '', MODAL_TRELLIS_KEY: 'x', MODAL_TRELLIS_URL: `${made}/model`, MODAL_TRELLIS1_URL: `${made}/model`, MODAL_HUNYUAN_URL: `${made}/model`, MODAL_ZIMAGE_URL: `${made}/picture`,
-      DRAWING_MODELS: ['sort', 'walls', 'furniture'].map((w) => `${w}=${ai}`).join(',') },
+      DRAWINGS_AT_ONCE: '2', DRAWING_MODELS: ['sort', 'walls', 'furniture'].map((w) => `${w}=${ai}`).join(',') },
   });
   stop.push(() => next.kill());
   for (let i = 0; ; i++) { try { await fetch(at); return at; } catch (e) { if (i > 100) throw e; await new Promise((ok) => setTimeout(ok, 200)); } }
@@ -264,7 +264,41 @@ if (!STATIC) checks.push(
     await mine.first().click(); // the newest is listed first
     await button('Delete for good').click();
     await p.getByText('Choose a drawing set').waitFor();
-  }, { size }); }, // the app reads one drawing at a time
+  }, { size }); }, // one after the other: each deletes the newest drawing in the list
+
+  () => check('five drawings and a broken one are sent at once, wait in line, and each comes out right', async (p, { button, tidy }) => {
+    const names = [1, 2, 3, 4, 5].map((n) => path.join(tmp, `in line ${process.pid} ${n}.pdf`)), bad = path.join(tmp, `in line ${process.pid} broken.pdf`);
+    for (const f of names) writeFileSync(f, readFileSync(PDF));
+    writeFileSync(bad, '%PDF-1.7\nnot really');
+    const all = async () => (await (await p.request.get(`${at}/api/read-drawing?kept=1`)).json()).drawings.filter((d) => d.name.startsWith(`in line ${process.pid} `)).reverse();
+    await p.goto(`${at}/buildings/`);
+    await p.locator('.drop input[type=file]').setInputFiles([names[0], bad, ...names.slice(1)]);
+    await p.getByRole('heading', { name: 'Other drawings' }).waitFor();
+    assert.deepEqual((await all()).map((d) => d.name), [names[0], bad, ...names.slice(1)].map((f) => path.basename(f)), 'the order they stand in');
+    await tidy('with a queue');
+    let most = 0;
+    for (const f of names) { // choose the floors of each; it waits in line again when others are being read
+      const n = path.basename(f);
+      if (f !== names[0]) await p.locator('.line').getByRole('button', { name: n }).click();
+      await button(/^Read 2 floors/).click({ timeout: 90_000 });
+      most = Math.max(most, (await all()).filter((d) => d.state === 'reading').length);
+    }
+    for (let i = 0; ; i++) {
+      const now = await all();
+      most = Math.max(most, now.filter((d) => d.state === 'reading').length);
+      if (now.every((d) => d.state === 'read' || d.state === 'failed')) break;
+      assert.ok(i < 300, `still not done: ${now.map((d) => d.state)}`);
+      await p.waitForTimeout(300);
+    }
+    assert.ok(most <= 2, `${most} were read at once`);
+    const done = await all(), built = [];
+    for (const d of done) if (d.state === 'read') built.push((await (await p.request.get(`${at}/api/read-drawing?id=${d.id}`)).json()).building);
+    assert.deepEqual(done.map((d) => d.state), ['read', 'failed', 'read', 'read', 'read', 'read']);
+    for (const b of built) { assert.equal(b.levels.length, 2); assert.ok(b.levels.every((l) => l.walls.length > 3 && l.openings.length > 3)); assert.deepEqual(b.levels, built[0].levels, 'the same drawing gives the same building'); }
+    await p.locator('.line').getByRole('button', { name: path.basename(names[2]) }).click(); // a finished one opens in the viewer
+    await p.getByText('In the viewer now').waitFor();
+    for (const d of done) await p.request.delete(`${at}/api/read-drawing?id=${d.id}`, { headers: { Origin: at } });
+  }),
 );
 
 checks.reverse().push(...looks); // the longest first
