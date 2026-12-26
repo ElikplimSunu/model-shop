@@ -22,6 +22,7 @@ export default function Buildings() {
   const [roof, setRoof] = useState(true);
   const [hidden, setHidden] = useState(0); // top floors hidden
   const [rule, setRule] = useState<Rule>('faces'); // how rooms are measured
+  const [side, setSide] = useState<'rooms' | 'numbers'>('rooms'); // which panel is open beside the view
   const { issues } = read(text);
   const drawn = view.startsWith('drawing');
   const sampled = view === 'drawing-sample';
@@ -87,81 +88,80 @@ export default function Buildings() {
     return () => { delete w.ModelShop; };
   }, []);
 
+  const numbers = issues.length ? `Numbers, ${issues.length} to fix` : 'Numbers';
   return (
     <div className="shop">
       <main className="bench builds">
-        <aside className="rail left">
-          <div className="block">
-            <h2 className="label"><b>01</b>Building<span className="aside">built from numbers</span></h2>
-            <p className="lede-s">A building is made from its measurements, not guessed by an AI, so every wall, door and window sits exactly where the numbers put it.</p>
-            <ul className="examples">
-              {SAMPLES.map((s, i) => (
-                <li key={s.name}>
-                  <button type="button" aria-pressed={pick === i} onClick={() => choose(i)}><span>{String(i + 1).padStart(2, '0')}</span>{s.name}</button>
-                </li>
-              ))}
-            </ul>
-          </div>
+        <aside className="rail left" aria-label="Open a building">
+          {!STATIC && <DrawingUpload onBuilding={fromDrawing} onDeleted={dropDrawing} />}
           <SampleDrawing shown={sampled} onBuilding={fromDrawing} />
-          {STATIC ? (
-            <div className="block">
-              <h2 className="label"><b>·</b>From a drawing</h2>
-              <p className="hint">{OFFLINE}</p>
-            </div>
-          ) : <DrawingUpload onBuilding={fromDrawing} onDeleted={dropDrawing} />}
+          {STATIC && <div className="block"><h2>Your own drawing</h2><p className="hint">{OFFLINE}</p></div>}
           <div className="block">
-            <h2 className="label"><b>·</b>Measured</h2>
-            <dl className="facts num">
-              {levelFacts(good).map((lv, i) => (
-                <div key={i}>
-                  <dt>{lv.name}</dt>
-                  <dd>{lv.area_m2.toFixed(1)} m² · {count(lv.walls, 'wall')} · {count(lv.doors, 'door')} · {count(lv.windows, 'window')} · {lv.height_m.toFixed(2)} m high</dd>
-                  <dd><FloorRooms b={good} lv={good.levels[i]} rule={rule} /></dd>
-                </div>
-              ))}
-            </dl>
-            <label className="engine"><span>Rooms</span>
-              <select value={rule} onChange={(e) => setRule(e.target.value as Rule)}>
-                {Object.entries(RULES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-              </select>
-            </label>
-            <p className="hint">A floor&apos;s own area is measured inside the wall centrelines. A room is a space closed by walls: two names on one room mean an open plan or a missing wall. The .dxf and .geojson files hold one floor&apos;s room outlines, in metres from the building&apos;s own corner. The .ifc download is for Revit: storeys, walls with their thickness, doors, windows, floors, roof, rooms (to the wall faces) and grid lines (both ways). It leaves out furniture, stairs, the parapet, the site and colours.</p>
+            <h2>Examples</h2>
+            <p className="hint">Built from measurements, so every wall, door and window sits exactly where the numbers put it.</p>
+            <ul className="examples">
+              {SAMPLES.map((s, i) => <li key={s.name}><button type="button" aria-pressed={pick === i} onClick={() => choose(i)}>{s.name}</button></li>)}
+            </ul>
           </div>
         </aside>
 
         <BuildingViewer key={view} b={good} roof={roof} setRoof={setRoof} hidden={hidden} setHidden={setHidden} />
 
-        <aside className="rail right">
-          <div className="block grow">
-            <h2 className="label"><b>03</b>Numbers<span className="aside">metres</span></h2>
+        <aside className="rail right" aria-label="What was measured">
+          <div className="block head">
+            <h1>{good.name}</h1>
+            <p>{sampled || kept ? 'Read from a drawing\'s lines · no AI · check it' : drawn ? 'Read from a drawing by AI · check it' : 'Built from measurements · no AI'}</p>
+            <div className="tabs" role="tablist">
+              {(['rooms', 'numbers'] as const).map((t) => (
+                <button key={t} type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`} aria-selected={side === t} onClick={() => setSide(t)}>{t === 'rooms' ? 'Rooms' : numbers}</button>
+              ))}
+            </div>
+          </div>
+
+          <div className="block" role="tabpanel" id="panel-rooms" aria-labelledby="tab-rooms" hidden={side !== 'rooms'}>
+            <label className="field">Measure rooms
+              <select value={rule} onChange={(e) => setRule(e.target.value as Rule)}>
+                {Object.entries(RULES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+            {levelFacts(good).map((lv, i) => (
+              <section className="floor" key={i}>
+                <h2>{lv.name}<span className="num">{lv.area_m2.toFixed(1)} m²</span></h2>
+                <p>{count(lv.walls, 'wall')}, {count(lv.doors, 'door')}, {count(lv.windows, 'window')}, {lv.height_m.toFixed(2)} m high</p>
+                <FloorRooms b={good} lv={good.levels[i]} rule={rule} open={good.levels.length < 4 || i === 0} />
+              </section>
+            ))}
+            <details className="about">
+              <summary>What the areas and files mean</summary>
+              <p>A floor&apos;s own area is measured inside the wall centrelines. A room is a space closed by walls: two names on one room mean an open plan or a missing wall.</p>
+              <p>The .dxf and .geojson files hold one floor&apos;s room outlines, in metres from the building&apos;s own corner. The .ifc file is for Revit: storeys, walls with their thickness, doors, windows, floors, roof, rooms (to the wall faces) and grid lines (both ways). It leaves out furniture, stairs, the parapet, the site and colours.</p>
+            </details>
+          </div>
+
+          <div className="block grow" role="tabpanel" id="panel-numbers" aria-labelledby="tab-numbers" hidden={side !== 'numbers'}>
+            <p className="hint">Everything on this page comes from these numbers, in metres. Change one and the building follows.</p>
+            {issues.length > 0 && (
+              <div className="err" role="alert">
+                <p>Showing the last version that worked. To fix:</p>
+                <ul>{issues.map((m) => <li key={m}>{m}</li>)}</ul>
+              </div>
+            )}
             <textarea className="spec mono" spellCheck={false} value={text} onChange={(e) => edit(e.target.value)}
               onPaste={(e) => { // a pasted building is laid out one item per line; anything that is not JSON pastes as usual
                 const ta = e.currentTarget, next = ta.value.slice(0, ta.selectionStart) + e.clipboardData.getData('text') + ta.value.slice(ta.selectionEnd);
                 try { const b = JSON.parse(next) as Building; e.preventDefault(); edit(pretty(b)); } catch { /* not whole JSON yet: let it paste */ }
               }}
               aria-label="The building as numbers" aria-describedby="spec-help" />
-            <p id="spec-help" className="hint">
-              <b>outline</b>: wall centrelines, corner by corner. <b>walls</b>: inside walls, each with an optional third number for its own thickness. <b>openings</b>: wall number (outline sides from 0, then inside walls),
-              distance along it, width, height, and sill for windows. <b>rooms</b> (optional): a name, a number, and a point inside the room. <b>grids</b> (optional): grid lines, like {'{ "name": "A", "x": 0 }'}.
-            </p>
-            {issues.length > 0 && (
-              <div className="err" role="alert" style={{ marginTop: 12 }}>
-                <p>Showing the last version that worked. To fix:</p>
-                <ul>{issues.map((m) => <li key={m}>{m}</li>)}</ul>
-              </div>
-            )}
+            <details className="about">
+              <summary>What each part means</summary>
+              <p id="spec-help">
+                <b>outline</b>: wall centrelines, corner by corner. <b>walls</b>: inside walls, each with an optional third number for its own thickness. <b>openings</b>: wall number (outline sides from 0, then inside walls),
+                distance along it, width, height, and sill for windows. <b>rooms</b> (optional): a name, a number, and a point inside the room. <b>grids</b> (optional): grid lines, like {'{ "name": "A", "x": 0 }'}.
+              </p>
+            </details>
           </div>
         </aside>
       </main>
-
-      <dl className="titleblock">
-        <div><dt>Project</dt><dd>{drawn ? good.name : 'Model Shop'}</dd></div>
-        <div><dt>Method</dt><dd>{sampled || kept ? 'Read from a drawing\'s lines · no AI · check it' : drawn ? 'Read from a drawing by AI · check it' : 'Built from measurements · no AI'}</dd></div>
-        <div><dt>Units</dt><dd>Metres</dd></div>
-        <div><dt>Scale</dt><dd>True size</dd></div>
-        <div><dt>Drawn</dt><dd suppressHydrationWarning>{new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</dd></div>
-        <div className="sheet"><dt>Sheet</dt><dd>A-02</dd></div>
-      </dl>
     </div>
   );
 }

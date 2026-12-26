@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import type { Building } from '@/lib/building';
-import { BASE } from '@/lib/site';
+import { BASE, STATIC } from '@/lib/site';
 
 // The demo clinic's drawing set, read ahead of time from its own lines (tools/read_drawing.py --lines). Saved as plain
 // files, so it works with no key, no server and in the static copy; tools/test_drawings.py checks it against a fresh reading.
@@ -18,8 +18,8 @@ export default function SampleDrawing({ shown, onBuilding }: { shown: boolean; o
   };
   return (
     <div className="block">
-      <h2 className="label"><b>·</b>Sample drawing<span className="aside">no AI, no key</span></h2>
-      <button type="button" className="go" aria-pressed={shown} onClick={open}>Try the sample drawing<kbd>free</kbd></button>
+      <h2>No drawing at hand?</h2>
+      <button type="button" className={STATIC ? 'go' : 'second'} aria-pressed={shown} onClick={open}>Try the sample drawing</button>
       {shown && (
         <p className="hint" aria-live="polite">
           In the viewer now: a two-storey clinic, read from <a className="linkish" href={`${FILES}/input.pdf`} target="_blank" rel="noreferrer">its drawing set (PDF)</a> on {READ_ON}.
