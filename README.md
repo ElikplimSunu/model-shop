@@ -61,7 +61,7 @@ The app has three pages, linked from the header. Switching pages never drops a m
 - **Walk through it.** Press **Walk** to stand in the largest room at eye height, 1.6 m. Go about with the arrow keys or by holding the arrows on the view, and drag to look round. Walls and furniture stop you, and stairs take you up and down where the building has them. **Stand in** takes you straight to any room on any floor. If your device asks for less motion you get still views, a quarter turn at a time.
 - **For Revit.** The `.ifc` download is IFC2X3, the open building-model format Revit links and opens. It carries what a Revit user sets out from: storeys at their levels, walls along their centrelines with a wall type per thickness, doors and windows sitting in holes in their walls (with the drawing's tag, and for a door its hinge side and swing), floor slabs, the flat roof, the rooms (number, name and area) and the grid lines. Stairs, furniture, the parapet, the ground and colours go in too, each as its own kind of IFC element, and each can be switched off under *What goes into the .ifc file* (the ground is off until you ask for it). Furniture is plain boxes, and its materials are the app's choice, not the drawing's. `tools/to_ifc.py` writes it with IfcOpenShell, on this machine, for free. Tested in Revit 2026.5 on 21 and 22 Nov 2026 with four buildings, up to twelve storeys: each opens as real Revit walls with their doors and windows in them and levels at the right heights. With the current grid, the house over a basement and the twelve-storey building each show one grid per line through every floor, and the house, linked into another project, gives its levels and grids to Copy/Monitor, which keeps watching them. Those tests were made before stairs, furniture, the parapet, the ground and colours were added; `tools/check_ifc.py` measures these in the file, and no Revit has opened them yet. Not yet tried in anyone else's Revit.
 - **A sample drawing, in one click.** No drawing set to hand? This opens our own made-up clinic, read from its PDF drawings with no AI and no key, with its check pictures beside it. It works in the static copy too.
-- **From a drawing.** Upload a CAD drawing set as a PDF (up to 200 MB). Claude Opus 5.5 reads it floor by floor into the same numbers, and the building appears in the viewer. You choose which floors to read, with a price shown before anything costly starts. Each floor gets a check picture: the reading drawn in colour over the original plan (blue walls, orange doors, purple windows, red furniture), so you can see at a glance what was read right and what was missed.
+- **From a drawing.** Upload a CAD drawing set as a PDF or a DXF (up to 200 MB). Claude Opus 5.5 reads it floor by floor into the same numbers, and the building appears in the viewer. You choose which floors to read, with a price shown before anything costly starts. Each floor gets a check picture: the reading drawn in colour over the original plan (blue walls, orange doors, purple windows, red furniture), so you can see at a glance what was read right and what was missed.
 - **Check it on the drawing.** Every wall, door and window that was read says where it came from and whether a second sign in the drawing confirms it. **Check** lists the ones to look at, floor by floor, the longest walls first. Pick one and it is marked on the drawing itself, on the plan and in 3D.
 - **For a cost plan.** The `.xlsx` download lists floors, rooms, wall types, walls, doors and windows with their lengths, areas and volumes. The first sheet states the measuring rule for each number, every row says on which PDF page and where on the paper it was drawn, and totals are formulas.
 - **When a drawing is issued again.** Read the new issue, then choose the earlier one under **Changes**. The two are laid on each other by their grid letters, and every wall, door and window that is new, gone, moved or resized is listed, drawn on the plan (before dashed, now solid) and given as a spreadsheet with its place on the sheet. Differences under 5 cm are left out. *Try the sample drawing* has a second issue to try it on.
@@ -104,7 +104,7 @@ flowchart TB
   GM -->|image and shared key| T1
   GM -->|image and shared key| HY
   GM -.->|only if no TRELLIS.2 address is set| HF
-  B -->|PDF drawing set| RD
+  B -->|PDF or DXF drawing set| RD
   RD -->|starts| PY
   RD -->|reads progress| JD
   PY -->|writes progress, building, check pictures| JD
@@ -129,6 +129,8 @@ Your words, plus a fixed instruction asking for one whole object on a plain whit
 ### A drawing becomes a building
 
 The reader is one Python script, `tools/read_drawing.py`. The app starts it in the background for each upload and polls its progress.
+
+A DXF is first laid out as PDF pages (`tools/dxf_sheets.py`): each paper sheet that shows the model, and the model itself. From there on it is read like any other set.
 
 1. **Sort the pages.** Claude looks at small pictures of every sheet, 20 at a time, and lists the whole-floor plans and where each sits on its sheet.
 2. **Find each floor (no AI).** From the PDF's text layer (the real, selectable text inside a PDF, as opposed to a picture of text) it finds the grid bubbles (the lettered and numbered circles at the ends of the structural grid lines) and the dimension numbers written between them, and measures the scale from those. The scale written on the sheet is never trusted. It also reads each floor's level mark, such as +2.80.
@@ -334,7 +336,7 @@ modal run zimage_modal.py --prompts "a red chair|a brass lamp"
 
 ### Running the drawing reader from the command line
 
-The page runs the reader for you. To run it by hand, make a job folder that holds the drawing set as `input.pdf`, then:
+The page runs the reader for you. To run it by hand, make a job folder that holds the drawing set as `input.pdf` or `input.dxf`, then:
 
 ```bash
 uv run tools/read_drawing.py <job folder>
@@ -369,6 +371,18 @@ The 0.61 is from the first version of the rules, the only one those ten floors w
 
 On real plans it finds most walls, but misses about a third of the doors, and still takes some ramps, desks and wall finishes for walls. Use it for clean drawings or as a first draft, and check it. The answers it is scored against were checked by hand, but first drafted with Claude's help.
 
+### Reading a DXF
+
+A DXF holds the drawing itself, so three things are better known than from a PDF:
+
+- **Layers.** When the lines on layers named for walls (`A-WALL`, `Partitions`, `MUR`) close the same outside as the whole drawing does, those are taken as the walls, and pairs of lines on other layers are left for you to decide. When they do not, the names are ignored: a layer called WALLS may hold anything.
+- **Its unit.** It is a third way to measure the scale, beside the two that read the numbers. A file that names the wrong unit is told by its dimensions. A plan with no dimensions can still be measured.
+- **Closed shapes.** A wall drawn as one shape on a wall layer is read as its separate faces.
+
+A DWG is a closed format, and the libraries that read it have licences that do not fit this project. Save it as a DXF: in AutoCAD, Save As and choose DXF, or type `DXFOUT`; without AutoCAD, the free ODA File Converter does it. Drawings that a file only points to (external references) are not in it, and the log names them: bind them first. Colours, pictures and 3D bodies are not drawn.
+
+`tools/test_dxf.py` draws the same buildings as a PDF and as a DXF and wants the same building back, also from files with wrong layer names, a wrong unit, paper sheets, blocks and no dimensions. All of these are drawings we made: we have no real DXF to try yet.
+
 ### Using another model for the drawing reader
 
 The reader gives an AI model three jobs: `sort` (which pages hold floor plans), `walls` (outline, walls, doors and windows) and `furniture`. Claude does all three unless you say otherwise. `DRAWING_MODELS`, in the environment or in `.env.local`, gives any of them to a model server of your own that speaks the OpenAI chat format, as llama-server, vLLM and Ollama do:
@@ -384,7 +398,7 @@ A job given away costs nothing here, and its pictures go only to that server. Wi
 The reader's job backwards: this draws any building's numbers as an A2 drawing set, one sheet a level, with walls, door swings, windows, tags, furniture, grid lines, dimensions in millimetres and level marks.
 
 ```bash
-uv run --quiet tools/draw_building.py public/samples/clinic.json clinic.pdf
+uv run --quiet tools/draw_building.py public/samples/clinic.json clinic.pdf   # or clinic.dxf
 ```
 
 The building's own numbers are then the exact answers for the drawing, so a reading of it can be scored without checking by hand. It also writes `clinic.boxes.json`, the plan positions for `--boxes`. The clinic is made up, so its drawings are free to share.
@@ -442,6 +456,7 @@ This opens the `.dxf` and `.geojson` files of the samples and the demo clinic wi
 python3 tools/pdf_walls.py
 uv run --quiet tools/test_text_check.py
 uv run --quiet tools/test_drawings.py
+uv run --quiet tools/test_dxf.py
 uv run --quiet tools/test_models.py
 uv run --quiet tools/test_hostile.py
 ```
@@ -524,6 +539,7 @@ tools/read_lines.py             Reads a floor from the drawing's own lines, with
 tools/shut_in.py                The walls round the process that opens a PDF: no key, no network, limits
 tools/test_hostile.py           Damaged, oversized and trapped PDFs, and a program that tries to get out
 tools/scale.py                  The scale of a plan, measured two ways, in metric or feet and inches
+tools/dxf_sheets.py             A DXF laid out as PDF pages, with its wall layers marked; tools/test_dxf.py checks it against the same buildings as PDFs
 tools/schedules.py              Door and window tags on a plan, and the schedules with their sizes
 tools/pdf_walls.py              Walls measured from the drawing's own lines, with a self-check
 benchmark/                      Made-up drawings in seven styles with exact answers, and our reader's results
@@ -535,7 +551,7 @@ lib/guard.ts                    Every API route goes through it: other web pages
 lib/accept.ts                   A named person accepting a reading, withdrawn by any later change, and the one-page report
 Dockerfile                      The buildings side as one container; tools/check_container.mjs tries it with no network
 tools/benchmark.py              Draws the benchmark, scores any reader on it and shows where it went wrong
-tools/draw_building.py          A building to a CAD-style PDF drawing set, with exact answers
+tools/draw_building.py          A building to a CAD-style drawing set, PDF or DXF, with exact answers
 tools/test_drawings.py          Checks the reader's free steps and the no-AI reading on the demo clinic's drawings
 tools/test_models.py            Runs the whole reader with a stand-in for the AI model
 tools/check_pages.mjs           Uses every page in a real browser, with stand-ins for the AI model and the GPU
@@ -629,8 +645,8 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 - **No GPU starts for a stranger.** The Modal endpoints are public web addresses, so each one first checks the shared key on a small CPU machine. The check uses a constant-time comparison (one that takes the same time however close a guess is, so the key cannot be worked out by timing). A wrong or missing key gets an error, and no GPU starts. Empty or oversized requests are refused the same way, also before any GPU starts.
 - **No keys in the repository.** Keys live in `.env.local` and in the Modal secret, and git ignores every `.env*` file. Only the server reads the keys; none is sent to the browser.
 - **What leaves your computer.** Photos and approved pictures go to your Modal apps (or to the Hugging Face Space, in the fallback). Descriptions go to your Modal Z-Image app or to NVIDIA. For a drawing, pictures of every page, and then of each floor you choose, go to the Claude API with the drawing's tags and legend text, unless you tick **This drawing must not leave this computer**. [DATA.md](DATA.md) says what each feature sends, to whom and for how long.
-- **A drawing is opened shut in.** The process that opens the PDF has no key, no network and nothing of yours to read, and is stopped when it takes too much memory or time. Damaged, locked and oversized files end with a plain message. [SECURITY.md](SECURITY.md) says how, how it is tested, and how to report a problem.
-- **Uploaded drawing files stay on your computer.** The PDF, its progress, its building and its check pictures are saved under `.drawings/`, which git ignores. The server accepts only files that start like a PDF, reads one drawing at a time, and serves back only check pictures whose names match the expected pattern.
+- **A drawing is opened shut in.** The process that opens the file has no key, no network and nothing of yours to read, and is stopped when it takes too much memory or time. Damaged, locked and oversized files end with a plain message. [SECURITY.md](SECURITY.md) says how, how it is tested, and how to report a problem.
+- **Uploaded drawing files stay on your computer.** The drawing, its progress, its building and its check pictures are saved under `.drawings/`, which git ignores. The server accepts only files that start like a PDF or a DXF, reads one drawing at a time, and serves back only check pictures whose names match the expected pattern.
 - **Uploaded drawings can be deleted for good.** The Open a drawing panel lists what is kept, where, and what was sent to whom. **Delete** stops the reader if it is still at work and removes the drawing's whole folder. `DRAWINGS_KEEP_DAYS` in `.env.local` does the same by age, when the app starts and then every hour. Setting it for the first time also deletes the older drawings already there.
 
 ## Limitations
@@ -653,7 +669,7 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 
 **Drawings**
 
-- Only CAD PDFs with a text layer. Scans, and PDFs whose text was turned into shapes, cannot be measured.
+- Only DXF files, and CAD PDFs with a text layer. Scans, and PDFs whose text was turned into shapes, cannot be measured.
 - The scale comes from the dimensions written on the plan, in millimetres, centimetres, metres, or feet and inches: from the numbers between grid lines and, separately, from the numbers on the dimension lines. When the two disagree the page says so and the floor is left unticked. A plan with neither gets a warning and is left unticked too.
 - A floor without a level mark is placed between its neighbours: a guess, and the page says so.
 - Readings must be checked against the check pictures. Doors are the weakest part.

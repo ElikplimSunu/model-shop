@@ -1,10 +1,10 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["reportlab==5.1.0", "shapely==2.2.0"]
+# dependencies = ["ezdxf==1.4.5", "reportlab==5.1.0", "shapely==2.2.0"]
 # ///
 """Draws a Model Shop building as a CAD-style PDF drawing set: the reader's job backwards.
 
-    uv run --quiet tools/draw_building.py building.json drawings.pdf
+    uv run --quiet tools/draw_building.py building.json drawings.pdf      # or drawings.dxf: the same sheets, side by side in the model
 
 One A2 sheet per level at 1:50 (1:100 or 1:200 for bigger plans): walls as pairs of lines, doors with their swing,
 windows, furniture in a thin line, stairs, room names and numbers, grid lines in bubbles, dimensions in millimetres as real text, the level
@@ -109,6 +109,7 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
     def text(x, y, s, size, angle=0, font='Helvetica'):  # centred on x, y (points)
         c.saveState(); c.translate(x, y); c.rotate(angle); c.setFont(font, size); as_shapes(c, 0, -0.36 * size, s, size) if how.get('outlined') else c.drawCentredString(0, -0.36 * size, s); c.restoreState()
 
+    c.layer = 'A-DOOR'
     # walls: the union of their bodies less the openings, each edge its own line, as CAD programs export them
     body = unary_union([strip(a, *along(a, z)[:2], -t / 2, along(a, z)[2] + t / 2, t / 2) for a, z, t in walls])
     busy = unary_union([body.buffer(-0.01)] + [Polygon(corners(f)) for f in lv.get('fixtures') or []])
@@ -148,8 +149,11 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
                 turn = (ang(tip) - ang(shut) + 180) % 360 - 180
                 c.setLineWidth(THIN); c.setDash([]); c.arc(centre[0] - r * k, centre[1] - r * k, centre[0] + r * k, centre[1] + r * k, ang(shut), turn)
         else:
+            c.layer = 'A-GLAZ'
             for d in (-t / 2, -0.02, 0.02, t / 2):
                 line(Q(s0, d), Q(s1, d), THIN)
+            c.layer = 'A-DOOR'
+    c.layer = 'A-WALL'
     cut = body.difference(unary_union(holes)) if holes else body
     for poly in getattr(cut, 'geoms', [cut]):
         for ring in (poly.exterior, *poly.interiors):
@@ -161,6 +165,7 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
             if g.geom_type == 'LineString' and g.length > 0.01:
                 for p, q in zip(g.coords, g.coords[1:]):
                     line(p, q, w)
+    c.layer = 'A-WALL-PATT'
     if how.get('hatch'):  # slanted lines close together inside the walls
         (l, m, r, n), gap = cut.bounds, how['hatch'] * math.sqrt(2)
         for i in range(int((r - l + n - m) / gap) + 1):
@@ -175,6 +180,7 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
     if how.get('finish'):  # plaster or tiles: a thin line beside every wall face, stopping at the openings
         lines_in(cut.buffer(how['finish'], join_style='mitre').boundary.difference(unary_union(holes).buffer(how['finish'] + 0.02) if holes else Polygon()), THIN)
 
+    c.layer = 'A-FURN'
     for f in lv.get('fixtures') or []:
         (w, d), F, ring = f['size'], turned(f), corners(f)
         c.setLineWidth(THIN); c.setDash([])
@@ -188,6 +194,7 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
         elif f['kind'] in ('basin', 'sink'):
             c.ellipse(*P(f['at'][0] - 0.15, f['at'][1] - 0.12), *P(f['at'][0] + 0.15, f['at'][1] + 0.12))
 
+    c.layer = 'A-ANNO-TEXT'
     for r in lv.get('rooms') or []:  # the name over the number, centred together on the label's point
         x, y = P(*r['at'])
         both = r.get('name') and r.get('number')
@@ -205,6 +212,7 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
                 d = -d
             text(*P(a[0] + u[0] * s + v[0] * d, a[1] + u[1] * s + v[1] * d), o['tag'], 6)
 
+    c.layer = 'A-GRID'
     # grid lines in their bubbles, and the dimensions between them
     ups = sorted((g for g in b.get('grids') or [] if g.get('x') is not None), key=lambda g: g['x'])
     across = sorted((g for g in b.get('grids') or [] if g.get('y') is not None), key=lambda g: g['y'])
@@ -222,6 +230,7 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
     for g in across:
         c.circle(bx, P(0, g['y'])[1], BUBBLE); text(bx, P(0, g['y'])[1], g['name'], 14)
 
+    c.layer = 'A-ANNO-DIMS'
     def dims(at, stops, vertical):  # a row of dimensions: a line, a tick at each stop, the number above the middle
         c.setLineWidth(THIN)
         for s, e in zip(stops, stops[1:]):
@@ -243,12 +252,14 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
             dims(near, stops, vertical)
             dims(far, [stops[0], stops[-1]], vertical)
 
+    c.layer = 'S-COLS'
     if how.get('columns'):  # one at every crossing of the grid inside the building
         for g in ups:
             for h in across:
                 s = how['columns'] / 2
                 if Polygon(lv['outline']).buffer(0.01).contains(Point(g['x'], h['y'])):
                     x, y = P(g['x'] - s, h['y'] - s); c.setFillGray(0.3); c.rect(x, y, 2 * s * k, 2 * s * k, fill=1); c.setFillGray(0)
+    c.layer = 'A-ANNO-DIMS'
     if how.get('inner_dims'):  # and one across every room, near its lower wall
         for room in lv.get('rooms') or []:
             x, y = room['at']
@@ -258,12 +269,14 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
                 if s < x < e and e - s < 30:
                     p, q = P(s, h), P(e, h)
                     c.setLineWidth(THIN); c.setDash([]); c.line(*p, *q); text((p[0] + q[0]) / 2, p[1] + 5, written(e - s, how) if str(how.get('units')).startswith('ft') else str(round((e - s) * 1000)), 6)
+    c.layer = 'A-FURN'
     if how.get('crowd'):  # shelves along the walls: pairs of lines that are not walls
         for room in (lv.get('rooms') or [])[::2]:
             x, y = room['at']
             for d in (0, 0.3, 0.6):
                 line((x - 0.9, y + 1.1 + d), (x + 0.9, y + 1.1 + d), THIN)
 
+    c.layer = 'A-ANNO-TEXT'
     # level mark, in the middle of nothing: under the plan, with the drawing's name
     foot = P(0, y0)[1] - 18 * mm
     text(P((x0 + x1) / 2, 0)[0], foot, f"{lv['name'].upper()} PLAN", 12, font='Helvetica-Bold')
@@ -313,13 +326,93 @@ def draw_schedules(c, tables):
         y -= len(rows) * row + 20 * mm
 
 
+class DxfCanvas:
+    """What this file asks of a PDF canvas, written as a DXF instead: every sheet at full size, in millimetres, side by side in the model."""
+    def __init__(self, out, scale, layers={}):  # layers: another office's names for them
+        import ezdxf
+        self.out, self.doc, self.layers = out, ezdxf.new('R2010', setup=True, units=4), layers
+        self.k, self.sheet, self.layer = scale / mm, 0, '0'  # drawing millimetres in a point of paper
+        self.at, self.kept, self.wide, self.dash, self.font = (0, 0, 0), [], 0.25, False, ('Helvetica', 10)
+        self.m = self.doc.modelspace()
+
+    def _p(self, x, y):
+        ox, oy, r = self.at
+        x, y = ox + x * math.cos(r) - y * math.sin(r), oy + x * math.sin(r) + y * math.cos(r)
+        return (x + self.sheet * (W + 40 * mm)) * self.k, y * self.k
+
+    def _how(self):
+        name = self.layers.get(self.layer, self.layers.get('*', self.layer))
+        if name not in self.doc.layers:
+            self.doc.layers.add(name)
+        weights = (0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70)  # the only ones a DXF knows, in hundredths of a millimetre
+        return {'layer': name, 'lineweight': min(weights, key=lambda w: abs(w - self.wide * 2540 / 72)), **({'linetype': 'DASHDOT', 'ltscale': self.k * 10} if self.dash else {})}
+
+    def setTitle(self, s): pass
+    def setFillGray(self, g): pass
+    def setStrokeGray(self, g): pass
+    def setLineWidth(self, w): self.wide = w
+    def setDash(self, d): self.dash = bool(d)
+    def setFont(self, name, size): self.font = name, size
+    def saveState(self): self.kept.append(self.at)
+    def restoreState(self): self.at = self.kept.pop()
+    def translate(self, x, y): self.at = self.at[0] + x, self.at[1] + y, self.at[2]
+    def rotate(self, a): self.at = *self.at[:2], self.at[2] + math.radians(a)
+    def line(self, x0, y0, x1, y1): self.m.add_line(self._p(x0, y0), self._p(x1, y1), self._how())
+    def circle(self, x, y, r): self.m.add_circle(self._p(x, y), r * self.k, self._how())
+
+    def arc(self, x0, y0, x1, y1, start, turn):
+        a, z = (start, start + turn) if turn >= 0 else (start + turn, start)
+        self.m.add_arc(self._p((x0 + x1) / 2, (y0 + y1) / 2), abs(x1 - x0) / 2 * self.k, a, z, dxfattribs=self._how())
+
+    def ellipse(self, x0, y0, x1, y1):
+        w, h = abs(x1 - x0) / 2 * self.k, abs(y1 - y0) / 2 * self.k
+        self.m.add_ellipse(self._p((x0 + x1) / 2, (y0 + y1) / 2), (w, 0) if w >= h else (0, h), min(w, h) / max(w, h), dxfattribs=self._how())
+
+    def rect(self, x, y, w, h, fill=0):
+        ring = [self._p(*q) for q in ((x, y), (x + w, y), (x + w, y + h), (x, y + h))]
+        self.m.add_lwpolyline(ring, close=True, dxfattribs=self._how())
+        if fill:
+            self.m.add_hatch(dxfattribs=self._how()).paths.add_polyline_path(ring)
+
+    def beginPath(self):
+        path = type('Path', (), {})()
+        path.rings = []
+        path.moveTo = lambda x, y: path.rings.append([(x, y)])
+        path.lineTo = lambda x, y: path.rings[-1].append((x, y))
+        path.close = lambda: None
+        return path
+
+    def drawPath(self, path, stroke=1, fill=0, fillMode=None):
+        for ring in path.rings if stroke else []:
+            self.m.add_lwpolyline([self._p(*q) for q in ring], close=True, dxfattribs=self._how())
+        if fill:
+            hatch = self.m.add_hatch(dxfattribs=self._how())
+            for ring in path.rings:
+                hatch.paths.add_polyline_path([self._p(*q) for q in ring])
+
+    def _text(self, x, y, s, where):
+        name, size = self.font
+        self.m.add_text(s, height=size * 0.718 * self.k, rotation=math.degrees(self.at[2]), dxfattribs=self._how()).set_placement(self._p(x, y), align=where)
+
+    def drawString(self, x, y, s):
+        from ezdxf.enums import TextEntityAlignment as A
+        self._text(x, y, s, A.LEFT)
+
+    def drawCentredString(self, x, y, s):
+        from ezdxf.enums import TextEntityAlignment as A
+        self._text(x, y, s, A.CENTER)
+
+    def showPage(self): self.sheet += 1
+    def save(self): self.doc.saveas(self.out)
+
+
 def draw(b, out: Path, schedules=None, how={}):
     pts = [p for l in b['levels'] for p in l['outline']]
     wide, deep = (max(p[i] for p in pts) - min(p[i] for p in pts) for i in (0, 1))
     scale = next((s for s in (50, 100, 200) if wide * 1000 / s * mm <= W - LEFT - AWAY - 110 * mm and deep * 1000 / s * mm <= H - TOP - AWAY - 40 * mm), None)
     if not scale:
         raise SystemExit(f'{wide:.0f} by {deep:.0f} m is too big for an A2 sheet at 1:200')
-    c = Canvas(str(out), pagesize=(W, H), invariant=1)  # invariant: no dates inside, so the same numbers give the same file
+    c = DxfCanvas(out, scale, how.get('layers', {})) if out.suffix == '.dxf' else Canvas(str(out), pagesize=(W, H), invariant=1)  # invariant: no dates inside, so the same numbers give the same file
     c.setTitle(b['name'])
     boxes, floor = [], b.get('base', 0)
     for i, lv in enumerate(b['levels']):

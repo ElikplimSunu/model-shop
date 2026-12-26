@@ -363,6 +363,15 @@ def read(page, box, X0, Y0, ppm, span=None):
         face = find_outline(pairs + [b[:3] for b in bridges(pairs, find_doors(sw, pairs, segs)[0], glass)])
         if face:
             break
+    # a DXF says which lines lie on a layer named for walls. Its word is taken only when those lines alone close the same outside
+    named = [w[:3] for w in pdf_walls.pair_walls(pdf_walls.strokes(page, box, X0, Y0, ppm, tag='Wall'), min_w=0)]
+    own = named and find_outline(named + [b[:3] for b in bridges(named, find_doors(sw, named, segs)[0], glass)])
+    if own and face and own.intersection(face).area < 0.9 * max(own.area, face.area):
+        named = []
+    elif own:  # with the layer's pairs in place of those that a grid line or a cupboard beside the wall made
+        face, pairs = own, named + [w for w in pairs if pdf_walls._cover(*w[:2], [v[:2] for v in named], 0.2) < 0.5]
+    else:
+        named = []
     if face is None:
         raise ValueError('no walls found in the lines')
     ring = [tuple(p) for p in face.exterior.coords]
@@ -381,6 +390,10 @@ def read(page, box, X0, Y0, ppm, span=None):
     doors, lost = find_doors(sw, inside + sides, segs)
     walls = connected(once(inside), sides, doors)
     ok = proven(walls, sides, doors, segs)
+    if named:  # on a wall layer it is a wall; two lines on another are not, unless a door stands in them, and then only perhaps
+        on = [pdf_walls._cover(*w[:2], [v[:2] for v in named], 0.1) >= 0.5 for w in walls]
+        doored = [any(max(seg_dist(p, *w[:2]) for p in d[:2]) < w[2] / 2 + 0.15 and turn(*d[:2], *w[:2]) < 0.17 for d in doors) for w in walls]
+        ok = [(True, False) if o else (False, not d) for o, d in zip(on, doored)]
     maybe = [w for w, (_, out) in zip(walls, ok) if out]  # not built; the page can show them for a person to decide
     walls, sure = [w for w in walls if w not in maybe], [p for p, out in ok if not out]
     lines, openings, doubts = sides + walls, [], []

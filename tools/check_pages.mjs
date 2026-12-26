@@ -4,7 +4,7 @@
 // Free, and nothing leaves this computer: small servers here stand in for the AI model, the GPU and the picture maker.
 // The first time: pnpm exec playwright install chromium. Pictures of a page that fails go to test-results/.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -81,8 +81,8 @@ const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable
 const SIZES = { desktop: [1440, 900], laptop: [1100, 800], phone: [390, 844] };
 let failed = 0;
 
-/** One check in a browser window of its own. Any error the page reports fails it too. */
-async function check(name, work, { size = 'desktop', colorScheme = 'light', still = true } = {}) {
+/** One check in a browser window of its own. Any error the page reports fails it too, but for the answer `refused` that it asks for itself. */
+async function check(name, work, { size = 'desktop', colorScheme = 'light', still = true, refused = 0 } = {}) {
   if (!name.includes(ONLY)) return;
   const [width, height] = SIZES[size];
   const w = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: still ? 'reduce' : 'no-preference', hasTouch: size === 'phone', acceptDownloads: true });
@@ -98,7 +98,7 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
   const download = async (n) => { const [d] = await Promise.all([p.waitForEvent('download'), button(n).click()]); return { name: d.suggestedFilename(), data: readFileSync(await d.path()) }; };
   try {
     await work(p, { button, tidy, download });
-    if (errors.length) throw new Error('the page reported errors');
+    if (errors.some((e) => !refused || !e.includes(`${refused}`))) throw new Error('the page reported errors');
     console.log(`ok  ${name}`);
   } catch (e) {
     failed++;
@@ -323,6 +323,24 @@ if (!STATIC) checks.push(
     await p.getByText('Choose a drawing set').waitFor();
   }, { size }); }, // one after the other: each deletes the newest drawing in the list
 
+  () => check('a DXF is read on this computer alone, and a DWG is told how to become one', async (p, { button }) => {
+    const dxf = path.join(tmp, `clinic ${process.pid}.dxf`), dwg = path.join(tmp, `clinic ${process.pid}.dwg`), file = p.locator('.drop input[type=file]');
+    execFileSync('uv', ['run', '--quiet', 'tools/draw_building.py', 'public/samples/clinic.json', dxf], { cwd: ROOT });
+    writeFileSync(dwg, 'AC1032\0\0\0');
+    await p.goto(`${at}/buildings/`);
+    await p.getByLabel('This drawing must not leave this computer').check();
+    await file.setInputFiles(dwg);
+    await p.getByText(/closed format.*DXFOUT/).waitFor();
+    await file.setInputFiles(dxf);
+    await button(/^Read 2 floors/).click({ timeout: 90_000 });
+    await p.getByText('In the viewer now').waitFor({ timeout: 90_000 });
+    const { drawings } = await (await p.request.get(`${at}/api/read-drawing?kept=1`)).json(), d = drawings.find((x) => x.name === path.basename(dxf));
+    const { building, sent } = await (await p.request.get(`${at}/api/read-drawing?id=${d.id}`)).json(), clinic = JSON.parse(read('public/samples/clinic.json'));
+    const count = (b) => b.levels.map((l) => [l.outline.length, l.walls.length, l.openings.length, l.rooms.length]);
+    assert.deepEqual(count(building), count(clinic));
+    assert.deepEqual([sent, building.source.type], [{}, 'DXF']);
+    await p.request.delete(`${at}/api/read-drawing?id=${d.id}`, { headers: { Origin: at } });
+  }, { refused: 400 }),
   () => check('five drawings and a broken one are sent at once, wait in line, and each comes out right', async (p, { button, tidy }) => {
     const names = [1, 2, 3, 4, 5].map((n) => path.join(tmp, `in line ${process.pid} ${n}.pdf`)), bad = path.join(tmp, `in line ${process.pid} broken.pdf`);
     for (const f of names) writeFileSync(f, readFileSync(PDF));

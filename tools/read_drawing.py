@@ -1,12 +1,12 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["anthropic==2.4.0", "pdfplumber==0.11.10", "pillow==13.0.0", "shapely==2.2.0"]
+# dependencies = ["anthropic==2.4.0", "ezdxf==1.4.5", "pdfplumber==0.11.10", "pillow==13.0.0", "reportlab==5.1.0", "shapely==2.2.0"]
 # ///
-"""Reads an architectural drawing set (a CAD PDF with a text layer) into a Model Shop building, with Claude.
+"""Reads an architectural drawing set (a CAD PDF with a text layer, or a DXF) into a Model Shop building, with Claude.
 
-    uv run tools/read_drawing.py <job dir>          # the job dir holds input.pdf; writes status.json, building.json, check-<n>.jpg
+    uv run tools/read_drawing.py <job dir>          # the job dir holds input.pdf or input.dxf; writes status.json, building.json, check-<n>.jpg
 
-First a free check stops a PDF with no dimension numbers stored as text (it could never be measured).
+A DXF is first laid out as PDF pages (tools/dxf_sheets.py), and read as those. A free check then stops a PDF with no dimension numbers stored as text (it could never be measured).
 The steps: 1 sort the pages (Claude looks at every sheet), 2 find each floor (grid lines and scale
 measured from the PDF's own text, never the written scale), 3 walls, doors and windows and 4 furniture (one Claude
 reading each per floor, then the walls measured from the drawing's own lines, free), 5 stack the floors by their
@@ -457,7 +457,8 @@ def rooms_in(f, outline):
     return out
 
 
-def find_floor(pdf, plan):
+def find_floor(pdf, plan, own=None):
+    """own: points per metre as the file itself says (a DXF knows its unit), a third way beside the two that read the numbers."""
     page = pdf.pages[plan['page'] - 1]
     box = plan['box']
     words = [w for w in page.extract_words(extra_attrs=['size', 'upright'])
@@ -474,13 +475,14 @@ def find_floor(pdf, plan):
     if grid and lines and abs(grid[0] / lines[0] - 1) > 0.01 and lines[1] >= 3 * grid[1]:
         grid = None  # one number that happens to stand midway between two grid lines, against a whole row that agrees
     # none of the two: the grid is there, and the scale may still come from the other floors of the set
-    ppm, votes, unit = grid or lines or (None, 0, why)
-    apart = abs(grid[0] / lines[0] - 1) if grid and lines else 0
+    ppm, votes, unit = grid or lines or ((own, 1, "the file's own unit") if own else (None, 0, why))
+    ways = [w for w in (('the numbers between the grid lines', grid and grid[0]), ('the numbers on the dimension lines', lines and lines[0]), ("the file's own unit", own)) if w[1]]
+    first, other = ways[0] if ways else None, next((w for w in ways[1:] if abs(ways[0][1] / w[1] - 1) > 0.01), None)
     mark = level_mark(words)
     level = mark if mark is not None else plan['level']
     return {**plan, 'level': level, 'level_from': 'mark' if mark is not None else ('Claude' if level is not None else None),
-            'gx': gx, 'gy': gy, 'ppm': ppm, 'votes': votes, 'unit': unit, 'words': words, 'way': 'the grid' if grid else 'the dimension lines' if lines else None,
-            'ways': (grid[0], lines[0]) if apart > 0.01 else None}
+            'gx': gx, 'gy': gy, 'ppm': ppm, 'votes': votes, 'unit': unit, 'words': words, 'way': 'the grid' if grid else 'the dimension lines' if lines else 'the file' if own else None,
+            'ways': (first, other) if other else None}
 
 
 def common_origin(floors):
@@ -867,9 +869,9 @@ def outside(job, a):
     if cancelled:
         s.update(error='Cancelled.', done=True)
     elif not s.get('done'):
-        s.update(done=True, error='This PDF needs more memory than a drawing should, so reading it was stopped.' if said else
-                 'This PDF takes far longer to read than a drawing should, so it was stopped.' if child.returncode in (-signal.SIGXCPU, -signal.SIGKILL) else
-                 'This PDF made the reader stop, so nothing was read from it. It may be damaged: export it from the CAD program again.')
+        s.update(done=True, error='This file needs more memory than a drawing should, so reading it was stopped.' if said else
+                 'This file takes far longer to read than a drawing should, so it was stopped.' if child.returncode in (-signal.SIGXCPU, -signal.SIGKILL) else
+                 'This file made the reader stop, so nothing was read from it. It may be damaged: export it from the CAD program again.')
     s.update(cost=job.s['cost'], sent=job.s['sent'])  # as counted here, whatever the one inside wrote
     job.s = s
     Job.save(job)
@@ -905,7 +907,7 @@ def main():
     except Stop as e:
         job.log(f'Stopped: {e}', error=str(e)[0].upper() + str(e)[1:] + '.', done=True)
     except MemoryError:
-        job.log('Out of memory', error='This PDF needs more memory than a drawing should, so reading it was stopped.', done=True)
+        job.log('Out of memory', error='This file needs more memory than a drawing should, so reading it was stopped.', done=True)
     except Exception as e:  # anything unexpected still ends the run visibly
         job.log(f'Failed: {type(e).__name__}: {e}', error=f'Something went wrong: {type(e).__name__}: {e}', done=True)
         raise
@@ -917,8 +919,21 @@ def main():
 def run(job, a):
     job.s['lines'] = a.lines  # no AI: the page says so from the start, and nothing below makes a client or picks a model
     job.log('Checking that the numbers are text (free)', stage='check')
+    source, said = job.dir / 'input.pdf', None
+    if (job.dir / 'input.dxf').exists():
+        import dxf_sheets  # tools/dxf_sheets.py
+        source = job.dir / 'input.dxf'
+        try:
+            said = dxf_sheets.lay_out(source, job.dir / 'input.pdf')
+        except dxf_sheets.Bad as e:
+            raise Stop(str(e))
+        n = said['pages'].count('sheet')
+        job.log(f"A DXF: {f'{n} paper sheet(s) and the model' if n and 'model' in said['pages'] else f'{n} paper sheet(s)' if n else 'the model'} laid out" + (f"; wall layers: {', '.join(said['layers'][:8])}" if said['layers'] else '; no layer is named for walls'))
+        if said['missing']:
+            job.log(f"This DXF only points to {len(said['missing'])} other drawing(s), which are not in it: {', '.join(said['missing'][:5])}. What they hold is not read. Bind them in the CAD program first")
     pdf = open_pdf(job.dir / 'input.pdf')
-    text_check(job.dir / 'input.pdf')
+    if not (said and said['areas']):  # with its unit known, a DXF can be measured without a single number
+        text_check(job.dir / 'input.pdf')
     jobs = set() if a.lines else ({'sort'} if not a.boxes else set()) | ({'walls', 'furniture'} if not a.stop_after else set())
     if isinstance(job.reply, Outside):
         job.models = job.reply.ready(jobs)
@@ -939,6 +954,8 @@ def run(job, a):
     else:
         job.log(f'Step 1: sorting {len(pdf.pages)} pages', stage='sort')
         project, plans, legends = sort_pages(job, pdf)
+    if said and any(said['pages'][p['page'] - 1] == 'sheet' for p in plans):  # the same plans lie in the model too
+        plans = [p for p in plans if said['pages'][p['page'] - 1] == 'sheet']
     job.log(f"Found {len(plans)} floor plan(s): {', '.join(p['name'] for p in plans) or 'none'}")
     if not plans:
         raise Stop('no floor plans found in this drawing')
@@ -952,10 +969,10 @@ def run(job, a):
     floors = []
     for p in plans:
         try:
-            floors.append(find_floor(pdf, p))
+            floors.append(find_floor(pdf, p, dxf_sheets.scale_at(said, p['page'], p['box']) if said else None))
             f = floors[-1]
             job.log(f"{p['name']}: grid {'-'.join(sorted(f['gx'], key=f['gx'].get))} by {'-'.join(sorted(f['gy'], key=f['gy'].get))}, "
-                    + (f"{f['ppm']:.2f} pt per metre from {f['votes']} dimension(s) in {f['unit']}{'' if f['way'] == 'the grid' else ', from the dimension lines: none is written between the grid lines'}" if f['ppm'] else f"scale not measured here: {f['unit']}"))
+                    + (f"{f['ppm']:.2f} pt per metre from {f['votes']} dimension(s) in {f['unit']}{ {'the grid': '', 'the dimension lines': ', from the dimension lines: none is written between the grid lines', 'the file': ': no dimension could be read'}[f['way']]}" if f['ppm'] else f"scale not measured here: {f['unit']}"))
         except Stop as e:
             job.log(f"{p['name']}: left out, {e}")
             job.s.setdefault('left_out', []).append({'name': p['name'], 'why': str(e)})
@@ -977,10 +994,14 @@ def run(job, a):
         job.log(job.s['warning'])
         for f in floors:
             f.setdefault('notes', []).append('scale uncertain')
+    for f in floors:  # a file whose unit is off by a factor of 25 or 1000 was only labelled wrong; the written numbers are right
+        if f['ways'] and f['ways'][1][0] == "the file's own unit" and not 0.2 < f['ways'][0][1] / f['ways'][1][1] < 5:
+            job.log(f"{f['name']}: the unit this file names does not fit the dimensions written in it, so the written ones are used")
+            f['ways'] = None
     odd = [f for f in floors if f['ways']]
     if odd and 'warning' not in job.s:
-        a_, b_ = odd[0]['ways']
-        job.s['warning'] = (f"Two ways of measuring the scale do not agree on {', '.join(f['name'] for f in odd)}: the numbers between the grid lines and the numbers on the dimension lines "
+        (one_, a_), (two_, b_) = odd[0]['ways']
+        job.s['warning'] = (f"Two ways of measuring the scale do not agree on {', '.join(f['name'] for f in odd)}: {one_} and {two_} "
                             f"are {abs(a_ / b_ - 1) * 100:.0f} percent apart. Sizes there may be wrong: check a known length first.")
         job.log(job.s['warning'])
     for f in odd:
@@ -1094,7 +1115,7 @@ def run(job, a):
         lv['openings'] = [{**o, 'height': round(min(o['height'], h - o.get('sill', 0)), 3)} for o in lv['openings'] if h - o.get('sill', 0) > 0.3]
         levels.append({'name': f['name'], 'height': h, **lv})
     app = json.loads((Path(__file__).resolve().parent.parent / 'package.json').read_text())['version']
-    building = {'name': project or 'Building from a drawing', 'source': {'file': hashlib.sha256((job.dir / 'input.pdf').read_bytes()).hexdigest(), 'app': app, 'read': time.strftime('%Y-%m-%d'), 'ai': not a.lines}, 'wallThickness': round(thick, 3), 'slab': slab, 'levels': levels,
+    building = {'name': project or 'Building from a drawing', 'source': {'file': hashlib.sha256(source.read_bytes()).hexdigest(), **({'type': 'DXF'} if said else {}), 'app': app, 'read': time.strftime('%Y-%m-%d'), 'ai': not a.lines}, 'wallThickness': round(thick, 3), 'slab': slab, 'levels': levels,
                 'grids': grid_lines([floors[j] for j in chosen], lx is not None and ly is not None and not job.s.get('warning'))}
     if floors[chosen[0]]['level'] < 0:
         building['base'] = floors[chosen[0]]['level']
