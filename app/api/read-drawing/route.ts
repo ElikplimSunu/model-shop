@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync
 import path from 'node:path';
 import { problems, type Building } from '@/lib/building';
 import { at, busy, ID, JOBS, keepDays, kept, remove, statusOf, stop, type Status } from '@/lib/drawings';
+import { own } from '@/lib/guard';
 
 // Reads an uploaded drawing set into a building with tools/read_drawing.py (Claude API, or no AI at all), one drawing at a time.
 // POST (form field "file")       start a reading; returns { id }. With field "here" = 1 no AI is used and nothing is sent anywhere
@@ -29,7 +30,7 @@ function readers(): string[] {
   return [...new Set(['sort', 'walls', 'furniture'].map((job) => (others[job] ? `the model server at ${others[job].split('#')[0]}` : `Claude (${model}) at Anthropic`)))];
 }
 
-export async function GET(request: Request) {
+export const GET = own(async (request: Request) => {
   const url = new URL(request.url);
   if (!url.search) return Response.json({ readers: readers() }, { headers: { 'Cache-Control': 'no-store' } });
   if (url.searchParams.has('kept')) return Response.json({ where: JOBS, days: keepDays(), drawings: kept() }, { headers: { 'Cache-Control': 'no-store' } });
@@ -54,9 +55,9 @@ export async function GET(request: Request) {
     out.issues = problems(b);
   }
   return Response.json(out, { headers: { 'Cache-Control': 'no-store' } });
-}
+});
 
-export async function POST(request: Request) {
+export const POST = own(async (request: Request) => {
   const url = new URL(request.url);
   const id = url.searchParams.get('id');
   const action = url.searchParams.get('action');
@@ -117,11 +118,11 @@ export async function POST(request: Request) {
   writeFileSync(at(newId, 'pid'), String(child.pid));
   child.unref();
   return Response.json({ id: newId });
-}
+});
 
-export async function DELETE(request: Request) {
+export const DELETE = own(async (request: Request) => {
   const id = new URL(request.url).searchParams.get('id') ?? '';
   if (!ID.test(id) || !existsSync(at(id))) return Response.json({ error: 'Unknown reading.' }, { status: 404 });
   try { await remove(id); } catch (e) { return Response.json({ error: `Not everything could be deleted: ${(e as Error).message}` }, { status: 500 }); }
   return Response.json({ ok: true });
-}
+});

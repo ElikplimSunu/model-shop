@@ -501,6 +501,7 @@ tools/test_hostile.py           Damaged, oversized and trapped PDFs, and a progr
 tools/schedules.py              Door and window tags on a plan, and the schedules with their sizes
 tools/pdf_walls.py              Walls measured from the drawing's own lines, with a self-check
 benchmark/                      Made-up drawings in seven styles with exact answers, and our reader's results
+lib/guard.ts                    Every API route goes through it: other web pages are refused
 lib/accept.ts                   A named person accepting a reading, withdrawn by any later change, and the one-page report
 tools/benchmark.py              Draws the benchmark, scores any reader on it and shows where it went wrong
 tools/draw_building.py          A building to a CAD-style PDF drawing set, with exact answers
@@ -589,7 +590,7 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 
 ## Security
 
-- **Local only, on purpose.** Both `pnpm run dev` and `pnpm run start` listen on 127.0.0.1, so only this computer can open the app. (By default, Next.js accepts connections from other devices on the network; the `-H 127.0.0.1` in `package.json` turns that off.) The app has no login and no rate limits, and anyone who can open it can spend your GPU and API credit. Do not put it on a network or the internet without both in front of it.
+- **Local only, on purpose.** Both `pnpm run dev` and `pnpm run start` listen on 127.0.0.1, so only this computer can open the app. (By default, Next.js accepts connections from other devices on the network; the `-H 127.0.0.1` in `package.json` turns that off.) A web page open in the same browser could still send requests to that address, so every `/api` route refuses another page's requests and any name but this computer's own (add yours to `MODEL_SHOP_HOSTS` in `.env.local` if you put it behind a sign-in proxy). The app has no login and no rate limits, and anyone who can open it can spend your GPU and API credit. Do not put it on a network or the internet without both in front of it.
 - **No GPU starts for a stranger.** The Modal endpoints are public web addresses, so each one first checks the shared key on a small CPU machine. The check uses a constant-time comparison (one that takes the same time however close a guess is, so the key cannot be worked out by timing). A wrong or missing key gets an error, and no GPU starts. Empty or oversized requests are refused the same way, also before any GPU starts.
 - **No keys in the repository.** Keys live in `.env.local` and in the Modal secret, and git ignores every `.env*` file. Only the server reads the keys; none is sent to the browser.
 - **What leaves your computer.** Photos and approved pictures go to your Modal apps (or to the Hugging Face Space, in the fallback). Descriptions go to your Modal Z-Image app or to NVIDIA. For a drawing, pictures of every page, and then of each floor you choose, go to the Claude API with the drawing's tags and legend text, unless you tick **This drawing must not leave this computer**. [DATA.md](DATA.md) says what each feature sends, to whom and for how long.

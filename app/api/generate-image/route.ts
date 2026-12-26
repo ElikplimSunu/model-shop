@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { PICTURE_ENGINES, type PictureEngine } from '@/types/3d-model';
+import { own } from '@/lib/guard';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,7 +45,7 @@ const MAKERS: Record<PictureEngine, (prompt: string) => Promise<Made>> = {
  * (Microsoft's README recommends this route). The picture then goes through the photo path.
  * Z-Image Turbo is the default: on 17 Nov it kept every material in our four test descriptions; FLUX made steel legs wooden.
  */
-export async function POST(request: NextRequest) {
+export const POST = own(async (request: NextRequest) => {
   const { prompt, engine = 'zimage' } = await request.json().catch(() => ({}));
   const text = typeof prompt === 'string' ? prompt.trim().slice(0, 500) : '';
   if (!text) return NextResponse.json({ success: false, error: { code: 'INVALID_REQUEST', message: 'Describe the object first.' } }, { status: 400 });
@@ -57,4 +58,4 @@ export async function POST(request: NextRequest) {
   const made = await MAKERS[engine as PictureEngine](`${text}. ${SHOT}`).catch((e: Error) => fail(502, 'NETWORK', e.message));
   if ('image' in made) return NextResponse.json({ success: true, image: made.image });
   return NextResponse.json({ success: false, error: { code: made.code, message: made.message } }, { status: made.status });
-}
+});
