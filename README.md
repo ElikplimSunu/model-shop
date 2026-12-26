@@ -287,6 +287,7 @@ Create a file named `.env.local` in the project folder. Next.js reads it when th
 | `DRAWINGS_AT_ONCE` | Optional | How many uploaded drawings are read at the same time; the others wait in line. Not set: one. |
 | `DRAWINGS_KEEP_DAYS` | Optional | Deletes each uploaded drawing, and everything made from it, this many days after its upload. Not set: drawings stay until you delete them. |
 | `ANTHROPIC_API_KEY` | Reading drawings | Your Anthropic API key. The server passes it on to the reader script. |
+| `MODEL_SHOP_URL`, `MODEL_SHOP_ADMINS`, `OIDC_…`, `SAML_…` | Optional | People sign in with your organization's accounts (see Letting a team in). Not set: whoever is at this computer may do everything. |
 | `HF_TOKEN` | Optional | A Hugging Face read token, used only by the Hugging Face Space fallback. |
 | `UV_BIN` | Optional | The full path to `uv`, if the server cannot find it on its own. |
 
@@ -324,9 +325,34 @@ docker build -t model-shop .
 docker run --rm -p 127.0.0.1:3000:3000 -v model-shop-drawings:/app/.drawings model-shop
 ```
 
-Building the image needs the internet; running it does not. Without a Claude key it offers only the reading with no AI. The Objects page is left out, because its models run on GPUs elsewhere: build with `--build-arg OBJECTS=on` and pass its keys with `--env-file` to have it. Drawings stay in the named volume. The app has no sign-in, so on a server keep the `127.0.0.1` and put your own sign-in proxy in front, with its address in `MODEL_SHOP_HOSTS`.
+Building the image needs the internet; running it does not. Without a Claude key it offers only the reading with no AI. The Objects page is left out, because its models run on GPUs elsewhere: build with `--build-arg OBJECTS=on` and pass its keys with `--env-file` to have it. Drawings stay in the named volume. Until [sign-in is set up](#letting-a-team-in) anyone who reaches the app may do everything, so keep the `127.0.0.1`. On a server, also put a web server that speaks https in front.
 
 `tools/check_container.mjs` starts it with the network shut off and reads the demo set; the checks on every change do the same.
+
+### Letting a team in
+
+On one person's computer the app asks nobody to sign in. To put it on a server, connect it to the accounts your organization already has, with OpenID Connect or SAML (Entra ID, Okta, Google Workspace, Keycloak and others speak one or both). Put these where the app's other settings are (`.env.local`, or `--env-file` for the container):
+
+| Setting | What it holds |
+|---|---|
+| `MODEL_SHOP_URL` | The address people open, such as `https://models.example.com`. It must be https, unless it is this computer. |
+| `MODEL_SHOP_ADMINS` | Email addresses of the first administrators, with commas between. They stay administrators as long as they stand here. |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | OpenID Connect. Register the app with your provider as a web app, with `<MODEL_SHOP_URL>/api/auth/callback` as its redirect address. |
+| `SAML_ENTRY_POINT`, `SAML_CERT`, `SAML_ISSUER` | SAML: your provider's sign-in address, the certificate it signs with, and the name this app goes by there (not set: `MODEL_SHOP_URL`). `<MODEL_SHOP_URL>/api/auth/metadata` is the file your provider asks for. It must sign its assertions and send an email address. |
+
+When only some of these are set, nobody is let in, and the app says which is missing.
+
+Signing in gives nobody access by itself. Each person needs a role in the app, which an administrator gives under their name in the header, **People and roles**, and then a role in each project, given on the Projects page by whoever runs that project:
+
+| Role | In the app | In a project |
+|---|---|---|
+| View | Sees the projects they were added to | Looks, compares and downloads |
+| Edit | Also sends in drawings, and can spend on AI and the GPU | Also corrects, accepts and renames |
+| Admin | Everything in every project, the history, and everyone's roles | Also moves and deletes drawings, and says who else is in it |
+
+Whoever sends in a drawing runs its project. A project someone has no role in answers them as if it did not exist. A reading is accepted in the name of whoever is signed in. A role that is taken away stops working at once. A session lasts 12 hours, and the app keeps only its fingerprint. Someone who is switched off at your provider can therefore stay in here for up to 12 hours, unless you also remove them under People and roles. People and roles are kept in `.drawings/people.json`, `.drawings/sessions.json` and `.drawings/projects.json`.
+
+This was tested with identity providers made for the test, which sign their answers as real ones do. It has not been tried with a real provider yet.
 
 ### From another program, or an agent
 
@@ -545,6 +571,7 @@ app/
   api/generate-model/route.ts   Picture to GLB (Modal, or the Hugging Face Space fallback)
   api/read-drawing/route.ts     Upload a PDF, start the reader, report progress, serve its pictures, save corrections, list and delete drawings
   api/building-ifc/route.ts     Building numbers to an .ifc file, with tools/to_ifc.py
+  api/auth/[[...path]]/route.ts Signing in and out, and people's roles
   api/v1/[[...path]]/route.ts   The app for other programs, with an access key (docs/API.md)
   components/InputHandler.tsx   Photo or description input, picture model, 3D model, Draft or High
   components/ModelViewer.tsx    3D view for objects (React Three Fiber)
@@ -592,7 +619,8 @@ lib/quantities.ts               The building counted and measured, as tables; li
 lib/compare.ts                  What changed between two issues of a drawing set
 lib/walk.ts                     Walking through a building: what stops a person, stairs, and the open floor above them
 lib/gbxml.ts                    The building as an energy program wants it (.gbxml); tools/check_gbxml.py opens it in OpenStudio and runs EnergyPlus
-lib/guard.ts                    Every API route goes through it: other web pages are refused
+lib/guard.ts                    Every API route goes through it: other web pages are refused, and so is anyone without a session or the role it takes
+lib/sign-in.ts                  Signing in with an organization's own accounts (OpenID Connect, SAML); lib/people.ts keeps people, roles and sessions
 lib/accept.ts                   A named person accepting a reading, withdrawn by any later change, and the one-page report
 Dockerfile                      The buildings side as one container; tools/check_container.mjs tries it with no network
 tools/benchmark.py              Draws the benchmark, scores any reader on it and shows where it went wrong
@@ -692,7 +720,8 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 
 ## Security
 
-- **Local only, on purpose.** Both `pnpm run dev` and `pnpm run start` listen on 127.0.0.1, so only this computer can open the app. (By default, Next.js accepts connections from other devices on the network; the `-H 127.0.0.1` in `package.json` turns that off.) A web page open in the same browser could still send requests to that address, so every `/api` route refuses another page's requests and any name but this computer's own (add yours to `MODEL_SHOP_HOSTS` in `.env.local` if you put it behind a sign-in proxy). The app's pages have no login and no rate limits, and anyone who can open them can spend your GPU and API credit. (Only the [API for other programs](docs/API.md) asks for a key and keeps to its limits.) Do not put it on a network or the internet without both in front of it.
+- **Local only, on purpose.** Both `pnpm run dev` and `pnpm run start` listen on 127.0.0.1, so only this computer can open the app. (By default, Next.js accepts connections from other devices on the network; the `-H 127.0.0.1` in `package.json` turns that off.) A web page open in the same browser could still send requests to that address, so every `/api` route refuses another page's requests and any name but this computer's own (add yours to `MODEL_SHOP_HOSTS` in `.env.local` if you put it behind a proxy). Until [sign-in is set up](#letting-a-team-in), anyone who can open the pages can see every drawing and spend your GPU and API credit, so do not put it on a network before that. The pages have no limit on how much a signed-in editor spends. (The [API for other programs](docs/API.md) asks for a key and keeps to its limits.)
+- **Signing in, for teams.** With sign-in set up, every route but the sign-in itself refuses a request without a session, and whatever the person's role does not allow. The API for other programs asks for its own key instead. `lib/sign-in.test.ts` tries every route both ways, and fails when a new route is not in it.
 - **No GPU starts for a stranger.** The Modal endpoints are public web addresses, so each one first checks the shared key on a small CPU machine. The check uses a constant-time comparison (one that takes the same time however close a guess is, so the key cannot be worked out by timing). A wrong or missing key gets an error, and no GPU starts. Empty or oversized requests are refused the same way, also before any GPU starts.
 - **No keys in the repository.** Keys live in `.env.local` and in the Modal secret, and git ignores every `.env*` file. Only the server reads the keys; none is sent to the browser.
 - **What leaves your computer.** Photos and approved pictures go to your Modal apps (or to the Hugging Face Space, in the fallback). Descriptions go to your Modal Z-Image app or to NVIDIA. For a drawing, pictures of every page, and then of each floor you choose, go to the Claude API with the drawing's tags and legend text, unless you tick **This drawing must not leave this computer**. [DATA.md](DATA.md) says what each feature sends, to whom and for how long.

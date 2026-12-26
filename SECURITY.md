@@ -19,8 +19,10 @@ It is stopped at 6 GB of memory or 20 minutes of work (`READER_GB` and `READER_C
 
 **Another program has a key with limits.** A key sees only the drawings it sent, may send so many a day and ask so often a minute, and cannot spend money on AI unless it was given an amount. Only fingerprints of the keys are kept. `tools/test_api.py` tries each of these for every change.
 
+**Where people sign in, a role decides what they may do.** Sign-in is off until it is set up ([README](README.md#letting-a-team-in)). Then every route but the sign-in itself needs a session, and checks the person's role in the app and in the project on every request. A sign-in has to end in the browser that began it, once, with an answer the provider signed. `lib/sign-in.test.ts` tries every route with no session and with the wrong role, and sign-ins that were forged, changed or replayed.
+
 **Known holes in what the app is built on** are looked for on every change too (`pnpm audit` and `pip-audit`). A serious one stops the change from going in.
 
 ## What it is not built for
 
-The app has no sign-in, so it listens only to the computer it runs on. Access keys guard `/api/v1/` alone, not the pages ([docs/API.md](docs/API.md)). Do not put it on a network without your own sign-in in front of it. The README says more under [Security](README.md#security).
+Without sign-in set up, the app trusts whoever can reach it, so it listens only to the computer it runs on. Access keys guard `/api/v1/` alone, not the pages ([docs/API.md](docs/API.md)). Do not put it on a network before people have to sign in, nor without https. Even then it is made for one organization whose people know each other: a signed-in editor can fill the disk or spend the AI budget. The README says more under [Security](README.md#security).

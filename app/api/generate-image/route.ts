@@ -60,4 +60,4 @@ export const POST = own(async (request: NextRequest) => {
   const made = await MAKERS[engine as PictureEngine](`${text}. ${SHOT}`).catch((e: Error) => fail(502, 'NETWORK', e.message));
   if ('image' in made) return NextResponse.json({ success: true, image: made.image });
   return NextResponse.json({ success: false, error: { code: made.code, message: made.message } }, { status: made.status });
-});
+}, 'edit'); // it costs money

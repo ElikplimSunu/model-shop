@@ -59,5 +59,5 @@ const route = own(async (request: Request) => {
     if (e instanceof api.No) return json({ error: e.message }, e.status);
     throw e;
   }
-});
+}, 'key');
 export { route as GET, route as POST, route as DELETE, route as PUT, route as PATCH };

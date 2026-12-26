@@ -5,7 +5,8 @@
 // The first time: pnpm exec playwright install chromium. Pictures of a page that fails go to test-results/.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createSign, generateKeyPairSync } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -36,16 +37,37 @@ async function app() {
   const ai = await new Promise((ok, no) => { model.stdout.once('data', (d) => ok(String(d).trim())); model.once('exit', () => no(new Error('the stand-in model did not start'))); });
   const [gpu, made] = await listen((q, r) => { q.resume(); q.on('end', () => setTimeout(() => r.end(read(q.url === '/picture' ? 'public/samples/mug.jpg' : 'public/samples/mug.glb')), 400)); });
   stop.push(() => gpu.close());
-  const [free, at] = await listen(() => {}); // only to learn a free port
-  await new Promise((ok) => free.close(ok));
-  const next = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-H', '127.0.0.1', '-p', new URL(at).port], {
-    cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'],
-    // set here, so what is in .env.local is not used and nothing can cost money
-    env: { ...process.env, ANTHROPIC_API_KEY: '', NVIDIA_API_KEY: '', HF_TOKEN: '', MODAL_TRELLIS_KEY: 'x', MODAL_TRELLIS_URL: `${made}/model`, MODAL_TRELLIS1_URL: `${made}/model`, MODAL_HUNYUAN_URL: `${made}/model`, MODAL_ZIMAGE_URL: `${made}/picture`,
-      DRAWINGS_AT_ONCE: '2', DRAWING_MODELS: ['sort', 'walls', 'furniture'].map((w) => `${w}=${ai}`).join(',') },
-  });
+  // set here, so what is in .env.local is not used and nothing can cost money
+  return start(ROOT, { ANTHROPIC_API_KEY: '', NVIDIA_API_KEY: '', HF_TOKEN: '', MODAL_TRELLIS_KEY: 'x', MODAL_TRELLIS_URL: `${made}/model`, MODAL_TRELLIS1_URL: `${made}/model`, MODAL_HUNYUAN_URL: `${made}/model`, MODAL_ZIMAGE_URL: `${made}/picture`,
+      DRAWINGS_AT_ONCE: '2', DRAWING_MODELS: ['sort', 'walls', 'furniture'].map((w) => `${w}=${ai}`).join(',') });
+}
+
+const freePort = async () => { const [s, at] = await listen(() => {}); await new Promise((ok) => s.close(ok)); return at; };
+async function start(cwd, env, at) {
+  at ??= await freePort();
+  const next = spawn(process.execPath, [path.join(ROOT, 'node_modules/next/dist/bin/next'), 'start', ROOT, '-H', '127.0.0.1', '-p', new URL(at).port], { cwd, stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, ...env } });
   stop.push(() => next.kill());
   for (let i = 0; ; i++) { try { await fetch(at); return at; } catch (e) { if (i > 100) throw e; await new Promise((ok) => setTimeout(ok, 200)); } }
+}
+
+/** A second copy of the app where people sign in, with a small identity provider that vouches for whoever `idp.who` is. Its drawings are kept in a folder of its own. */
+async function office() {
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 }), b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url'), idp = { who: 'ama' }, asked = {};
+  const [s, issuer] = await listen((q, r) => {
+    const u = new URL(q.url, 'http://x'), send = (o) => r.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(o)), now = Math.floor(Date.now() / 1000);
+    q.resume();
+    if (u.pathname === '/go') { asked.nonce = u.searchParams.get('nonce'); return r.writeHead(302, { Location: `${u.searchParams.get('redirect_uri')}?code=c&state=${encodeURIComponent(u.searchParams.get('state'))}` }).end(); }
+    if (u.pathname === '/keys') return send({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'k', alg: 'RS256', use: 'sig' }] });
+    if (u.pathname !== '/token') return send({ issuer, authorization_endpoint: `${issuer}/go`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/keys`, response_types_supported: ['code'], subject_types_supported: ['public'], id_token_signing_alg_values_supported: ['RS256'] });
+    const t = `${b64({ alg: 'RS256', kid: 'k' })}.${b64({ iss: issuer, aud: 'shop', iat: now, exp: now + 300, nonce: asked.nonce, sub: idp.who, email: `${idp.who}@office.example`, name: { ama: 'Ama Boateng', kofi: 'Kofi Mensah' }[idp.who] })}`;
+    send({ access_token: 'a', token_type: 'Bearer', id_token: `${t}.${createSign('RSA-SHA256').update(t).sign(privateKey, 'base64url')}` });
+  });
+  stop.push(() => s.close());
+  const home = path.join(tmp, 'office'), url = await freePort();
+  mkdirSync(home);
+  for (const f of ['tools', 'public', 'package.json']) symlinkSync(path.join(ROOT, f), path.join(home, f));
+  await start(home, { ANTHROPIC_API_KEY: '', NVIDIA_API_KEY: '', HF_TOKEN: '', DRAWING_MODELS: '', OIDC_ISSUER: issuer, OIDC_CLIENT_ID: 'shop', OIDC_CLIENT_SECRET: 's', SAML_ENTRY_POINT: '', SAML_CERT: '', MODEL_SHOP_URL: url, MODEL_SHOP_ADMINS: 'ama@office.example' }, url);
+  return { idp, url };
 }
 
 /** What is wrong with how a page is laid out: too small, too faint, under something else, or wider than the screen. */
@@ -449,6 +471,59 @@ if (!STATIC) checks.push(
     for (const d of done) await p.request.delete(`${at}/api/read-drawing?id=${d.id}`, { headers: { Origin: at } });
   }),
 );
+
+if (!STATIC) checks.push(() => check('people sign in, are given a role, and see no more than it allows', async (p, { button, tidy }) => {
+  const { idp, url } = await office(), kofi = await p.context().browser().newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', hasTouch: true }), k = await kofi.newPage();
+  const fits = async (page, what) => { await page.waitForTimeout(300); assert.deepEqual(await page.evaluate(layout, 'body'), [], `the layout, ${what}`); };
+  try {
+    k.setDefaultTimeout(30_000);
+    await p.goto(`${url}/projects/`);
+    await p.getByRole('heading', { name: 'Sign in to Model Shop' }).waitFor();
+    await tidy('signed out');
+    await p.getByRole('link', { name: 'Sign in' }).click();
+    await p.getByText('No buildings yet').waitFor();
+    await p.locator('.drop input[type=file]').setInputFiles(PDF);
+    await button('1 version').waitFor(); // read with no AI, because none is set up here
+
+    idp.who = 'kofi'; // on a phone, with no role yet
+    await k.goto(`${url}/projects/`);
+    await k.getByRole('link', { name: 'Sign in' }).click();
+    await k.getByRole('heading', { name: 'You are signed in, but have no role here yet' }).waitFor();
+    await fits(k, 'no role');
+
+    await p.locator('.bar .account summary').click();
+    await p.getByRole('link', { name: 'People and roles' }).click();
+    await p.getByLabel('Role of Kofi Mensah').selectOption('view');
+    await tidy('people');
+    await k.reload();
+    await k.getByText('No projects yet').waitFor();
+    assert.equal(await k.locator('.drop').count(), 0, 'nothing to send in with the role View');
+
+    await p.getByRole('link', { name: 'Projects' }).first().click();
+    await button(/^People in /).click();
+    await p.getByLabel(/^Email address of someone/).fill('Kofi@office.example');
+    await button('Add').click();
+    await p.getByLabel(/^Role of kofi@office.example/).waitFor();
+    await tidy('the people of a project');
+    await k.reload();
+    await k.getByRole('button', { name: '1 version' }).waitFor();
+    for (const n of [/^More for/, /^Rename/, /^People in/]) assert.equal(await k.getByRole('button', { name: n }).count(), 0, `${n} is not for a viewer`);
+    await fits(k, 'a viewer\'s projects');
+    await k.locator('.drawn h3 a').click();
+    await k.getByText('You may look at this project, not change it.').waitFor();
+
+    await p.locator('.drawn h3 a').click();
+    await p.getByRole('tab', { name: /^Check/ }).click();
+    assert.equal(await p.locator('#who').inputValue(), 'Ama Boateng');
+    await button('Accept').click();
+    await p.getByText('By Ama Boateng on').waitFor();
+    await p.locator('.bar .account summary').click();
+    await button('Sign out').click();
+    await p.getByRole('heading', { name: 'Sign in to Model Shop' }).waitFor();
+    await p.goto(`${url}/how-it-works/`);
+    await p.getByRole('heading', { level: 1, name: 'How a drawing becomes a building' }).waitFor();
+  } finally { await kofi.close(); }
+}, { refused: 401 }));
 
 checks.reverse().push(...looks); // the longest first
 // a few at a time: each window draws in 3D without a graphics card

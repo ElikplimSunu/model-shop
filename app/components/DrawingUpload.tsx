@@ -4,13 +4,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { Reading } from '@/lib/agent';
 import type { Building } from '@/lib/building';
 import type { Kept } from '@/lib/drawings';
+import type { Role } from '@/lib/roles';
 import type { Version } from '@/lib/projects';
 import AddDrawings, { useAdding } from './AddDrawings';
 
 // Upload a CAD drawing set (PDF or DXF); Claude reads it into a building, or the drawing's own lines do and nothing is sent anywhere
 // (app/api/read-drawing, tools/read_drawing.py). What is sent, and to whom, is said before a file is chosen.
 type Floor = NonNullable<Reading['floors']>[number] & { level: number; pick?: boolean };
-type Status = Omit<Reading, 'floors'> & { id: string; name?: string; cap?: number; floors?: Floor[]; building?: Building };
+type Status = Omit<Reading, 'floors'> & { id: string; role?: Role; name?: string; cap?: number; floors?: Floor[]; building?: Building };
 
 /** A version that is not the newest one. */
 export type Older = { n: number; of: number; at: number };
@@ -102,7 +103,7 @@ function KeptDrawings({ changed, shown, onOpen, onDeleted }: { changed: string; 
   </>);
 }
 
-export default function DrawingUpload({ onBuilding, onDeleted, onStatus }: { onBuilding: (b: Building, id: string, old?: Older) => void; onDeleted: (id: string) => void; onStatus?: (r: Reading | null, id: string | null) => void }) {
+export default function DrawingUpload({ onBuilding, onDeleted, onStatus }: { onBuilding: (b: Building, id: string, old?: Older, mine?: boolean) => void; onDeleted: (id: string) => void; onStatus?: (r: Reading | null, id: string | null) => void }) {
   const [id, setId] = useState<string | null>(null);
   const [s, setS] = useState<Status | null>(null);
   const [pickedRaw, setPicked] = useState<number[] | null>(null);
@@ -144,11 +145,12 @@ export default function DrawingUpload({ onBuilding, onDeleted, onStatus }: { onB
     loaded.current = id;
     const key = s.lines ? `lines-${id}` : id, n = older.current;
     older.current = 0;
-    if (!n) { onBuilding(s.building, key); return; }
+    const mine = s.role !== 'view';
+    if (!n) { onBuilding(s.building, key, undefined, mine); return; }
     const get = (more: string) => fetch(`/api/projects?id=${id}${more}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     Promise.all([get(`&version=${n}`) as Promise<Building | null>, get('') as Promise<{ versions: Version[] } | null>]).then(([b, all]) => {
       const v = all?.versions.find((x) => x.n === n);
-      if (b && v && all) onBuilding(b, key, v.n === all.versions.at(-1)!.n ? undefined : { n, of: all.versions.length, at: v.at }); else { onBuilding(s.building!, key); setErr('That version could not be opened, so this is the newest.'); }
+      if (b && v && all) onBuilding(b, key, v.n === all.versions.at(-1)!.n ? undefined : { n, of: all.versions.length, at: v.at }, mine); else { onBuilding(s.building!, key, undefined, mine); setErr('That version could not be opened, so this is the newest.'); }
     });
   }, [id, s, onBuilding]);
 

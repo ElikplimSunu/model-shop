@@ -42,6 +42,7 @@ export default function Buildings() {
   const [part, setPart] = useState<Part | null>(null); // the wall, door or window that is picked
   const [past, setPast] = useState<{ text: string; good: Building }[]>([]); // before each correction, newest last
   const [saved, setSaved] = useState('');
+  const [mayKeep, setMayKeep] = useState(true); // false: this person may look at the project, but not change it
   const [old, setOld] = useState<Older | null>(null); // an earlier version is on screen, and nothing about it is saved yet
   const [without, setWithout] = useState<Extra[]>(['site']); // what the .ifc file leaves out: the ground, unless it is asked for, because most projects have their own
   const [codes, setCodesNow] = useState<Codes | null>(null); // classification codes for the .ifc file and the COBie tables
@@ -64,7 +65,8 @@ export default function Buildings() {
 
   const fresh = () => { setOld(null); setOther(null); setChange(null); setPart(null); setPast([]); setSaved(''); setOnSheet(false); setPicked(null); };
   const choose = (i: number) => { fresh(); if (side === 'check' || side === 'changes') setSide('rooms'); setPick(i); setView(String(i)); setText(pretty(SAMPLES[i])); setGood(SAMPLES[i]); setRoof(true); setHidden(0); };
-  const fromDrawing = useCallback((b: Building, id: string, older?: Older) => {
+  const fromDrawing = useCallback((b: Building, id: string, older?: Older, mine = true) => {
+    setMayKeep(mine);
     setOld(older ?? null); setOther(null); setChange(null); setPart(null); setPast([]); setSaved(''); setPicked(null); setPlan(null);
     setPick(-1); setView(`drawing-${id}`); setText(pretty(b)); setRoof(true); setHidden(0);
     if (b.levels?.some((lv) => lv?.sheet)) setSide('check');
@@ -78,7 +80,7 @@ export default function Buildings() {
   const job = drawn && !sampled ? view.replace(/^drawing-(lines-)?/, '') : '', typing = useRef(0), queue = useRef(Promise.resolve());
   const keep = (b: Building) => { // one after another, so an older one can never land on top of a newer one
     clearTimeout(typing.current); setOld(null);
-    if (!job) { setSaved('Your corrections last until you leave this page.'); return; }
+    if (!job || !mayKeep) { setSaved('Your corrections last until you leave this page.'); return; }
     queue.current = queue.current.then(async () => {
       const r = await fetch(`/api/read-drawing?id=${job}&action=save`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).catch(() => null);
       setSaved(r?.ok ? 'Your corrections are saved with the drawing on this computer.' : (await r?.json().catch(() => null))?.error ?? 'Not saved: the app did not answer. Download the reading to keep your corrections.');
@@ -195,7 +197,8 @@ export default function Buildings() {
           <div className="block head">
             <h1>{good.name}</h1>
             <p>{sampled || kept ? 'Read from a drawing\'s lines · no AI · check it' : drawn ? 'Read from a drawing by AI · check it' : 'Built from measurements · no AI'}</p>
-            {old && <p className="older"><mark>Version {old.n} of {old.of}</mark> from {stamp(old.at)}. Looking changes nothing. <button type="button" className="linkish" onClick={() => { setPast((p) => [...p, { text, good }]); keep(good); }}>Make it the newest again</button></p>}
+            {old && <p className="older"><mark>Version {old.n} of {old.of}</mark> from {stamp(old.at)}. Looking changes nothing. {mayKeep && <button type="button" className="linkish" onClick={() => { setPast((p) => [...p, { text, good }]); keep(good); }}>Make it the newest again</button>}</p>}
+            {job && !mayKeep && <p className="older">You may look at this project, not change it. What you change here is not kept.</p>}
             <div className="tabs" role="tablist">
               {(Object.keys(tabs) as (keyof typeof tabs)[]).map((t) => (
                 <button key={t} type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`} aria-selected={side === t} onClick={() => setSide(t)}>{tabs[t]}</button>

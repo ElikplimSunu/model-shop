@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { createContext, useContext, useRef, useState } from 'react';
 import type { Engine, GenerationInput, GenerateModelResponse } from '@/types/3d-model';
+import { AccountMenu, Gate } from './account';
 import type { Quality } from './components/InputHandler';
 import { BASE, OFFLINE, STATIC, HOME, OBJECTS } from '@/lib/site';
 
@@ -121,8 +122,9 @@ export default function Workshop({ children }: { children: React.ReactNode }) {
             ))}
           </nav>
           {job && path !== '/' && <Link href="/" className="gpu-pill" title="A model is being made. Open Objects to watch it.">Making a model</Link>}
+          <AccountMenu />
         </header>
-        {children}
+        <Gate>{children}</Gate>
       </div>
     </ShopContext.Provider>
   );
