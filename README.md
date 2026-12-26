@@ -63,6 +63,7 @@ The app has three pages, linked from the header. Switching pages never drops a m
 - **From a drawing.** Upload a CAD drawing set as a PDF (up to 200 MB). Claude Opus 5.5 reads it floor by floor into the same numbers, and the building appears in the viewer. You choose which floors to read, with a price shown before anything costly starts. Each floor gets a check picture: the reading drawn in colour over the original plan (blue walls, orange doors, purple windows, red furniture), so you can see at a glance what was read right and what was missed.
 - **Check it on the drawing.** Every wall, door and window that was read says where it came from and whether a second sign in the drawing confirms it. **Check** lists the ones to look at, floor by floor, the longest walls first. Pick one and it is marked on the drawing itself, on the plan and in 3D.
 - **For a cost plan.** The `.xlsx` download lists floors, rooms, wall types, walls, doors and windows with their lengths, areas and volumes. The first sheet states the measuring rule for each number, every row says on which PDF page and where on the paper it was drawn, and totals are formulas.
+- **When a drawing is issued again.** Read the new issue, then choose the earlier one under **Changes**. The two are laid on each other by their grid letters, and every wall, door and window that is new, gone, moved or resized is listed, drawn on the plan (before dashed, now solid) and given as a spreadsheet with its place on the sheet. Differences under 5 cm are left out. *Try the sample drawing* has a second issue to try it on.
 - **For an energy model.** The `.gbxml` download is Green Building XML 7.03, which energy programs open: every room a closed box that shares its walls and floors with its neighbours, outside and inside surfaces told apart, doors and windows with their areas, turned to the north you set on the plan. It says nothing about materials, since a drawing does not give them. OpenStudio opens the demo building without a warning, and EnergyPlus runs a whole year on it (`uv run tools/check_gbxml.py`).
 - **Correct it there too.** Press **Drawing** to see the reading lying over the sheet it came from. Click a wall, door or window to keep it, move it, resize it or delete it; draw a missing one; bring back a pair of lines the reader left out. Undo goes back step by step, and you can always return to what was first read. Corrections are saved with the drawing on your computer, and download as a checked reading (`.json`: the same numbers as everywhere here, with what a person looked at). **Accept this reading** puts your name and the date to exactly these numbers: any later change withdraws it. A one-page report to print says how each part was found, what a person checked and what is still in doubt, and gives no accuracy, since none was measured for your drawing. The name goes into the .ifc too. It is a statement and no digital signature: anyone can type a name. The keyboard works as well: arrows to go from part to part, Enter to keep, Delete to remove.
 
@@ -451,6 +452,12 @@ pnpm exec vitest run
 This runs every test file: the `lib` tests above, and `app/buildings/page.test.tsx`, which works the Buildings page through the assistant's page object (samples, new numbers, a refused building, the roof and floors, undo) and checks the page after each step. `pnpm test` starts the same runner in watch mode (it reruns the tests whenever a file changes).
 
 ```bash
+pnpm run build && node tools/check_pages.mjs
+```
+
+This uses every page in a real browser (Chromium, installed once with `pnpm exec playwright install chromium`), at desktop, laptop and phone width, light and dark. It opens the examples and the sample drawing, changes numbers, corrects and accepts a reading, takes every download, uploads the demo drawing set and corrects it, makes an object from a photo and from a description, and fails on any error in the page, text that is too small or faint, or a button that is too small or covered. Small servers on your own machine stand in for the AI model and the GPU, and your keys are not used, so it is free. `node tools/check_pages.mjs static` does the same on the copy for static hosting, after `pnpm run build:static`.
+
+```bash
 node --test tools/test_agent.mjs
 ```
 
@@ -517,6 +524,7 @@ tools/schedules.py              Door and window tags on a plan, and the schedule
 tools/pdf_walls.py              Walls measured from the drawing's own lines, with a self-check
 benchmark/                      Made-up drawings in seven styles with exact answers, and our reader's results
 lib/quantities.ts               The building counted and measured, as tables; lib/xlsx.ts writes them as a spreadsheet
+lib/compare.ts                  What changed between two issues of a drawing set
 lib/gbxml.ts                    The building as an energy program wants it (.gbxml); tools/check_gbxml.py opens it in OpenStudio and runs EnergyPlus
 lib/guard.ts                    Every API route goes through it: other web pages are refused
 lib/accept.ts                   A named person accepting a reading, withdrawn by any later change, and the one-page report
@@ -525,6 +533,7 @@ tools/benchmark.py              Draws the benchmark, scores any reader on it and
 tools/draw_building.py          A building to a CAD-style PDF drawing set, with exact answers
 tools/test_drawings.py          Checks the reader's free steps and the no-AI reading on the demo clinic's drawings
 tools/test_models.py            Runs the whole reader with a stand-in for the AI model
+tools/check_pages.mjs           Uses every page in a real browser, with stand-ins for the AI model and the GPU
 tools/test_text_check.py        Checks the stop for PDFs whose numbers are not text
 tools/to_ifc.py                 A building to IFC2X3 for Revit (IfcOpenShell, run with uv)
 tools/check_ifc.py              Checks to_ifc.py on seven buildings: validator rules, sizes, walls, holes, rooms, grids
@@ -536,6 +545,7 @@ hunyuan3d_modal.py              Hunyuan3D-2.1 on Modal
 zimage_modal.py                 Z-Image Turbo on Modal
 public/samples/                 The sample mug (its photo and a ready-made TRELLIS.2 model) and the demo clinic's numbers
 public/samples/clinic-drawing/  The demo clinic's drawing set, its reading and check pictures (tools/test_drawings.py --save)
+public/samples/clinic-drawing-2/  A second issue of it: two walls moved, a door gone
 public/model_shop.hocon         The assistant's agent network (source); model_shop.network.json is built from it
 public/agent-manifest.json      The assistant's manifest: network, default AI router, actions
 public/site-actions.js          The five actions the assistant can take on the Buildings page
