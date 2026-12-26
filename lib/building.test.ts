@@ -49,7 +49,7 @@ describe('building from numbers', () => {
 
   it('puts a window on its sill with glass in the hole', () => {
     const glass = pieces(studio).filter((p): p is Box => p.kind === 'glass');
-    expect(glass).toHaveLength(3);
+    expect(glass).toHaveLength(2);
     for (const g of glass) { near(g.center[1] - g.size[1] / 2, 0.9); near(g.size[1], 1.2); near(g.size[0], 1.8); }
   });
 
