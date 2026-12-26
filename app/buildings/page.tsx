@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import BuildingViewer from '../components/BuildingViewer';
 import DrawingUpload, { type Older } from '../components/DrawingUpload';
+import ScanCheck, { keyOf, OpenScan, type Scan } from '../components/ScanCheck';
 import Changes, { type Other } from '../components/Changes';
 import CheckList, { openCount } from '../components/CheckList';
 import Handover from '../components/Handover';
@@ -11,7 +12,8 @@ import FloorRooms from '../components/FloorRooms';
 import SampleDrawing from '../components/SampleDrawing';
 import { pretty, problems, SAMPLES, type Building } from '@/lib/building';
 import { readCodes, type Codes } from '@/lib/codes';
-import { compare, type Comparison } from '@/lib/compare';
+import { asBuilt, takeOver } from '@/lib/as-built';
+import { compare, type Change, type Comparison } from '@/lib/compare';
 import { checks as toLookAt, describe, levelFacts, PRIVATE, progress, read, type Reading } from '@/lib/agent';
 import { exists, type Part } from '@/lib/edit';
 import { EXTRAS, KINDS, type Extra, type Kind } from '@/lib/ifc';
@@ -53,6 +55,7 @@ export default function Buildings() {
     try { setCodesNow(readCodes(JSON.parse(localStorage.getItem('codes') ?? 'null'))); } catch { /* none kept */ }
   }, []);
   const [other, setOther] = useState<Other | null>(null); // the earlier issue this one is compared with
+  const [scan, setScan] = useState<Scan | null>(null); // a scan of the real floor, laid on this drawing
   const [change, setChange] = useState<number | null>(null); // the change that is picked
   const floor = plan === null ? null : Math.min(plan, good.levels.length - 1);
   const pickRow = (p: Picked) => { // picked in the list: show it on its floor's plan
@@ -64,11 +67,11 @@ export default function Buildings() {
   const sampled = view.startsWith('drawing-sample'), folder = `${BASE}/samples/clinic-drawing${view === 'drawing-sample-2' ? '-2' : ''}`;
   const kept = view.startsWith('drawing-lines-'); // read with no AI because it must not leave this computer
 
-  const fresh = () => { setOld(null); setOther(null); setChange(null); setPart(null); setPast([]); setSaved(''); setOnSheet(false); setPicked(null); };
+  const fresh = () => { setOld(null); setOther(null); setScan(null); setChange(null); setPart(null); setPast([]); setSaved(''); setOnSheet(false); setPicked(null); };
   const choose = (i: number) => { fresh(); if (side === 'check' || side === 'changes') setSide('rooms'); setPick(i); setView(String(i)); setText(pretty(SAMPLES[i])); setGood(SAMPLES[i]); setRoof(true); setHidden(0); };
   const fromDrawing = useCallback((b: Building, id: string, older?: Older, mine = true) => {
     setMayKeep(mine);
-    setOld(older ?? null); setOther(null); setChange(null); setPart(null); setPast([]); setSaved(''); setPicked(null); setPlan(null);
+    setOld(older ?? null); setOther(null); setScan(null); setChange(null); setPart(null); setPast([]); setSaved(''); setPicked(null); setPlan(null);
     setPick(-1); setView(`drawing-${id}`); setText(pretty(b)); setRoof(true); setHidden(0);
     if (b.levels?.some((lv) => lv?.sheet)) setSide('check');
     if (!problems(b).length) setGood(b);
@@ -98,7 +101,13 @@ export default function Buildings() {
     toView();
   };
   const checks = drawn && good.levels.some((lv) => lv.sheet), open = checks ? openCount(good) : 0;
-  const found = useMemo(() => (other ? compare(other.b, good) : null), [other, good]);
+  const real = useMemo(() => { // what the scan says of the model as it is now: a wall that was corrected is no longer on the list
+    if (!scan || !good.levels[scan.level]) return null;
+    try { const r = asBuilt(good, scan.level, scan.points, scan.least, scan.way); return { ...r, found: r.found.filter((f) => !scan.left.includes(keyOf(f))) }; }
+    catch (e) { return e instanceof Error ? e.message : 'This scan could not be laid on the plan.'; }
+  }, [scan, good]);
+  const found = useMemo(() => (scan ? (real && typeof real === 'object' ? { changes: real.found as Change[], notes: real.notes } : null) : other ? compare(other.b, good) : null), [scan, real, other, good]);
+  const openScan = (s: Scan | null) => { setScan(s); setChange(null); if (s && s !== scan) { setPlan(s.level); setPicked(null); setPart(null); setOnSheet(false); if (!scan) toView(); } };
   const showChange = (list: Comparison, i: number | null) => { // on its floor's plan, where the old place and the new one are drawn
     setChange(i); setPicked(null); setPart(null); setOnSheet(false);
     if (list.changes.length) { setPlan(list.changes[i ?? 0].level); toView(); }
@@ -186,7 +195,7 @@ export default function Buildings() {
         </aside>
 
         <BuildingViewer key={view} b={good} roof={roof} setRoof={setRoof} hidden={hidden} setHidden={setHidden}
-          without={without} schema={schema} codes={codes} comparing={found && { changes: found.changes, on: change === null ? undefined : found.changes[change] }}
+          without={without} schema={schema} codes={codes} comparing={found && { changes: found.changes, on: change === null ? undefined : found.changes[change], ...(scan && real && typeof real === 'object' && { dots: real.dots, level: scan.level }) }}
           rule={rule} plan={floor} setPlan={(n) => { setPlan(n); if (n !== picked?.level) setPicked(null); }} picked={picked} setPicked={(p) => { setPicked(p); if (p) setPart(null); }}
           onNorth={(north) => { const b = { ...good, north }; if (checks) fix(b); else edit(pretty(b)); }}
           reading={!checks ? null : {
@@ -254,7 +263,13 @@ export default function Buildings() {
 
           {checks && (
             <div className="block" role="tabpanel" id="panel-changes" aria-labelledby="tab-changes" hidden={side !== 'changes'}>
-              <Changes key={view} b={good} job={job} other={other} setOther={compareWith} found={found} on={change} onPick={(i) => showChange(found!, i)} />
+              {scan && real ? (
+                <ScanCheck b={good} scan={scan} setScan={openScan} result={real} on={change} onPick={(i) => (i === null ? setChange(null) : showChange(found!, i))} onTake={(f) => { setChange(null); fix(takeOver(good, f)); }} onUndo={past.length ? undoFix : null} />
+              ) : <>
+                <Changes key={view} b={good} job={job} other={other} setOther={compareWith} found={found} on={change} onPick={(i) => showChange(found!, i)} />
+                {!other && <OpenScan key={`scan ${view} ${floor}`} b={good} floor={floor ?? 0} onScan={openScan}
+                  trial={view === 'drawing-sample' ? () => fetch(`${folder}-2/building.json`).then((r) => (r.ok ? r.json() as Promise<Building> : null)).catch(() => null) : null} />}
+              </>}
             </div>
           )}
 

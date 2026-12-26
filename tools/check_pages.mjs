@@ -102,6 +102,7 @@ const at = await app();
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const SIZES = { desktop: [1440, 900], laptop: [1100, 800], phone: [390, 844] };
 let failed = 0;
+const gone = new Set(); // drawings one check deleted: another, open on the same list, may still have been asking for their pictures
 
 /** One check in a browser window of its own. Any error the page reports fails it too, but for the answer `refused` that it asks for itself. */
 async function check(name, work, { size = 'desktop', colorScheme = 'light', still = true, refused = 0 } = {}) {
@@ -113,14 +114,15 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
   const p = await w.newPage(), errors = [];
   p.setDefaultTimeout(90_000);
   p.on('pageerror', (e) => errors.push(e.message));
-  p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  p.on('console', (m) => { if (m.type() === 'error') errors.push(`${m.text()} ${m.location().url}`); });
+  p.on('request', (r) => { if (r.method() === 'DELETE') gone.add(new URL(r.url()).searchParams.get('id')); });
   p.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
   const button = (n) => p.getByRole('button', { name: n, exact: typeof n === 'string' });
   const tidy = async (what, inside = 'body') => { await p.waitForTimeout(300); await p.waitForFunction(() => !document.getAnimations().some((a) => a instanceof CSSTransition && a.playState === 'running')); assert.deepEqual(await p.evaluate(layout, inside), [], `the layout, ${what}`); }; // colours take a moment to change
   const download = async (n) => { const [d] = await Promise.all([p.waitForEvent('download'), button(n).click()]); return { name: d.suggestedFilename(), data: readFileSync(await d.path()) }; };
   try {
     await work(p, { button, tidy, download });
-    if (errors.some((e) => !refused || !e.includes(`${refused}`))) throw new Error('the page reported errors');
+    if (errors.some((e) => !(refused && e.includes(`${refused}`)) && !(e.includes('404') && [...gone].some((id) => id && e.includes(`id=${id}&file=sheet-`))))) throw new Error('the page reported errors');
     console.log(`ok  ${name}`);
   } catch (e) {
     failed++;
@@ -304,8 +306,31 @@ const checks = [
     await tidy('the changes');
     assert.match((await download('Download the list (.xlsx)')).data.toString('latin1'), /^PK/);
     await button('Compare with another issue').click(); // and with a saved reading
-    await p.locator('.filebutton input').setInputFiles(path.join(ROOT, 'public/samples/clinic-drawing/building.json'));
+    await p.locator('.filebutton input').first().setInputFiles(path.join(ROOT, 'public/samples/clinic-drawing/building.json'));
     await p.getByText(/^3 changes/).waitFor();
+  }, { size: 'phone' }),
+
+  () => check('a scan of the real floor is laid on the drawing, and what differs is taken over or left', async (p, { button, tidy, download }) => {
+    await p.goto(`${at}/buildings/`);
+    await button('Try the sample drawing').click();
+    await p.getByRole('tab', { name: 'Changes' }).click();
+    await button('Try it with a made-up one').click();
+    const list = p.getByLabel('Walls that differ').getByRole('button');
+    await list.first().waitFor();
+    assert.equal(await list.count(), 1);
+    assert.equal(await p.locator('.plan .dots').count(), 1);
+    await list.first().click();
+    await tidy('the scan on the plan');
+    assert.match((await download('Download the list (.xlsx)')).data.toString('latin1'), /^PK/);
+    await button('Move it in the model').click();
+    await p.getByText('No wall differs').waitFor();
+    await button('Undo the last correction').click();
+    await list.first().click();
+    await button('Leave as drawn').click();
+    await p.getByText('1 left as drawn').waitFor();
+    await button('Close this scan').click();
+    await p.locator('.filebutton input').last().setInputFiles({ name: 'floor.xyz', mimeType: 'text/plain', buffer: Buffer.from('1 2 3\n') });
+    await p.getByText('too few points').waitFor(); // and a file with no scan in it says so
   }, { size: 'phone' }),
 
   () => check('Objects: the sample mug opens', async (p, { button, tidy }) => {
