@@ -55,13 +55,16 @@ for f in json.loads(made.stdout):
     outer, holes = [mend(r) for r in rings('ROOM-OUTLINE')], rings('ROOM-HOLE')
     assert len(outer) == len(f['rooms']) > 0, where
     rooms = [o.difference(unary_union([h for h in holes if o.buffer(1e-5).contains(h) and h.area < o.area - 1e-3])) for o in outer]
-    for got, r, geo in zip(rooms, f['rooms'], json.loads(f['geo'])['features'], strict=True):
+    file = json.loads(f['geo'])
+    assert not {'coordinates', 'geometries', 'geometry', 'properties'} & set(file), 'names the GeoJSON standard (RFC 7946, 7.1) keeps for other parts'
+    for got, r, geo in zip(rooms, f['rooms'], file['features'], strict=True):
         flat = mend(shape(geo['geometry']))
         assert got.is_valid and flat.is_valid and abs(got.area - r['area']) < 1e-3 and flat.symmetric_difference(got).area < 1e-3, (where, r['name'], got.area, r['area'], flat.area)
         assert geo['properties']['name'] == r['name'] and geo['properties']['number'] == r['number'] and Polygon(geo['geometry']['coordinates'][0]).exterior.is_ccw, where
     clean = lambda key: sorted(' '.join(r[key].split()) if '\n' in r[key] else r[key] for r in f['rooms'] if r[key])
     assert sorted(texts('ROOM-NAME')) == clean('name') and sorted(texts('ROOM-NUMBER')) == clean('number'), (where, texts('ROOM-NAME'))
-    assert sorted(texts('ROOM-AREA')) == sorted(f"{r['area']:.2f} m2" for r in f['rooms']) or not sys.argv[1:], where
+    said = texts('ROOM-AREA')
+    assert all(t.endswith(' m2') for t in said) and all(abs(a - b) < 0.0051 for a, b in zip(sorted(float(t[:-3]) for t in said), sorted(r['area'] for r in f['rooms']), strict=True)), (where, said)
     over = sum(a.intersection(b).area for i, a in enumerate(rooms) for b in rooms[i + 1:])
     floor = Polygon(f['floor']).area
     # walls read from a real drawing are a hair off square, so moved outlines may overlap by a sliver: at most a thousandth of the floor

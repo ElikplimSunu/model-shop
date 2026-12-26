@@ -60,7 +60,7 @@ export function toDxf(b: Building, lv: Level, rule: Rule) {
 export function toGeoJson(b: Building, lv: Level, rule: Rule) {
   const ring = (pts: Point[]) => [...pts, pts[0]].map(([x, y]) => [+x.toFixed(6), +y.toFixed(6)]);
   return JSON.stringify({
-    type: 'FeatureCollection', name: `${b.name}, ${lv.name}`, units: 'metres', coordinates: 'local: metres from the building\'s own origin, not longitude and latitude', rooms_measured: RULES[rule],
+    type: 'FeatureCollection', name: `${b.name}, ${lv.name}`, units: 'metres', origin: 'the building\'s own corner, so positions are metres and not longitude and latitude', rooms_measured: RULES[rule],
     features: roomsOf(b, lv, rule).map((r) => ({
       type: 'Feature', properties: { number: r.number, name: r.name, area_m2: +r.area.toFixed(3), level: lv.name },
       geometry: { type: 'Polygon', coordinates: [ring(r.outline), ...r.holes.map(ring)] },
