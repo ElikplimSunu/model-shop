@@ -1,8 +1,9 @@
 import { own, refusal } from '@/lib/guard';
 import { note } from '@/lib/log';
-import { cookieOf, enter, everyone, idOf, leave, meOf, removePerson, setCookie, setPerson, setUp, signIn } from '@/lib/people';
+import { cookieOf, enter, everyone, idOf, leave, meOf, removePerson, setCookie, setLimit, setPerson, setUp, signIn } from '@/lib/people';
 import { atLeast, isRole } from '@/lib/roles';
 import { dropPerson } from '@/lib/projects';
+import { leftOf, spentBy } from '@/lib/spending';
 import { begin, fromOidc, fromSaml, inside, samlMetadata, type Vouched } from '@/lib/sign-in';
 
 // Signing in through the organization's own accounts: lib/sign-in.ts, and what people may do: lib/people.ts.
@@ -11,7 +12,8 @@ import { begin, fromOidc, fromSaml, inside, samlMetadata, type Vouched } from '@
 // GET  /api/auth/callback               back from OpenID Connect
 // POST /api/auth/saml                   back from SAML; GET /api/auth/metadata is what its administrator needs of this app
 // POST /api/auth/out                    sign out here
-// GET  /api/auth/people                 for administrators: everyone; POST { person, role } gives a role, with role "removed" takes them out
+// GET  /api/auth/people                 for administrators: everyone; POST { person, role } gives a role, with role "removed" takes them out;
+//                                       POST { person, dollars } sets the most they may spend in 30 days, null for no limit
 export const dynamic = 'force-dynamic';
 
 const json = (what: object, status = 200, headers = {}) => Response.json(what, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
@@ -33,14 +35,23 @@ const inHouse = own(async (request: Request, me) => {
   const path = pathOf(request), get = request.method === 'GET';
   if (path === 'people') {
     if (!atLeast(me.role, 'admin')) return json({ error: 'Only an administrator can do that.' }, 403);
-    if (get) return json({ people: everyone() });
-    const d = await request.json().catch(() => null) as { person?: unknown; role?: unknown } | null, id = typeof d?.person === 'string' ? idOf(d.person) : '';
+    const all = () => json({ people: everyone().map((p) => ({ ...p, spent: +spentBy(p.id).toFixed(2) })) });
+    if (get) return all();
+    const d = await request.json().catch(() => null) as { person?: unknown; role?: unknown; dollars?: unknown } | null, id = typeof d?.person === 'string' ? idOf(d.person) : '';
     if (!/^[^\s@]+@[^\s@]+$/.test(id) || id.length > 200) return json({ error: 'Give the person\'s email address.' }, 400);
+    if (d!.dollars !== undefined) {
+      const dollars = d!.dollars as number | null;
+      if (dollars !== null && !(typeof dollars === 'number' && dollars >= 0 && dollars <= 100_000)) return json({ error: 'A limit is a number of dollars from 0 to 100,000, or nothing for no limit.' }, 400);
+      if (!everyone().some((p) => p.id === id)) return json({ error: 'Give that person a role first.' }, 404);
+      setLimit(id, dollars);
+      note(me, 'set a limit', { person: id, dollars });
+      return all();
+    }
     if (!(isRole(d!.role) || d!.role === 'none' || d!.role === 'removed')) return json({ error: 'A role is none, view, edit or admin.' }, 400);
     if (everyone().find((p) => p.id === id)?.fixed) return json({ error: 'That person is an administrator by the app\'s own settings (MODEL_SHOP_ADMINS).' }, 409);
     if (d!.role === 'removed') { removePerson(id); dropPerson(id); } else setPerson(id, d!.role);
     note(me, 'gave a role', { person: id, role: String(d!.role) });
-    return json({ people: everyone() });
+    return all();
   }
   return json({ error: 'There is nothing at this address.' }, 404);
 }, 'admin');
@@ -49,7 +60,7 @@ const inHouse = own(async (request: Request, me) => {
 const open = async (request: Request) => {
   const why = refusal(request), path = pathOf(request), q = new URL(request.url).searchParams, s = setUp(), get = request.method === 'GET';
   if (why) return json({ error: why }, 403);
-  if (path === '' && get) return json({ signIn: signIn(), ways: s.ways, me: meOf(request), ...(s.wrong && { wrong: `Sign-in is not set up fully: ${s.wrong}.` }) });
+  if (path === '' && get) { const me = meOf(request); return json({ signIn: signIn(), ways: s.ways, me, ...(me && !me.local && leftOf(me.id) !== null && { left: leftOf(me.id) }), ...(s.wrong && { wrong: `Sign-in is not set up fully: ${s.wrong}.` }) }); }
   if (path === 'out' && !get) { const me = meOf(request); if (me && !me.local) note(me, 'signed out'); return json({ ok: true }, 200, signIn() ? { 'Set-Cookie': leave(request) } : {}); }
   if (s.wrong || !s.ways.length) return json({ error: s.wrong ? `Sign-in is not set up fully: ${s.wrong}.` : 'Nobody has to sign in here.' }, s.wrong ? 503 : 404);
   if (path === 'start' && get) {

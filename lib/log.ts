@@ -8,8 +8,8 @@ import path from 'node:path';
 import { JOBS } from './drawings.ts';
 
 export type Who = { id: string; name: string };
-export type Act = 'sent in' | 'read' | 'changed' | 'accepted' | 'downloaded' | 'deleted' | 'moved' | 'renamed' | 'signed in' | 'signed out' | 'gave a role';
-export type On = { drawing?: string; project?: string; version?: number; file?: string; person?: string; role?: string };
+export type Act = 'sent in' | 'read' | 'changed' | 'accepted' | 'downloaded' | 'deleted' | 'moved' | 'renamed' | 'signed in' | 'signed out' | 'gave a role' | 'set a limit';
+export type On = { drawing?: string; project?: string; version?: number; file?: string; person?: string; role?: string; dollars?: number | null };
 export type Line = { at: string; who: Who; what: Act } & On & { before: string };
 
 const FILE = path.join(/*turbopackIgnore: true*/ JOBS, 'log.jsonl');
@@ -50,5 +50,5 @@ export function lines(): { all: Line[]; broken: number | null } {
 /** The log as a table for a spreadsheet. A name that starts like a formula is given a quote, so that no spreadsheet runs it. */
 export function csv(all: Line[]): string {
   const cell = (v: unknown) => { const t = String(v ?? ''), s = /^[=+\-@\t\r]/.test(t) ? `'${t}` : t; return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  return [['Time (UTC)', 'Person', 'Person id', 'What', 'Drawing', 'Project', 'Version', 'File', 'About whom', 'Role'], ...all.map((l) => [l.at, l.who.name, l.who.id, l.what, l.drawing, l.project, l.version, l.file, l.person, l.role])].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
+  return [['Time (UTC)', 'Person', 'Person id', 'What', 'Drawing', 'Project', 'Version', 'File', 'About whom', 'Role', 'Limit in dollars'], ...all.map((l) => [l.at, l.who.name, l.who.id, l.what, l.drawing, l.project, l.version, l.file, l.person, l.role, l.dollars])].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }

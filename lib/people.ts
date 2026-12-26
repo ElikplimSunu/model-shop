@@ -10,7 +10,7 @@ import type { Who } from './log.ts';
 import type { Role } from './roles.ts';
 
 export type Me = Who & { role: Role | 'none'; local?: true };
-export type Person = { name: string; role: Role | 'none'; sub?: string; seen?: number };
+export type Person = { name: string; role: Role | 'none'; sub?: string; seen?: number; dollars?: number }; // dollars: the most they may spend in 30 days, lib/spending.ts
 type Session = { who: string; until: number };
 
 
@@ -39,12 +39,18 @@ const admins = () => env('MODEL_SHOP_ADMINS').split(',').map(idOf).filter(Boolea
 export const people = () => read<Record<string, Person>>('people.json', {});
 const withRole = (id: string, p: Person | undefined): Me => ({ id, name: p?.name || id, role: admins().includes(id) ? 'admin' : p?.role ?? 'none' });
 /** Everyone who has signed in or been given a role, for administrators. */
-export const everyone = () => Object.entries(people()).map(([id, p]) => ({ ...withRole(id, p), seen: p.seen, fixed: admins().includes(id) })).sort((a, b) => a.name.localeCompare(b.name));
+export const everyone = () => Object.entries(people()).map(([id, p]) => ({ ...withRole(id, p), seen: p.seen, dollars: p.dollars ?? null, fixed: admins().includes(id) })).sort((a, b) => a.name.localeCompare(b.name));
 
 /** Give someone a role here, also before they first sign in. Those named in MODEL_SHOP_ADMINS stay administrators. */
 export function setPerson(id: string, role: Role | 'none') {
   const all = people();
   keep('people.json', { ...all, [id]: { ...(all[id] ?? { name: id }), role } });
+}
+
+/** The most someone may spend in 30 days, or null for no limit. */
+export function setLimit(id: string, dollars: number | null) {
+  const { [id]: p, ...rest } = people();
+  if (p) keep('people.json', { ...rest, [id]: { ...p, dollars: dollars ?? undefined } });
 }
 
 const HOURS = 12, print = (token: string) => createHash('sha256').update(token).digest('hex');

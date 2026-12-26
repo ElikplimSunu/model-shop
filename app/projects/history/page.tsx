@@ -19,6 +19,7 @@ function said(l: Shown) {
     case 'renamed': return 'renamed a project';
     case 'read': return `had ${it} read again`;
     case 'gave a role': return l.role === 'removed' ? `removed ${l.person}` : l.role === 'none' ? `took ${l.person}'s role ${l.project ? 'in a project ' : ''}away` : `gave ${l.person} the role ${l.role}${l.project ? ' in a project' : ''}`;
+    case 'set a limit': return l.dollars == null ? `took the spending limit of ${l.person} away` : `let ${l.person} spend $${l.dollars} in 30 days`;
     default: return `${l.what} ${it}`.trim();
   }
 }

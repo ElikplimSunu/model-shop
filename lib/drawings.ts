@@ -22,7 +22,7 @@ const ids = () => (existsSync(JOBS) ? readdirSync(JOBS).filter((id) => ID.test(i
 /** What the uploaded file was called. */
 export function nameOf(id: string) { try { return readFileSync(at(id, 'name.txt'), 'utf8') || 'drawing.pdf'; } catch { return 'drawing.pdf'; } } // an upload cut short has none
 
-/** The access key it came in with through the API (lib/keys.ts), or null when it was opened on the page. */
+/** The access key it came in with through the API (lib/keys.ts), or the person whose spending it counts for (lib/spending.ts), or null. */
 export function byOf(id: string): { key: string; name: string; dollars: number } | null { try { return JSON.parse(readFileSync(at(id, 'by.json'), 'utf8')); } catch { return null; } }
 
 export function statusOf(id: string): Status | null {
@@ -166,9 +166,9 @@ export async function sweep(gone: (id: string) => void = () => {}) {
 /** Everything kept, newest first, with what was sent to whom (null when the reading is older than that record). */
 export function kept(): Kept[] {
   return ids().map((id): Kept => {
-    const s = statusOf(id);
+    const s = statusOf(id), by = byOf(id);
     const bytes = readdirSync(at(id)).reduce((n, f) => n + (statSync(at(id, f), { throwIfNoEntry: false })?.size ?? 0), 0);
     const state = s?.stage === 'queued' ? 'waiting' : !s?.done && pidOf(id) ? (asks(id, s) ? 'asks' : 'reading') : !s?.done || s.error || !existsSync(at(id, 'building.json')) ? 'failed' : 'read';
-    return { id, name: nameOf(id), state, place: s?.place, at: uploaded(id), bytes, lines: !!s?.lines, sent: s?.sent ?? null, by: byOf(id)?.name };
+    return { id, name: nameOf(id), state, place: s?.place, at: uploaded(id), bytes, lines: !!s?.lines, sent: s?.sent ?? null, by: by?.key.startsWith('person:') ? undefined : by?.name };
   }).sort((a, b) => b.at - a.at);
 }

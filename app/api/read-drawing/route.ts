@@ -6,6 +6,7 @@ import { own } from '@/lib/guard';
 import { note } from '@/lib/log';
 import { atLeast, type Role } from '@/lib/roles';
 import { keepBuilding, may, projectOf, roleIn, setRole } from '@/lib/projects';
+import { begin, begun, close, more } from '@/lib/spending';
 import { MAX_BYTES, readers, take, TOO_BIG } from '@/lib/intake';
 
 // Reads an uploaded drawing set into a building with tools/read_drawing.py (Claude API, or no AI at all). Drawings wait their turn: lib/drawings.ts.
@@ -76,6 +77,8 @@ export const POST = own(async (request: Request, me) => {
       if (!floors.length) return Response.json({ error: 'Choose at least one floor.' }, { status: 400 });
       const s = statusOf(id)!;
       if (s.stage !== 'confirm' || s.done || existsSync(at(id, 'go.json'))) return Response.json({ error: 'This drawing is not waiting for a choice of floors.' }, { status: 409 });
+      const wrong = more(me, id, new Set(floors).size);
+      if (wrong) return Response.json({ error: wrong }, { status: 402 });
       enqueue(id, !!s.lines, floors);
       return Response.json({ ok: true });
     }
@@ -84,6 +87,8 @@ export const POST = own(async (request: Request, me) => {
       const pages = Array.isArray(body?.pages) ? body.pages.filter((n): n is number => s.pages?.some((p) => p.page === n) ?? false) : [];
       if (!pages.length) return Response.json({ error: 'Choose at least one page of this drawing.' }, { status: 400 });
       if ((s.stage !== 'confirm' && !(s.done && s.error)) || existsSync(at(id, 'building.json')) || existsSync(at(id, 'go.json'))) return Response.json({ error: 'The floors of this drawing are chosen already.' }, { status: 409 });
+      const wrong = more(me, id, null);
+      if (wrong) return Response.json({ error: wrong }, { status: 402 });
       lookAgain(id, [...new Set([...asked(id), ...pages])].sort((a, b) => a - b));
       return Response.json({ ok: true });
     }
@@ -99,11 +104,14 @@ export const POST = own(async (request: Request, me) => {
     if (action === 'again') {
       const s = statusOf(id)! as Status & { floors?: { state?: string }[] };
       if (!s.done || (!s.error && !s.floors?.some((f) => f.state === 'failed'))) return Response.json({ error: 'There is nothing left to read again here.' }, { status: 409 });
+      const left = s.floors?.filter((f) => f.state !== 'done' && f.state !== 'skipped').length, wrong = more(me, id, left || null);
+      if (wrong) return Response.json({ error: wrong }, { status: 402 });
       again(id);
       note(me, 'read', { drawing: id, project: projectOf(id) });
       return Response.json({ ok: true });
     }
     if (action === 'cancel') {
+      close(id);
       await stop(id);
       return Response.json({ ok: true });
     }
@@ -116,7 +124,10 @@ export const POST = own(async (request: Request, me) => {
   const file = form?.get('file');
   if (!(file instanceof File)) return Response.json({ error: 'Choose a drawing set, a PDF or a DXF.' }, { status: 400 });
   if (file.size > MAX_BYTES) return Response.json({ error: TOO_BIG }, { status: 413 });
-  const got = take(Buffer.from(await file.arrayBuffer()), file.name, form?.get('here') === '1', undefined, form?.get('all') === '1');
+  const here = form?.get('here') === '1', by = here ? undefined : begin(me);
+  if (by && 'error' in by) return Response.json({ error: by.error }, { status: 402 });
+  const got = take(Buffer.from(await file.arrayBuffer()), file.name, here, by, form?.get('all') === '1');
+  if ('id' in got && by) begun(by, got.id);
   if ('id' in got && !me.local) setRole(got.id, me.id, 'admin'); // who sends a drawing in says who else sees it
   if ('id' in got) note(me, 'sent in', { drawing: got.id, project: got.id });
   return 'error' in got ? Response.json({ error: got.error }, { status: got.status }) : Response.json(got);
@@ -127,6 +138,7 @@ export const DELETE = own(async (request: Request, me) => {
   if (!ID.test(id) || !existsSync(at(id)) || !may(me, id)) return Response.json({ error: 'Unknown reading.' }, { status: 404 });
   if (!may(me, id, 'admin')) return Response.json({ error: 'Only an administrator of this project can delete its drawings.' }, { status: 403 });
   const project = projectOf(id);
+  close(id);
   try { await remove(id); } catch (e) { return Response.json({ error: `Not everything could be deleted: ${(e as Error).message}` }, { status: 500 }); }
   note(me, 'deleted', { drawing: id, project });
   return Response.json({ ok: true });
