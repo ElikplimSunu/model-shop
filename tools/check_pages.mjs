@@ -104,13 +104,15 @@ const SIZES = { desktop: [1440, 900], laptop: [1100, 800], phone: [390, 844] };
 let failed = 0;
 const gone = new Set(); // drawings one check deleted: another, open on the same list, may still have been asking for their pictures
 
+const slow = () => { const draw = requestAnimationFrame.bind(window); window.requestAnimationFrame = (f) => setTimeout(() => draw(f), 200); window.cancelAnimationFrame = clearTimeout; };
+
 /** One check in a browser window of its own. Any error the page reports fails it too, but for the answer `refused` that it asks for itself. */
 async function check(name, work, { size = 'desktop', colorScheme = 'light', still = true, refused = 0 } = {}) {
   if (!name.includes(ONLY)) return;
   const [width, height] = SIZES[size];
   const w = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: still ? 'reduce' : 'no-preference', hasTouch: size === 'phone', acceptDownloads: true });
   // 3D without a graphics card is slow, so the page draws five times a second here, not sixty
-  await w.addInitScript(() => { const draw = requestAnimationFrame.bind(window); window.requestAnimationFrame = (f) => setTimeout(() => draw(f), 200); window.cancelAnimationFrame = clearTimeout; });
+  await w.addInitScript(slow);
   const p = await w.newPage(), errors = [];
   p.setDefaultTimeout(90_000);
   p.on('pageerror', (e) => errors.push(e.message));
@@ -552,10 +554,12 @@ if (!STATIC) checks.push(
 );
 
 if (!STATIC) checks.push(() => check('people sign in, are given a role, and see no more than it allows', async (p, { button, tidy }) => {
-  const { idp, url } = await office(), kofi = await p.context().browser().newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', hasTouch: true }), k = await kofi.newPage();
+  const { idp, url } = await office(), kofi = await p.context().browser().newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', hasTouch: true });
+  await kofi.addInitScript(slow);
+  const k = await kofi.newPage();
   const fits = async (page, what) => { await page.waitForTimeout(300); assert.deepEqual(await page.evaluate(layout, 'body'), [], `the layout, ${what}`); };
   try {
-    k.setDefaultTimeout(30_000);
+    k.setDefaultTimeout(90_000);
     await p.goto(`${url}/projects/`);
     await p.getByRole('heading', { name: 'Sign in to Model Shop' }).waitFor();
     await tidy('signed out');
