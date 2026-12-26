@@ -55,7 +55,7 @@ export function registerActions(actions) {
       additionalProperties: false,
       required: ["building"],
       // JSON text, as the page's Numbers box takes it: the runtime's schemas cannot describe the building's mixed lists
-      properties: { building: { type: "string", minLength: 2, maxLength: 60000, description: "The whole building as JSON text, in the same form as \"building\" in website_get_building." } },
+      properties: { building: { type: "string", minLength: 2, maxLength: 120000, description: "The whole building as JSON text, in the same form as \"building\" in website_get_building." } },
     },
     execute: onPage((page, args) => page.setBuilding(args.building)),
   });

@@ -3,7 +3,10 @@
 
 export type Point = [number, number]; // plan coordinates in metres: x to the right, y up the sheet (north)
 
-export type Opening = {
+/** Where a part of a reading comes from, and whether more than one sign says it is there. Parts a person typed carry none. */
+export type Mark = { from: 'lines' | 'ai' | 'tag' | 'you'; sure: boolean };
+
+export type Opening = Partial<Mark> & {
   wall: number; // index: outline edges first (edge i runs from outline[i] to outline[i + 1]), then interior walls
   at: number; // distance from the wall's start point to the near edge of the opening, along the centreline
   width: number;
@@ -31,14 +34,20 @@ export type Level = {
   name: string;
   height: number; // floor to ceiling
   outline: Point[]; // exterior wall centrelines, as a closed loop
-  walls?: [Point, Point, number?][]; // interior walls, centrelines; an optional third number is that wall's own thickness
+  walls?: [Point, Point, number?, Mark?][]; // interior walls, centrelines; an optional third number is that wall's own thickness
+  maybe?: [Point, Point, number][]; // pairs of lines the reader took for furniture and left out: not built, but a person may want one back
   openings?: Opening[];
   fixtures?: Fixture[];
+  sheet?: Sheet;
   rooms?: { name: string; number?: string; at: Point }[]; // labels only, each at a point inside its room: the walls make the rooms (lib/rooms.ts)
 };
 
+/** Where a level was read: the page of the drawing set, and where the plan's zero point is on its picture (pixels) and on the paper (mm). */
+export type Sheet = { picture: number; size: Point; at: Point; scale: number; page: number; name?: string; paper: { at: Point; scale: number }; outline: Mark };
+
 export type Building = {
   name: string; wallThickness: number; slab?: number; levels: Level[];
+  source?: { file: string; app: string; read: string; ai: boolean }; // a drawing's fingerprint (SHA-256), the app's version, the day it was read, and whether AI took part
   base?: number; // floor level of the first level, metres from the ground: -8.4 puts three 2.8 m basements underground
   parapet?: number; // solid wall round the roof edge, metres above the roof
   balustrade?: number; // glass on top of the parapet, metres
@@ -80,14 +89,14 @@ const SHAPES: Record<string, (w: number, d: number, f: Fixture) => Part[]> = {
 };
 SHAPES.sofa = SHAPES.armchair;
 
-export type Wall = { from: Point; to: Point; length: number; exterior: boolean; thickness?: number }; // no thickness: the building's
+export type Wall = { from: Point; to: Point; length: number; exterior: boolean; thickness?: number; mark?: Mark }; // no thickness: the building's
 
 const len = ([ax, ay]: Point, [bx, by]: Point) => Math.hypot(bx - ax, by - ay);
 
 export function wallsOf(level: Level): Wall[] {
   const n = level.outline.length;
-  const outer = level.outline.map((p, i) => ({ from: p, to: level.outline[(i + 1) % n], exterior: true }));
-  const inner = (level.walls ?? []).map(([a, b, t]) => ({ from: a, to: b, exterior: false, ...(t !== undefined && { thickness: t }) }));
+  const outer = level.outline.map((p, i) => ({ from: p, to: level.outline[(i + 1) % n], exterior: true, ...(level.sheet && { mark: level.sheet.outline }) }));
+  const inner = (level.walls ?? []).map(([a, b, t, mark]) => ({ from: a, to: b, exterior: false, ...(t !== undefined && { thickness: t }), ...(mark && { mark }) }));
   return [...outer, ...inner].map((w) => ({ ...w, length: len(w.from, w.to) }));
 }
 
@@ -138,7 +147,7 @@ export function problems(b: Building): string[] {
     const pts = [...lv.outline, ...(lv.walls ?? []).flatMap((w) => (Array.isArray(w) ? w.slice(0, 2) : [w]))];
     if (!pts.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))) return out.push(`${where}: every corner must be [x, y] in metres.`);
     (lv.walls ?? []).forEach((w, wi) => {
-      if (w.length > 3 || (w.length === 3 && !(Number.isFinite(w[2]) && w[2]! > 0))) out.push(`${where}, inside wall ${wi + 1}: the third number is its thickness, a positive number of metres.`);
+      if (w.length > 4 || (w.length >= 3 && !(Number.isFinite(w[2]) && w[2]! > 0))) out.push(`${where}, inside wall ${wi + 1}: the third number is its thickness, a positive number of metres.`);
     });
     const walls = wallsOf(lv);
     (lv.openings ?? []).forEach((o, oi) => {
@@ -253,7 +262,7 @@ export function grounds(b: Building, half: number) {
 /** JSON with each point, wall and opening kept on one line, so a plan reads as a short list. */
 export const pretty = (b: Building) => JSON.stringify(b, null, 2)
   .replace(/\[\s*(-?[\d.]+),\s*(-?[\d.]+)\s*\]/g, '[$1, $2]')
-  .replace(/\[\s*(\[[^[\]]*\]),\s*(\[[^[\]]*\])(?:,\s*(-?[\d.e+-]+))?\s*\]/g, (_, a, z, t) => `[${a}, ${z}${t ? `, ${t}` : ''}]`)
+  .replace(/\[\s*(\[[^[\]]*\]),\s*(\[[^[\]]*\])(?:,\s*(-?[\d.e+-]+))?(?:,\s*\{([^{}]*)\})?\s*\]/g, (_, a, z, t, m) => `[${a}, ${z}${t ? `, ${t}` : ''}${m ? `, { ${m.trim().replace(/\s+/g, ' ')} }` : ''}]`)
   .replace(/\{[^{}[\]]*\}/g, (m) => m.replace(/\s+/g, ' '));
 
 export const SAMPLES: Building[] = [

@@ -10,7 +10,7 @@ import { at, busy, ID, JOBS, keepDays, kept, remove, statusOf, stop, type Status
 // GET                            who does the AI reading: { readers: ["Claude (claude-opus-5-5) at Anthropic"] }
 // GET  ?kept=1                   the drawings on this computer, where they are, and how long they stay
 // GET  ?id=                      its status, and the building when done
-// GET  ?id=&file=check-3.jpg     a check picture
+// GET  ?id=&file=check-3.jpg     a check picture, or sheet-3.jpg: the plan alone, for the page to draw on
 // POST ?id=&action=go            body { floors: number[] }: read those floors
 // POST ?id=&action=cancel        stop it
 // DELETE ?id=                    stop it, and delete the drawing with everything made from it
@@ -34,7 +34,7 @@ export async function GET(request: Request) {
   if (!ID.test(id)) return Response.json({ error: 'Unknown reading.' }, { status: 404 });
   const file = url.searchParams.get('file');
   if (file) {
-    if (!/^check-\d{1,3}\.jpg$/.test(file) || !existsSync(at(id, file))) return new Response('Not found', { status: 404 });
+    if (!/^(check|sheet)-\d{1,3}\.jpg$/.test(file) || !existsSync(at(id, file))) return new Response('Not found', { status: 404 });
     return new Response(readFileSync(at(id, file)), { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' } });
   }
   const s = statusOf(id);
