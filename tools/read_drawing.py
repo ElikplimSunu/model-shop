@@ -468,7 +468,7 @@ def clean_fittings(items, note):
 
 def lines_floor(job, pdf, i, f):
     """A floor from the drawing's own lines alone; what it could not place is listed, never guessed."""
-    import read_lines  # tools/read_lines.py; here because only this way of reading needs shapely
+    import read_lines  # tools/read_lines.py
     im = render(pdf, f)
     frame_text(f, im)
     job.floor(i, state='walls')
@@ -503,9 +503,12 @@ def read_floor(job, client, pdf, i, f, legend):
     items = ask(job, client, 'furniture', [picture(im), {'type': 'text', 'text': brief}], lambda d: d if isinstance(d, list) else d['items'], 16000)
     lv['fixtures'] = clean_fittings(items if isinstance(items, list) else items['items'], note)
     try:  # the drawing's own lines: measured wall positions and thickness, plus walls Claude missed (free)
+        import read_lines  # tools/read_lines.py; here because only these two ways of reading need shapely
         with PDFIUM:  # one floor at a time: pdfplumber reads the shared file too
-            segs = pdf_walls.strokes(pdf.pages[f['page'] - 1], f['box'], f['X0'], f['Y0'], f['ppm'])
-        merged, n = pdf_walls.merge_into(lv, pdf_walls.pair_walls(segs), segs)
+            page = pdf.pages[f['page'] - 1], f['box'], f['X0'], f['Y0'], f['ppm']
+            doors = read_lines.swings(*page)
+            segs = [s for s in pdf_walls.strokes(*page) if not read_lines.is_leaf(s[0], s[1], doors)]  # an open door's leaf is no wall face
+        merged, n = pdf_walls.merge_into(lv, read_lines.once(pdf_walls.pair_walls(segs)), segs)
         lv = {**clean_walls({**merged, 'wallThickness': thick}, note)[0], 'fixtures': lv['fixtures']}
         note(f"{n['pdf_walls']} walls measured from the drawing's lines, {n['claude_walls_kept']} of Claude's kept as read")
     except Exception as e:  # never lose a paid reading to this step

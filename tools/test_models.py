@@ -9,7 +9,7 @@ demo clinic's own numbers (its first walls answer is no JSON, to test the retry)
 model: the pages sorted, the prompts and pictures sent, the answers cleaned, the walls measured from the lines, the floors
 stacked. It says nothing about how well any real model reads.
 """
-import argparse, base64, json, os, tempfile, threading
+import argparse, base64, json, math, os, tempfile, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -69,7 +69,11 @@ with tempfile.TemporaryDirectory() as d:
     for lv, back in zip(b['levels'], got['levels'], strict=True):
         assert (len(back['openings']), back['fixtures']) == (len(lv['openings']), lv['fixtures']), back['name']
         assert back['height'] == lv['height'] or lv is b['levels'][-1], back['name']  # no plan gives the top floor's height: it is assumed
-        print(f"ok  {lv['name']}: {len(back['walls'])} inside walls (the drawing has {len(lv['walls'])}), {len(back['openings'])} doors and windows, {len(back['fixtures'])} pieces of furniture")
+        # the walls measured from the lines: each of the drawing's own, and none besides (an open door's leaf once made one)
+        near = lambda w, v: max(min(math.dist(w[0], v[0]), math.dist(w[0], v[1])), min(math.dist(w[1], v[0]), math.dist(w[1], v[1]))) < 0.15 and abs(w[2] - v[2]) < 0.005
+        assert len(back['walls']) == len(lv['walls']) and all(any(near(w, v) for v in back['walls']) for w in lv['walls']), (back['name'], back['walls'])
+        assert back['outline'] == lv['outline'], back['name']
+        print(f"ok  {lv['name']}: {len(back['walls'])} inside walls, {len(back['openings'])} doors and windows, {len(back['fixtures'])} pieces of furniture")
 
     # one job left to Claude and no key: it says so instead of starting
     for setting, why in ((f'walls={url}', 'no ANTHROPIC_API_KEY'), ('wall=http://127.0.0.1', 'DRAWING_MODELS'), ('walls=claude', 'DRAWING_MODELS')):
