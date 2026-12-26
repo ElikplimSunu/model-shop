@@ -46,7 +46,7 @@ test('deleting a drawing that is being read stops the reader and leaves no file 
   await vi.waitFor(() => expect(existsSync(path.join(jobs, id, 'child.txt'))).toBe(true), 5000);
   const pid = Number(readFileSync(path.join(jobs, id, 'pid'), 'utf8'));
   expect(group(pid).length).toBeGreaterThan(1);
-  expect(holding(MARK).filter((f) => f !== reader).length).toBeGreaterThan(3);
+  await vi.waitFor(() => expect(holding(MARK).filter((f) => f !== reader).length).toBeGreaterThan(3), 5000); // each of its files is empty for a moment, every time it is written
 
   expect((await api.DELETE(url(`id=${id}`))).status).toBe(200);
   await new Promise((r) => setTimeout(r, 200)); // time for a survivor to write again
@@ -149,7 +149,7 @@ test('drawings wait in line, the first come first, as many at once as the settin
   rmSync(jobs, { recursive: true, force: true });
   // a reader that reads until it is told how to end: a file "end" in its folder with the status to leave. "asks" makes it ask for floors first
   const reader = path.join(root, 'patient.sh');
-  writeFileSync(reader, `#!/bin/sh\nif [ -z "$5" ]; then echo '{"stage":"confirm","done":false,"lines":false,"cost":0.02}' > "$4/status.json"; while [ ! -f "$4/go.json" ]; do sleep 0.02; done; fi\necho '{"stage":"read","done":false}' > "$4/status.json"; while [ ! -f "$4/end" ]; do sleep 0.02; done; mv "$4/end" "$4/status.json"\n`);
+  writeFileSync(reader, `#!/bin/sh\nif [ -z "$5" ] && [ ! -f "$4/go.json" ]; then echo '{"stage":"confirm","done":false,"lines":false,"cost":0.02}' > "$4/status.json"; exit 0; fi\necho '{"stage":"read","done":false}' > "$4/status.json"; while [ ! -f "$4/end" ]; do sleep 0.02; done; mv "$4/end" "$4/status.json"\n`);
   chmodSync(reader, 0o755);
   vi.stubEnv('UV_BIN', reader); vi.stubEnv('DRAWINGS_AT_ONCE', '2');
   const send = async (name: string, here = true) => {
@@ -186,7 +186,26 @@ test('drawings wait in line, the first come first, as many at once as the settin
   end(g); end(i); end(h);
   await soon(['a failed', 'c read', 'd failed', 'e read', 'f reading', 'g read', 'h read', 'i read']);
   expect(JSON.parse(readFileSync(path.join(jobs, f, 'go.json'), 'utf8'))).toEqual({ floors: [0] });
-  end(f);
+  end(f, 'The model did not answer.');
+  await soon(['a failed', 'c read', 'd failed', 'e read', 'f failed', 'g read', 'h read', 'i read']);
+
+  // what failed is read again with the floors chosen before; what was read whole is not
+  expect((await act(g, 'again')).status).toBe(409);
+  expect((await act(f, 'again')).status).toBe(200);
+  await soon(['a failed', 'c read', 'd failed', 'e read', 'f reading', 'g read', 'h read', 'i read']);
+  await act(f, 'cancel'); // it had a building before, so that is what there is again
+  expect(await get(f)).toMatchObject({ done: true, error: 'The model did not answer.' });
+  expect((await act(d, 'again')).status).toBe(200); // cancelled before it was ever started
+  await soon(['a failed', 'c read', 'd reading', 'e read', 'f failed', 'g read', 'h read', 'i read']);
+  end(d);
+  await soon(['a failed', 'c read', 'd read', 'e read', 'f failed', 'g read', 'h read', 'i read']);
+
+  // a question that nobody answers for a week is still a question, and can still be cancelled
+  const w = await send('w', false);
+  await vi.waitFor(async () => expect(await get(w)).toMatchObject({ stage: 'confirm', done: false }), 5000);
+  expect((await get(w)).error ?? null).toBeNull();
+  await act(w, 'cancel');
+  expect(await get(w)).toMatchObject({ done: true, error: 'Cancelled.' });
 
   vi.stubEnv('UV_BIN', path.join(root, 'nowhere')); // no reader at all: each says so, and none is left waiting
   const j = await send('j'), k = await send('k');
