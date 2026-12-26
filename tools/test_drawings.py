@@ -82,17 +82,33 @@ with tempfile.TemporaryDirectory() as d:
     def labels(lv):  # each room's name and number, and the point it is written at
         return sorted((r.get('number') or '', r['name'], *r['at']) for r in lv['rooms'])
 
+    def hung(lv):  # each opening by its middle: its tag and sizes, and for a door the hinge's place and the way it opens, as points
+        out = []
+        for q in lv['openings']:
+            o = lv['outline']
+            a, z, *_ = ([(o[i], o[(i + 1) % len(o)]) for i in range(len(o))] + lv['walls'])[q['wall']]
+            u = [(z[k] - a[k]) / math.dist(a, z) for k in (0, 1)]
+            P = lambda s: tuple(a[k] + u[k] * s for k in (0, 1))
+            side = {'left': 1, 'right': -1}.get(q.get('opens'), 0)
+            out.append(((q['kind'], q.get('tag'), q['width'], q['height'], q.get('sill'), q.get('door'), 'hinge' in q, round(-u[1] * side), round(u[0] * side)),
+                        P(q['at'] + (0 if q.get('hinge') == 'start' else q['width'] if 'hinge' in q else q['width'] / 2))))
+        return out
+
+    def same_doors(w, r):
+        return len(w) == len(r) and all(any(p[0] == q[0] and math.dist(p[1], q[1]) < 0.06 for q in r) for p in w)
+
     def alike(w, r, tol):
         return len(w) == len(r) and all(any(same(p, q, tol) for q in r) for p in w)
     for lv, back in zip(b['levels'], got['levels'], strict=True):
         (want_lines, want), (lines, read) = parts(lv), parts(back)
         for what, w, r, tol in (('walls', want_lines, lines, 0.15), ('doors', want['door'], read['door'], 0.06), ('windows', want['window'], read['window'], 0.06)):
             assert alike(w, r, tol), (lv['name'], what, w, r)
+        # how each door opens, and every opening's tag and sizes: the heights and sills are only in the schedule
+        assert same_doors(hung(lv), hung(back)), (lv['name'], hung(lv), hung(back))
         for w, r in zip(labels(lv), labels(back), strict=True):  # nothing else in the plan (dimensions, level mark, title) may pass for a room
             assert w[:2] == r[:2] and math.dist(w[2:], r[2:]) < 0.15, (lv['name'], w, r)
         print(f"ok  {lv['name']} from its lines alone: {len(lines)} walls, {len(read['door'])} doors, {len(read['window'])} windows, {len(back['rooms'])} room names and numbers, none missing or extra")
 
-    # the page's saved sample is this reading, not an older one
     # a drawing that must not leave: page finding included, with every way out of this computer shut
     import socket
     def shut(*_, **__):
@@ -109,6 +125,7 @@ with tempfile.TemporaryDirectory() as d:
         assert (len(back['walls']), len(back['openings'])) == (len(lv['walls']), len(lv['openings'])), back['name']
     print('ok  the same with nothing told and the network shut: both plans found by themselves, every wall, door and window there')
 
+    # the page's saved sample is this reading, not an older one
     saved = ROOT / 'public/samples/clinic-drawing'
     if '--save' in sys.argv:
         saved.mkdir(exist_ok=True)
@@ -120,3 +137,25 @@ with tempfile.TemporaryDirectory() as d:
         (l0, o0), (l1, o1) = parts(lv), parts(back)
         assert alike(l0, l1, 0.005) and all(alike(o0[k], o1[k], 0.005) for k in o0), 'the saved sample is out of date: run this with --save'
     print("ok  the page's saved sample is the same reading")
+
+    # a harder set of doors: one slides, one folds, one has a tag the schedule does not list, and the schedule makes D3 wider than drawn
+    odd = json.loads(json.dumps(b)); odd['levels'] = odd['levels'][:1]
+    doors = [o for o in odd['levels'][0]['openings'] if o['kind'] == 'door']
+    for o, how in zip(doors[1:3], ('sliding', 'folding')):
+        o['door'] = how; o.pop('hinge'); o.pop('opens')
+    doors[3]['tag'] = 'D9'
+    tables = draw_building.schedule_of(odd)
+    tables[0] = [r for r in tables[0] if r[0] != 'D9']
+    next(r for r in tables[0] if r[0] == 'D3')[1] = '1100'
+    job = rd.Job(Path(d), cap=0)
+    boxes = draw_building.draw(odd, job.dir / 'input.pdf', tables)
+    rd.run(job, argparse.Namespace(boxes=job.dir / 'input.boxes.json', only=None, stop_after=None, yes=True, cap=0, lines=True))
+    back = json.loads((job.dir / 'building.json').read_text())['levels'][0]
+    read = [o for o in back['openings'] if o['kind'] == 'door']
+    assert sorted(o.get('door', '?') for o in read) == ['double'] + ['single'] * (len(doors) - 3), read  # never a swing where none is drawn
+    d3 = [o for o in read if o.get('tag') == 'D3']
+    assert d3 and all(o['width'] == 1.1 for o in d3), d3
+    doubts = job.s['floors'][0]['doubts']
+    assert sum('the schedule says 1.10 m' in m for m in doubts) == len(d3) and sum('D9: it is not in the schedule' in m for m in doubts) == 1, doubts
+    assert sum(', but ' in m for m in doubts) == 2, doubts  # the two doors no swing gave away: their tags say they are there
+    print(f"ok  a door that slides or folds is not called a swing ({len(read)} of {len(doors)} doors found), a schedule's size wins, and what disagrees is listed")

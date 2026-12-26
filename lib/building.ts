@@ -10,6 +10,11 @@ export type Opening = {
   height: number;
   sill?: number; // windows: height of the bottom edge above the floor; doors have none
   kind?: 'door' | 'window';
+  tag?: string; // the drawing's own mark, such as D4 or W2
+  // How a door opens, as far as it is known. Missing means nobody knows, and then nothing is drawn or claimed.
+  door?: 'single' | 'double' | 'sliding' | 'folding';
+  hinge?: 'start' | 'end'; // a single door's hinge: the jamb nearer the wall's start, or the one nearer its end
+  opens?: 'left' | 'right'; // the side of the wall it opens to, looking along the wall from its start
 };
 
 /** Furniture and fittings. At rot 0 the front (where a person sits or stands) faces -y; rot turns it anticlockwise, in degrees. */
@@ -86,6 +91,16 @@ export function wallsOf(level: Level): Wall[] {
   return [...outer, ...inner].map((w) => ({ ...w, length: len(w.from, w.to) }));
 }
 
+/** A door's leaves as its drawing shows them, open at a right angle: each from its hinge, on the wall's face, to its tip; shut, the tip is at `shut`. */
+export function leavesOf(w: Wall, o: Opening, thickness: number): { hinge: Point; tip: Point; shut: Point }[] {
+  if (!o.opens || !w.length || (o.door === 'double' ? false : o.door !== 'single' || !o.hinge)) return [];
+  const u = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length], side = o.opens === 'left' ? 1 : -1, face = side * (w.thickness ?? thickness) / 2;
+  const at = (s: number, d: number): Point => [w.from[0] + u[0] * s - u[1] * d, w.from[1] + u[1] * s + u[0] * d];
+  const leaf = (s: number, r: number) => ({ hinge: at(s, face), tip: at(s, face + side * Math.abs(r)), shut: at(s + r, face) });
+  const [a, z] = [o.at, o.at + o.width];
+  return o.door === 'double' ? [leaf(a, o.width / 2), leaf(z, -o.width / 2)] : [o.hinge === 'start' ? leaf(a, o.width) : leaf(z, -o.width)];
+}
+
 /** Outside size in metres: plan extents of the centrelines plus one wall thickness; height from the ground to the top of the roof slab, and depth below ground. */
 export function extents(b: Building) {
   const pts = b.levels.flatMap((l) => l.outline);
@@ -132,6 +147,9 @@ export function problems(b: Building): string[] {
       if (!w) return out.push(`${name}: there is no wall ${o.wall} (this level has walls 0 to ${walls.length - 1}).`);
       if (!(o.width > 0 && o.height > 0 && o.at >= 0)) return out.push(`${name}: needs a positive width and height, and at of 0 or more.`);
       if (o.at < 0 || o.at + o.width > w.length + 1e-9) out.push(`${name}: runs past the end of wall ${o.wall}, which is ${w.length.toFixed(2)} m long.`);
+      const odd = ([['door', ['single', 'double', 'sliding', 'folding']], ['hinge', ['start', 'end']], ['opens', ['left', 'right']]] as const).find(([k, ok]) => o[k] !== undefined && !(ok as readonly unknown[]).includes(o[k]));
+      if (odd) out.push(`${name}: ${odd[0]} must be ${odd[1].map((v) => `"${v}"`).join(' or ')}, or left out when it is not known.`);
+      if (o.tag !== undefined && typeof o.tag !== 'string') out.push(`${name}: its tag must be in quotes.`);
       if ((o.sill ?? 0) + o.height > lv.height + 1e-9) out.push(`${name}: its top is above the ceiling.`);
     });
     if (lv.rooms !== undefined && !Array.isArray(lv.rooms)) out.push(`${where}: rooms must be a list of room labels.`);
@@ -177,6 +195,11 @@ export function pieces(b: Building): Piece[] {
         box(w, floor, cursor, o.at, 0, lv.height);
         box(w, floor, o.at, o.at + o.width, 0, bottom); // below a window
         box(w, floor, o.at, o.at + o.width, top, lv.height); // above the opening
+        for (const { hinge, tip, shut } of bottom ? [] : leavesOf(w, o, t)) { // each leaf stands open, just inside the jamb it hangs on
+          const D = 0.04, r = len(hinge, shut), [ux, uy] = [(shut[0] - hinge[0]) / r, (shut[1] - hinge[1]) / r];
+          out.push({ kind: 'thing', mat: 'wood', rotY: Math.atan2(tip[1] - hinge[1], tip[0] - hinge[0]), size: [r, o.height, D],
+            center: [(hinge[0] + tip[0]) / 2 + ux * D / 2, floor + o.height / 2, -((hinge[1] + tip[1]) / 2 + uy * D / 2)] });
+        }
         if (bottom > 0) {
           const [a, z] = [o.at, o.at + o.width];
           box(w, floor, a, z, bottom, top, 'glass', 0.02);
@@ -242,7 +265,7 @@ export const SAMPLES: Building[] = [
       outline: [[0, 0], [6, 0], [6, 4], [0, 4]],
       rooms: [{ name: 'Studio', at: [3, 2] }],
       openings: [
-        { wall: 0, at: 1, width: 0.9, height: 2.1, kind: 'door' },
+        { wall: 0, at: 1, width: 0.9, height: 2.1, kind: 'door', door: 'single', hinge: 'start', opens: 'left' },
         { wall: 0, at: 3.4, width: 1.8, height: 1.2, sill: 0.9, kind: 'window' },
         { wall: 2, at: 2.1, width: 1.8, height: 1.2, sill: 0.9, kind: 'window' },
       ],
@@ -257,14 +280,14 @@ export const SAMPLES: Building[] = [
       walls: [[[6, 0], [6, 8]], [[6, 4], [12, 4]]],
       rooms: [{ name: 'Living and kitchen', at: [3, 4] }, { name: 'Bedroom 1', at: [9, 2] }, { name: 'Bedroom 2', at: [9, 6] }],
       openings: [
-        { wall: 0, at: 2.4, width: 1, height: 2.1, kind: 'door' },
+        { wall: 0, at: 2.4, width: 1, height: 2.1, kind: 'door', door: 'single', hinge: 'start', opens: 'left' },
         { wall: 0, at: 7.5, width: 1.5, height: 1.2, sill: 1, kind: 'window' },
         { wall: 1, at: 1.25, width: 1.5, height: 1.2, sill: 1, kind: 'window' },
         { wall: 1, at: 5.25, width: 1.5, height: 1.2, sill: 1, kind: 'window' },
         { wall: 2, at: 8, width: 2.4, height: 1.5, sill: 0.9, kind: 'window' },
         { wall: 3, at: 3, width: 2, height: 1.2, sill: 1, kind: 'window' },
-        { wall: 4, at: 1.5, width: 0.9, height: 2.1, kind: 'door' },
-        { wall: 4, at: 5.6, width: 0.9, height: 2.1, kind: 'door' },
+        { wall: 4, at: 1.5, width: 0.9, height: 2.1, kind: 'door', door: 'single', hinge: 'start', opens: 'right' },
+        { wall: 4, at: 5.6, width: 0.9, height: 2.1, kind: 'door', door: 'single', hinge: 'end', opens: 'right' },
       ],
     }],
   },
@@ -278,10 +301,10 @@ export const SAMPLES: Building[] = [
         walls: [[[5, 0], [5, 7]]],
         rooms: [{ name: 'Living room', at: [2.5, 3.5] }, { name: 'Kitchen', at: [7, 3.5] }],
         openings: [
-          { wall: 0, at: 1.5, width: 1.2, height: 2.4, kind: 'door' },
+          { wall: 0, at: 1.5, width: 1.2, height: 2.4, kind: 'door', door: 'single', hinge: 'start', opens: 'left' },
           { wall: 0, at: 6, width: 2, height: 1.5, sill: 0.9, kind: 'window' },
           { wall: 2, at: 1, width: 3, height: 2.2, sill: 0.3, kind: 'window' },
-          { wall: 4, at: 3, width: 0.9, height: 2.1, kind: 'door' },
+          { wall: 4, at: 3, width: 0.9, height: 2.1, kind: 'door', door: 'single', hinge: 'start', opens: 'right' },
         ],
       },
       {
@@ -294,7 +317,7 @@ export const SAMPLES: Building[] = [
           { wall: 0, at: 6.2, width: 1.5, height: 1.2, sill: 1, kind: 'window' },
           { wall: 2, at: 1.2, width: 1.5, height: 1.2, sill: 1, kind: 'window' },
           { wall: 2, at: 6.2, width: 1.5, height: 1.2, sill: 1, kind: 'window' },
-          { wall: 4, at: 3, width: 0.9, height: 2.1, kind: 'door' },
+          { wall: 4, at: 3, width: 0.9, height: 2.1, kind: 'door', door: 'single', hinge: 'start', opens: 'right' },
         ],
       },
     ],

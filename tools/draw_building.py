@@ -11,7 +11,9 @@ windows, furniture in a thin line, stairs, room names and numbers, grid lines in
 mark and a title block. The building's own numbers are then the exact answers for the drawing, so a reading of it can
 be scored without anyone checking by hand, and the drawing is ours to show. Beside the PDF it writes
 <name>.boxes.json, where each plan sits, so read_drawing.py --boxes can skip its paid step 1.
-ponytail: a door's hinge side and swing are not in the numbers, so each takes the swing that hits the least; there are no elevations or schedules.
+A door with no swing in the numbers takes the one that hits the least. Doors and windows with a tag carry it on the plan and get a
+row in the door or window schedule on the last sheet.
+ponytail: there are no elevations.
 """
 import json
 import math
@@ -72,7 +74,7 @@ def draw_level(c, b, lv, level, sheet, scale):
     # walls: the union of their bodies less the openings, each edge its own line, as CAD programs export them
     body = unary_union([strip(a, *along(a, z)[:2], -t / 2, along(a, z)[2] + t / 2, t / 2) for a, z, t in walls])
     busy = unary_union([body.buffer(-0.01)] + [Polygon(corners(f)) for f in lv.get('fixtures') or []])
-    holes = []
+    holes, sides = [], {}
     for i, o in enumerate(lv.get('openings') or []):
         a, z, t = walls[o['wall']]
         u, v, _ = along(a, z)
@@ -80,12 +82,21 @@ def draw_level(c, b, lv, level, sheet, scale):
         Q = lambda s, d: (a[0] + u[0] * s + v[0] * d, a[1] + u[1] * s + v[1] * d)
         s0, s1 = o['at'], o['at'] + o['width']
         if o.get('kind') == 'door' or 'sill' not in o:
-            pair = o['width'] >= 1.5
+            how = o.get('door')
+            if how in ('sliding', 'folding'):  # two leaves side by side in the wall, or a zigzag; no swing
+                m, w = (s0 + s1) / 2, o['width']
+                for (p, d), (q, e) in ((((s0, 0.03), (m + 0.05, 0.03)), ((m - 0.05, -0.03), (s1, -0.03))) if how == 'sliding' else
+                                       [((s0 + w * j / 4, w / 4 * (j % 2)), (s0 + w * (j + 1) / 4, w / 4 * ((j + 1) % 2))) for j in range(4)]):
+                    line(Q(p, d), Q(q, e), THIN * 1.5)
+                continue
+            pair = how == 'double' or (not how and o['width'] >= 1.5)
             swing = lambda side, flip: unary_union([Point(Q(h, side * t / 2)).buffer(o['width'] / (2 if pair else 1)) for h in ((s0, s1) if pair else (s1,) if flip else (s0,))]) \
                 .intersection(strip(Q(0, side * t / 2), u, (v[0] * side, v[1] * side), s0, s1, o['width']))
-            # the swing that hits the least: walls, furniture, other doors
-            side, flip = min(((d, f) for d in (1, -1) for f in ((False,) if pair else (False, True))), key=lambda q: round(swing(*q).intersection(busy).area, 3))
+            # its own swing, or else the one that hits the least: walls, furniture, other doors
+            side, flip = ((1 if o['opens'] == 'left' else -1, o.get('hinge') == 'end') if o.get('opens') else
+                          min(((d, f) for d in (1, -1) for f in ((False,) if pair else (False, True))), key=lambda q: round(swing(*q).intersection(busy).area, 3)))
             busy = busy.union(swing(side, flip))
+            sides[i] = side
             leaves = [(s0, s1), (s1, s0)] if pair else [(s1, s0)] if flip else [(s0, s1)]
             for hinge, end in leaves:
                 r = abs(end - hinge) / (2 if pair else 1)
@@ -126,6 +137,15 @@ def draw_level(c, b, lv, level, sheet, scale):
             text(x, y + (5 if both else 0), r['name'], 8)
         if r.get('number'):
             text(x, y - (5 if both else 0), r['number'], 7)
+
+    for i, o in enumerate(lv.get('openings') or []):  # tags: a door's on the side it does not open to, a window's outside the building
+        if o.get('tag'):
+            a, z, t = walls[o['wall']]
+            u, v, _ = along(a, z)
+            s, d = o['at'] + o['width'] / 2, -sides.get(i, 1) * (t / 2 + 0.28)
+            if o.get('kind') != 'door' and Polygon(lv['outline']).contains(Point(a[0] + u[0] * s + v[0] * d, a[1] + u[1] * s + v[1] * d)):
+                d = -d
+            text(*P(a[0] + u[0] * s + v[0] * d, a[1] + u[1] * s + v[1] * d), o['tag'], 6)
 
     # grid lines in their bubbles, and the dimensions between them
     ups = sorted((g for g in b.get('grids') or [] if g.get('x') is not None), key=lambda g: g['x'])
@@ -173,7 +193,37 @@ def draw_level(c, b, lv, level, sheet, scale):
     return [bx - 2 * BUBBLE, H - by - 2 * BUBBLE, corner[0] + 12 * mm, H - foot + 6 * mm]  # left, top, right, bottom, from the page's top
 
 
-def draw(b, out: Path):
+def schedule_of(b):
+    """The door and window schedules, as rows of text: one row for each tag. Sizes in millimetres."""
+    kinds = {}
+    for lv in b['levels']:
+        for o in lv.get('openings') or []:
+            if o.get('tag'):
+                kinds.setdefault(o['tag'], []).append(o)
+    mm_ = lambda v: str(round(v * 1000))
+    name = {'single': 'Single swing', 'double': 'Double swing', 'sliding': 'Sliding', 'folding': 'Folding'}
+    doors = [[tag, mm_(o[0]['width']), mm_(o[0]['height']), name.get(o[0].get('door'), '-'), str(len(o))] for tag, o in sorted(kinds.items()) if o[0].get('kind') == 'door']
+    windows = [[tag, mm_(o[0]['width']), mm_(o[0]['height']), mm_(o[0].get('sill', 0)), str(len(o))] for tag, o in sorted(kinds.items()) if o[0].get('kind') != 'door']
+    return [t for t in (['DOOR SCHEDULE', ['MARK', 'WIDTH', 'HEIGHT', 'TYPE', 'NO. OFF'], *doors], ['WINDOW SCHEDULE', ['MARK', 'WIDTH', 'HEIGHT', 'SILL', 'NO. OFF'], *windows]) if len(t) > 2]
+
+
+def draw_schedules(c, tables):
+    row, wide, y = 9 * mm, 32 * mm, H - 40 * mm
+    for title, *rows in tables:
+        c.setFont('Helvetica-Bold', 12); c.drawString(LEFT, y, title)
+        y -= 5 * mm
+        c.setLineWidth(THIN); c.setDash([])
+        for i in range(len(rows) + 1):
+            c.line(LEFT, y - i * row, LEFT + wide * len(rows[0]), y - i * row)
+        for j in range(len(rows[0]) + 1):
+            c.line(LEFT + j * wide, y, LEFT + j * wide, y - len(rows) * row)
+        for i, cells in enumerate(rows):
+            for j, t in enumerate(cells):
+                c.setFont('Helvetica-Bold' if i == 0 else 'Helvetica', 9); c.drawString(LEFT + j * wide + 2 * mm, y - i * row - 6 * mm, t)
+        y -= len(rows) * row + 20 * mm
+
+
+def draw(b, out: Path, schedules=None):
     pts = [p for l in b['levels'] for p in l['outline']]
     wide, deep = (max(p[i] for p in pts) - min(p[i] for p in pts) for i in (0, 1))
     scale = next((s for s in (50, 100, 200) if wide * 1000 / s * mm <= W - LEFT - AWAY - 110 * mm and deep * 1000 / s * mm <= H - TOP - AWAY - 40 * mm), None)
@@ -186,6 +236,9 @@ def draw(b, out: Path):
         box = draw_level(c, b, lv, floor, i, scale)
         boxes.append({'page': i + 1, 'name': f"{lv['name']} plan", 'level': round(floor, 3), 'box': [round(v, 1) for v in box], 'furniture': bool(lv.get('fixtures'))})
         floor += lv['height'] + b.get('slab', 0.2)
+        c.showPage()
+    if schedules := schedule_of(b) if schedules is None else schedules:
+        draw_schedules(c, schedules)
         c.showPage()
     c.save()
     out.with_suffix('.boxes.json').write_text(json.dumps(boxes, indent=1) + '\n')

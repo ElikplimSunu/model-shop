@@ -258,7 +258,9 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .plan [data-room] { outline: none; }
 .plan [data-room]:hover .space { fill: color-mix(in srgb, var(--accent) 9%, var(--sheet)); }
 .plan [data-check] .space { fill: var(--mark); }
-.plan [data-check] text { fill: var(--on-mark); }
+.plan .labels text { stroke: var(--sheet); stroke-width: 4; stroke-linejoin: round; paint-order: stroke; }
+.plan .labels text[data-on] { stroke: color-mix(in srgb, var(--accent) 18%, var(--sheet)); }
+.plan .labels text[data-doubt] { fill: var(--on-mark); stroke: var(--mark); }
 .plan [data-check]:hover .space { fill: color-mix(in srgb, var(--mark) 80%, var(--sheet)); }
 .plan [data-room][aria-pressed="true"]:not([data-check]) .space { fill: color-mix(in srgb, var(--accent) 18%, var(--sheet)); }
 .plan [data-room]:focus-visible .space { stroke: var(--accent); stroke-width: 6; }
@@ -266,6 +268,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .plan .wall { fill: var(--ink); }
 .plan .door { fill: none; stroke: var(--ink-3); stroke-dasharray: 3 3; }
 .plan .window { fill: var(--sheet); stroke: var(--ink); }
+.plan .leaf { fill: none; stroke: var(--ink-3); stroke-width: 1; pointer-events: none; }
 .plan .things path { fill: none; stroke: var(--ink-3); stroke-width: 0.8; pointer-events: none; }
 .plan .axis line { stroke: var(--ink-3); stroke-width: 0.8; stroke-dasharray: 14 4 3 4; }
 .plan .axis circle { fill: var(--sheet); stroke: var(--ink-3); }

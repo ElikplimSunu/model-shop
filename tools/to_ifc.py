@@ -70,6 +70,16 @@ def build(b):
             api.material.assign_material(f, products=[types[t]], type='IfcMaterialLayerSet', material=layers)
         return types[t]
 
+    # a door style per way of opening, which is where IFC2X3 keeps it and where Revit looks for it
+    styles = {}
+
+    def door_style(op):
+        if op not in styles:
+            styles[op] = api.root.create_entity(f, 'IfcDoorStyle', name='Door, ' + ('way of opening not known' if op == 'NOTDEFINED' else op.replace('_', ' ').lower()))
+            styles[op].OperationType, styles[op].ConstructionType = op, 'NOTDEFINED'
+            styles[op].ParameterTakesPrecedence, styles[op].Sizeable = False, False
+        return styles[op]
+
     def pset(el, name, props):
         api.pset.edit_pset(f, pset=api.pset.add_pset(f, product=el, name=name), properties=props)
 
@@ -123,13 +133,22 @@ def build(b):
             # the door or window that fills it, so it stays tied to its wall
             size = f'{round(o["width"] * 1000)} x {round(o["height"] * 1000)}'
             if door:
-                rep = api.geometry.add_door_representation(f, context=body, overall_height=o['height'], overall_width=o['width'], operation_type='SINGLE_SWING_LEFT',
+                # IFC looks at a door with its opening side away from you: hinges on the left are SINGLE_SWING_LEFT. One that opens to the
+                # right of its wall is placed turned round, so its left is the wall's end
+                turned = o.get('opens') == 'right'
+                op = {'double': 'DOUBLE_DOOR_SINGLE_SWING', 'sliding': 'DOUBLE_DOOR_SLIDING', 'folding': 'DOUBLE_DOOR_FOLDING'}.get(o.get('door'), 'NOTDEFINED')
+                if o.get('door') == 'single' and o.get('hinge') and o.get('opens'):
+                    op = 'SINGLE_SWING_LEFT' if (o['hinge'] == 'start') != turned else 'SINGLE_SWING_RIGHT'
+                rep = api.geometry.add_door_representation(f, context=body, overall_height=o['height'], overall_width=o['width'], operation_type=op if 'SWING' in op else 'DOUBLE_DOOR_SLIDING' if op == 'DOUBLE_DOOR_SLIDING' else 'SINGLE_SWING_LEFT',
                                                          lining_properties={'LiningDepth': t, 'LiningOffset': 0.0, 'CasingDepth': 0.0, 'CasingThickness': 0.0,
                                                                             'LiningToPanelOffsetY': (t - 0.035) / 2, 'ThresholdDepth': t})  # frame the full wall depth, no trim sticking out
-                el = add('IfcDoor', f'Door {size}', rep, frame @ place(o['at'], -t / 2, sill))
+                el = add('IfcDoor', f'Door {size}', rep, frame @ (place(o['at'] + o['width'], t / 2, sill, math.pi) if turned else place(o['at'], -t / 2, sill)))
+                api.type.assign_type(f, related_objects=[el], relating_type=door_style(op), should_map_representations=False)
             else:
                 rep = api.geometry.add_window_representation(f, context=body, overall_height=o['height'], overall_width=o['width'], partition_type='SINGLE_PANEL')
                 el = add('IfcWindow', f'Window {size}', rep, frame @ place(o['at'], -t / 2, sill))
+            if o.get('tag'):
+                el.Tag = o['tag']
             el.OverallWidth, el.OverallHeight = o['width'], o['height']
             api.feature.add_filling(f, opening=hole, element=el).OwnerHistory = project.OwnerHistory  # the API leaves this link without one; IFC2X3 needs it
             pset(el, 'Pset_DoorCommon' if door else 'Pset_WindowCommon', {'IsExternal': ext})

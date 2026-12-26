@@ -117,6 +117,28 @@ def check(b):
         (a0, a1), (h0, h1) = box(el), box(el.FillsVoids[0].RelatingOpeningElement)
         assert np.all(a0 >= h0 - 1e-6) and np.all(a1 <= h1 + 1e-6), el.GlobalId
 
+    # each door opens the way its numbers say. From the file alone: the style's word for it and the door's own axes give the hinge's
+    # place and the side it opens to, in plan; both must be where the numbers put them. Unknown stays unknown
+    ops = {'double': 'DOUBLE_DOOR_SINGLE_SWING', 'sliding': 'DOUBLE_DOOR_SLIDING', 'folding': 'DOUBLE_DOOR_FOLDING', None: 'NOTDEFINED'}
+    doors = iter(sorted(f.by_type('IfcDoor'), key=lambda el: el.id()))
+    for lv in b['levels']:
+        o_ = lv['outline']
+        lines = [(o_[i], o_[(i + 1) % len(o_)]) for i in range(len(o_))] + [w[:2] for w in lv.get('walls') or []]
+        for o in lv.get('openings') or []:
+            if o.get('kind') != 'door' and 'sill' in o:
+                continue
+            el = next(doors)
+            op, m = ue.get_type(el).OperationType, up.get_local_placement(el.ObjectPlacement)
+            assert el.Tag == o.get('tag') and (op == ops[o.get('door')] if o.get('door') != 'single' else op.startswith('SINGLE_SWING')), (o, op)
+            if o.get('opens'):
+                a, z = np.array(lines[o['wall']], float)
+                u = (z - a) / np.linalg.norm(z - a)
+                left = np.array([-u[1], u[0]])
+                assert np.allclose(m[:2, 1], left if o['opens'] == 'left' else -left), (o, m)
+                if o['door'] == 'single':
+                    hinge = (m @ [0 if op.endswith('LEFT') else o['width'], 0, 0, 1])[:2]
+                    assert abs((hinge - a) @ u - (o['at'] + (0 if o['hinge'] == 'start' else o['width']))) < 1e-6, (o, op, hinge)
+
     # every floor and roof outline closed: it ends where it starts, or Revit warns about each one
     for el in f.by_type('IfcSlab'):
         for item in el.Representation.Representations[0].Items:
