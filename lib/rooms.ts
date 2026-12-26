@@ -55,8 +55,8 @@ function toCentres(ring: Point[], walls: Wall[], t: number): Point[] {
   });
 }
 
-/** A point well inside a room without a label: the middle of the widest clear stretch, on a line across it. */
-function inner([outline, holes]: Shape): Point {
+/** The widest clear stretch on a line across a room, and its middle: a point well inside, with room for words. */
+export function clear([outline, holes]: Shape): { at: Point; width: number } {
   const ys = outline.map((p) => p[1]), lo = Math.min(...ys), hi = Math.max(...ys);
   let best: Point = outline[0], wide = -1;
   for (const f of [0.5, 0.37, 0.63]) {
@@ -64,7 +64,7 @@ function inner([outline, holes]: Shape): Point {
     const xs = [outline, ...holes].flatMap((r) => r.flatMap(([x0, y0], i) => { const [x1, y1] = r[(i + 1) % r.length]; return (y0 > y) !== (y1 > y) ? [x0 + ((y - y0) * (x1 - x0)) / (y1 - y0)] : []; })).sort((a, z) => a - z);
     for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i + 1] - xs[i] > wide + 1e-6) { wide = xs[i + 1] - xs[i]; best = [(xs[i] + xs[i + 1]) / 2, y]; }
   }
-  return best;
+  return { at: best, width: Math.max(0, wide) };
 }
 
 export function roomsOf(b: Building, lv: Level, rule: Rule = 'faces'): Room[] {
@@ -81,7 +81,7 @@ export function roomsOf(b: Building, lv: Level, rule: Rule = 'faces'): Room[] {
     const join = (parts: (string | undefined)[]) => parts.filter(Boolean).join(' + ') || null; // two labels in one space: open plan, or a wall is missing
     // moved to the middle of its walls, a narrow corner can cross itself: joined again, the largest piece is the room
     const m = rule === 'faces' ? s : shapes([outline, ...holes].map((r) => toCentres(r, all, b.wallThickness)), [], FillRule.Positive).sort((a, z) => net(z) - net(a))[0] ?? s;
-    return { name: join(inside.map((r) => r.name)), number: join(inside.map((r) => r.number)), labels: inside.length, at: inside[0]?.at ?? inner(s), area: net(m), outline: m[0], holes: m[1] };
+    return { name: join(inside.map((r) => r.name)), number: join(inside.map((r) => r.number)), labels: inside.length, at: inside[0]?.at ?? clear(s).at, area: net(m), outline: m[0], holes: m[1] };
   });
   const order = (r: Room) => r.number ?? r.name ?? '\uffff'; // by number, then name, those without a label last, biggest first
   return found.sort((a, z) => order(a).localeCompare(order(z), 'en', { numeric: true }) || z.area - a.area);

@@ -218,7 +218,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 
 /* ---------- the view ---------- */
 /* The picture, its sizes and its buttons are rows, so none can lie over another. */
-.view { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--sheet); }
+.view { position: relative; scroll-margin-top: calc(var(--bar) + 44px); display: flex; flex-direction: column; min-width: 0; background: var(--sheet); }
 .stage { position: relative; flex: 1 1 auto; height: 54vh; min-height: 300px; background: var(--well); overflow: hidden; }
 @media (min-width: 1200px) { .stage { height: auto; min-height: 0; } }
 .stage > div { position: absolute !important; inset: 0; }
@@ -246,6 +246,40 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .drawing .axo .hidden-edge { animation: none; }
 @keyframes draft { from { stroke-dashoffset: 140; } to { stroke-dashoffset: 0; } }
 
+/* a floor from above; it lies over the 3D view, which waits underneath */
+.stage { isolation: isolate; }
+.stage > .solid > div { width: 100%; height: 100%; }
+.stage > .solid[inert] { visibility: hidden; }
+.plan { overflow: auto; background: var(--well); overscroll-behavior: contain; }
+.plan svg { display: block; user-select: none; }
+.plan text { font-size: 13px; fill: var(--ink); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.plan .no { font-weight: 600; }
+.plan .space { fill: var(--sheet); cursor: pointer; }
+.plan [data-room] { outline: none; }
+.plan [data-room]:hover .space { fill: color-mix(in srgb, var(--accent) 9%, var(--sheet)); }
+.plan [data-check] .space { fill: var(--mark); }
+.plan [data-check] text { fill: var(--on-mark); }
+.plan [data-check]:hover .space { fill: color-mix(in srgb, var(--mark) 80%, var(--sheet)); }
+.plan [data-room][aria-pressed="true"]:not([data-check]) .space { fill: color-mix(in srgb, var(--accent) 18%, var(--sheet)); }
+.plan [data-room]:focus-visible .space { stroke: var(--accent); stroke-width: 6; }
+.plan .ring { fill: none; stroke: var(--accent); stroke-width: 3; pointer-events: none; }
+.plan .wall { fill: var(--ink); }
+.plan .door { fill: none; stroke: var(--ink-3); stroke-dasharray: 3 3; }
+.plan .window { fill: var(--sheet); stroke: var(--ink); }
+.plan .things path { fill: none; stroke: var(--ink-3); stroke-width: 0.8; pointer-events: none; }
+.plan .axis line { stroke: var(--ink-3); stroke-width: 0.8; stroke-dasharray: 14 4 3 4; }
+.plan .axis circle { fill: var(--sheet); stroke: var(--ink-3); }
+.plan .axis text { font-size: 12px; fill: var(--ink-2); }
+.plan .size path { fill: none; stroke: var(--ink-2); }
+
+.scalebar { position: sticky; left: 12px; bottom: 8px; height: 20px; margin-top: -28px; padding-top: 1px; background: var(--well); color: var(--ink-2); font-size: 12px; line-height: 1.2; border: solid var(--ink-2); border-width: 0 1.5px 1.5px; text-align: center; }
+.sizes mark { padding: 1px 6px; border-radius: 3px; background: var(--mark); color: var(--on-mark); font-weight: 600; }
+.pair { display: inline-flex; }
+.viewbar .pair button { min-width: 40px; }
+.viewbar .pair button:first-child { border-radius: var(--r) 0 0 var(--r); }
+.viewbar .pair button + button { margin-left: -1px; border-radius: 0 var(--r) var(--r) 0; }
+.viewbar button:disabled { color: var(--ink-3); border-color: var(--rule); }
+
 /* ---------- what was measured ---------- */
 .head { padding-bottom: 0; }
 .head > p { margin-top: 4px; font-size: 14px; color: var(--ink-3); }
@@ -260,12 +294,18 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .doubts { margin: 4px 0 10px; padding: 0; list-style: none; font-size: 13px; line-height: 1.45; }
 .doubts li { position: relative; padding: 3px 0 3px 18px; color: var(--ink-2); }
 .doubts li::before { content: ''; position: absolute; left: 2px; top: 8px; width: 9px; height: 9px; border-radius: 2px; background: var(--mark); box-shadow: 0 0 0 1px color-mix(in srgb, var(--on-mark) 35%, transparent); }
-.rooms tr[data-check] td { background: var(--mark); color: var(--on-mark); }
+.rooms tbody tr[data-check] td { background: var(--mark); color: var(--on-mark); }
+.rooms tr[data-on]:not([data-check]) .num { color: var(--ink-2); }
+.rooms tr[data-check][data-on] td { box-shadow: inset 0 2px var(--accent), inset 0 -2px var(--accent); }
 .rooms tr[data-check] td .num { color: inherit; }
 .rooms { width: 100%; border-collapse: collapse; font-size: 14px; }
 .rooms th { padding: 4px 0; text-align: left; font-size: 13px; font-weight: 400; color: var(--ink-3); }
 .rooms :is(td, th) { border-bottom: 1px solid var(--rule); vertical-align: baseline; }
-.rooms td { padding: 7px 0; }
+.rooms td { padding: 0; }
+.rooms td button { width: 100%; min-height: 34px; padding: 4px 0; background: none; border: 0; text-align: left; }
+.rooms tbody tr { cursor: pointer; }
+.rooms tbody tr:hover td { background: var(--well); }
+.rooms tr[data-on] td { background: color-mix(in srgb, var(--accent) 18%, var(--sheet)); font-weight: 600; }
 .rooms :is(td, th):last-child { padding-left: 12px; text-align: right; white-space: nowrap; }
 .rooms td .num { display: inline-block; min-width: 2.6em; margin-right: 6px; color: var(--ink-3); }
 .files { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; font-size: 14px; color: var(--ink-2); }
@@ -321,10 +361,10 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
   .bar nav a { height: 44px; border-radius: 0; background: none !important; padding: 0 10px; }
   .bar nav a[aria-current="page"] { box-shadow: inset 0 -2px var(--accent); }
   .gpu-pill { height: 44px; }
-  .viewbar button, .viewbar a, .files button, .quality button, .field select, .rail summary, .examples button, .tabs button { min-height: 44px; }
+  .viewbar button, .viewbar a, .files button, .quality button, .field select, .rail summary, .examples button, .tabs button, .rooms td button { min-height: 44px; }
   .check, .floors label { min-height: 44px; align-items: center; }
   .linkish { display: inline-block; padding: 11px 0; margin: -11px 0; }
-  .viewbar .field, .viewbar .get { width: 100%; }
+  .viewbar .field, .viewbar .get { width: 100%; order: 1; }
   .viewbar .field select { max-width: none; }
   .viewbar .get > * { flex: 1; }
   .prompt, .field select { font-size: 16px; } /* under 16px an iPhone zooms the page in */

@@ -5,8 +5,11 @@ import { Grid, Html, OrbitControls } from '@react-three/drei';
 import { ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
+import FloorPlan, { keyOf, titleOf, type Picked } from './FloorPlan';
 import { Studio, useDark } from './ModelViewer';
 import { extents, grounds, pieces, wallsOf, type Building, type Piece } from '@/lib/building';
+import { doubtOf } from '@/lib/outlines';
+import { roomsOf, type Rule } from '@/lib/rooms';
 import { STATIC } from '@/lib/site';
 
 type Controls = ComponentRef<typeof OrbitControls>;
@@ -151,8 +154,13 @@ function Fit({ b }: { b: Building }) {
 
 /** Roof and floors live in the page, so the assistant can change them too; hidden counts top floors, so a taller pasted building shows every floor. */
 type Look = { roof: boolean; setRoof: (on: boolean) => void; hidden: number; setHidden: (n: number) => void };
+/** The plan: which floor is shown from above (null: the 3D view), and the room picked on it. */
+type Above = { rule: Rule; plan: number | null; setPlan: (level: number | null) => void; picked: Picked; setPicked: (p: Picked) => void };
 
-export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden }: { b: Building } & Look) {
+export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked }: { b: Building } & Look & Above) {
+  const [zoom, setZoom] = useState(1);
+  const room = plan === null || !picked ? undefined : roomsOf(b, b.levels[plan], rule).find((r) => keyOf(r) === picked.at);
+  const doubt = room && doubtOf(b, b.levels[plan!], room);
   const dark = useDark();
   const controls = useRef<Controls>(null);
   const scene = useRef<THREE.Scene>(null);
@@ -205,7 +213,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden }: 
   const download = () => {
     const building = scene.current?.getObjectByName(b.name);
     if (!building) return;
-    new GLTFExporter().parse(building, (out) => save(new Blob([out as ArrayBuffer], { type: 'model/gltf-binary' }), 'glb'), () => {}, { binary: true });
+    new GLTFExporter().parse(building, (out) => save(new Blob([out as ArrayBuffer], { type: 'model/gltf-binary' }), 'glb'), () => {}, { binary: true, onlyVisible: false }); // pieces the crew has not put up yet belong in the file too
   };
   // the IFC is written on the server from the numbers (tools/to_ifc.py), not from the 3D scene
   const downloadIfc = async () => {
@@ -221,9 +229,11 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden }: 
   };
 
   return (
-    <section className="view" aria-label="3D view of the building">
+    <section className="view" aria-label={plan === null ? '3D view of the building' : 'Floor plan'}>
       <div className="stage">
-      <Canvas dpr={[1, 2]} shadows camera={{ fov: 35, position: [20, 15, 20] }}
+      {plan !== null && <FloorPlan b={b} level={plan} rule={rule} picked={picked} onPick={setPicked} zoom={zoom} />}
+      <div className="solid" inert={plan !== null}>{/* kept under the plan, at rest, so the camera stays where it was */}
+      <Canvas frameloop={plan === null ? 'always' : 'never'} dpr={[1, 2]} shadows camera={{ fov: 35, position: [20, 15, 20] }}
         onCreated={({ gl, scene: sc }) => { gl.toneMapping = THREE.NeutralToneMapping; scene.current = sc; }}>
         <Studio />
         <Sun key={sun.reach} e={e} />{/* new light per size: three sets a directional shadow's area only when its shadow map is first made */}
@@ -245,11 +255,33 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden }: 
         <Fit b={b} />{/* after the controls: its effect needs them registered (effects run in tree order) */}
       </Canvas>
       </div>
+      </div>
 
-      <p className="sizes"><b className="num">{e.width.toFixed(2)} × {e.depth.toFixed(2)} m</b> outside, <b className="num">{(e.height - e.ground).toFixed(2)} m</b> from ground to roof top{under > 0 && `, lowest floor ${under.toFixed(2)} m below ground`}</p>
+      {room ? (
+        <p className="sizes" role="status"><b>{titleOf(room)}, <span className="num">{room.area.toFixed(1)} m²</span></b> on {b.levels[plan!].name}{doubt && <>. <mark>To check</mark> {doubt}</>}</p>
+      ) : plan !== null ? (
+        <p className="sizes"><b>{b.levels[plan].name}</b>, to scale. Pick a room here or in the list.</p>
+      ) : <p className="sizes"><b className="num">{e.width.toFixed(2)} × {e.depth.toFixed(2)} m</b> outside, <b className="num">{(e.height - e.ground).toFixed(2)} m</b> from ground to roof top{under > 0 && `, lowest floor ${under.toFixed(2)} m below ground`}</p>}
 
       <div className="viewbar">
-        {b.levels.length > 1 && (
+        <span className="pair" role="group" aria-label="How to show the building">
+          <button type="button" aria-pressed={plan === null} onClick={() => setPlan(null)}>3D</button>
+          <button type="button" aria-pressed={plan !== null} onClick={() => plan === null && setPlan(0)}>Plan</button>
+        </span>
+        {plan !== null && b.levels.length > 1 && (
+          <label className="field">Floor
+            <select value={plan} onChange={(ev) => setPlan(Number(ev.target.value))}>
+              {b.levels.map((lv, i) => <option key={i} value={i}>{lv.name}</option>).reverse()}
+            </select>
+          </label>
+        )}
+        {plan !== null && (
+          <span className="pair" role="group" aria-label="Size of the plan">
+            <button type="button" aria-label="Smaller" disabled={zoom <= 1} onClick={() => setZoom(Math.max(1, zoom / 1.5))}>−</button>
+            <button type="button" aria-label="Larger" disabled={zoom > 7} onClick={() => setZoom(zoom * 1.5)}>+</button>
+          </span>
+        )}
+        {plan === null && b.levels.length > 1 && (
           <label className="field">Show
             <select value={shownLevels} onChange={(ev) => setHidden(b.levels.length - Number(ev.target.value))}>
               <option value={b.levels.length}>All {b.levels.length} floors</option>
@@ -257,9 +289,11 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden }: 
             </select>
           </label>
         )}
+        {plan === null && <>
         <button type="button" aria-pressed={!roof} onClick={() => setRoof(!roof)}>Lift roof</button>
         <button type="button" onClick={() => controls.current?.reset()}>Reset view</button>
         <small>Grid: 1 m squares</small>
+        </>}
         <span className="get">
           <button type="button" onClick={download}>Download .glb</button>
           {!STATIC && ( /* the IFC is written by the server; the static copy has none */

@@ -54,6 +54,7 @@ The app has three pages, linked from the header. Switching pages never drops a m
 
 - **A building typed as measurements.** You describe the building as numbers in metres, in JSON (a plain text format for structured data): the outline of each floor, the inside walls (each may give its own thickness), the doors and windows, the floor heights, and optionally the grid lines. Code in `lib/building.ts` turns those numbers into exact walls, glass, window frames and floor slabs. No AI is involved here, so nothing is guessed. Three samples are built in: a studio, a two-bedroom bungalow and a two-storey house.
 - **Rooms.** Every space closed by walls is a room, listed with its area under its floor, and named from the labels in the numbers. A drawing's own room names and numbers are picked up from its text, with no AI. A room is measured to the inside faces of its walls, doorways closed; the floor's own area is measured inside the wall centrelines, so it is larger. Areas are exact for the numbers on the page. For a drawing they are only as good as the walls that were read: a missed wall turns two rooms into one, which then shows both names, and short notes inside a room can pass for its name.
+- **A floor plan with the rooms on it.** Switch the view from 3D to Plan to see one floor from above, to scale: walls at their thickness, windows, door openings, fittings, grid lines, and each room's number, name and area. Pick a room on the plan or in the list and it is marked in both. A room to check is highlighted in both. The plan can be made larger, and works with the arrow keys. A door is drawn as a gap, because which way it swings is not in the numbers.
 - **Room outlines as files.** Each floor's rooms download as `.dxf` (for CAD and space software) and `.geojson`, in metres from the building's own corner. The `.dxf` keeps fixed layers: `ROOM-OUTLINE`, `ROOM-HOLE`, `ROOM-NUMBER`, `ROOM-NAME` and `ROOM-AREA`. You choose whether rooms are measured to the inside faces of the walls or to their middle. Above each list, the page says what to check first and where: a space with two names or none, a room without a number, a label outside every room. Those rooms are marked in the list too, as with a highlighter. The two files are made in the browser, so they work in the static copy too.
 - **Mistakes in plain words.** If the numbers do not make a valid building (a window longer than its wall, say), the page lists what to fix and keeps showing the last version that worked.
 - **The 3D view.** True scale, the length of each outside wall labelled on the ground floor, the outside width, depth and height, a late-afternoon sun with shadows, lift the roof, show fewer floors, and download the building as `.glb`, or as `.ifc` for Revit. A per-floor summary gives each floor's area, walls, doors, windows and height.
@@ -462,6 +463,7 @@ app/
   components/BuildingViewer.tsx 3D view for buildings: true scale, labels, sun, GLB and IFC downloads
   components/FloorRooms.tsx     A floor's room list, what to check, and the outline downloads
   components/SampleDrawing.tsx  The Sample drawing button: a saved reading of the demo clinic's drawings
+  components/FloorPlan.tsx      One floor from above, to scale, with its rooms to pick
   components/DrawingUpload.tsx  The Open a drawing panel: upload, choose floors, progress, check pictures
   components/Notes.tsx          The How it works sheet
   icon.svg, apple-icon.png      Browser tab and home screen icons
@@ -472,6 +474,7 @@ lib/
   rooms.ts                      The rooms: what is left of a floor once its walls are cut away, with names and areas
   outlines.ts                   Room outlines as DXF and GeoJSON, and the list of rooms to check
   rooms.test.ts                 Tests for rooms.ts and outlines.ts, against areas worked out by hand
+  plan.ts                       A floor from above as flat shapes: walls cut at their openings
   agent.ts                      What the assistant reads about a building; the Numbers box's check
   drawings.ts                   The drawings kept on disk: their state, stopping a reader, deleting, the time limit
   drawings.test.ts              Tests for deleting and the time limit, in a temporary folder
