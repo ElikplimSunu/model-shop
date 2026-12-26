@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["pdfplumber==0.11.10", "pillow==12.3.0", "reportlab==5.1.0", "shapely==2.2.0"]
+# dependencies = ["pdfplumber==0.11.10", "pillow==13.0.0", "reportlab==5.1.0", "shapely==2.2.0"]
 # ///
 """The whole drawing reader with a stand-in for the AI model, free:  uv run --quiet tools/test_models.py
 
@@ -9,7 +9,7 @@ demo clinic's own numbers (its first walls answer is no JSON, to test the retry)
 model: the pages sorted, the prompts and pictures sent, the answers cleaned, the walls measured from the lines, the floors
 stacked. It says nothing about how well any real model reads.
 """
-import argparse, base64, json, math, os, tempfile, threading
+import argparse, base64, json, math, os, subprocess, sys, tempfile, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -76,6 +76,15 @@ with tempfile.TemporaryDirectory() as d:
         assert len(back['walls']) == len(lv['walls']) and all(any(near(w, v) for v in back['walls']) for w in lv['walls']), (back['name'], back['walls'])
         assert back['outline'] == lv['outline'], back['name']
         print(f"ok  {lv['name']}: {len(back['walls'])} inside walls, {len(back['openings'])} doors and windows, {len(back['fixtures'])} pieces of furniture")
+
+    # the same as the app starts it: the PDF opened by the shut-in process, every question asked by the one outside
+    asked.clear()
+    r = subprocess.run([sys.executable, str(ROOT / 'tools/read_drawing.py'), d, '--yes', '--cap', '0'], capture_output=True, text=True, timeout=120)
+    s = json.loads((job.dir / 'status.json').read_text())
+    assert r.returncode == 0 and s['done'] and not s['error'], (s, r.stdout[-2000:], r.stderr[-2000:])
+    assert s['sent'] == job.s['sent'] and s['cost'] == 0 and sorted(asked) == ['furniture', 'furniture', 'sort', 'walls', 'walls', 'walls'], (s['sent'], asked)
+    assert json.loads((job.dir / 'building.json').read_text())['levels'] == got['levels']
+    print('ok  the same building when the PDF is opened in a process without keys or network')
 
     # one job left to Claude and no key: it says so instead of starting
     for setting, why in ((f'walls={url}', 'no ANTHROPIC_API_KEY'), ('wall=http://127.0.0.1', 'DRAWING_MODELS'), ('walls=claude', 'DRAWING_MODELS')):

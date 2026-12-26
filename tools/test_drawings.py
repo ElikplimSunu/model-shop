@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["pdfplumber==0.11.10", "pillow==12.3.0", "reportlab==5.1.0", "shapely==2.2.0"]
+# dependencies = ["pdfplumber==0.11.10", "pillow==13.0.0", "reportlab==5.1.0", "shapely==2.2.0"]
 # ///
 """The drawing reader's free steps against drawings whose exact answers are known:  uv run --quiet tools/test_drawings.py
 

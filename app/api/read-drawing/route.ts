@@ -91,6 +91,7 @@ export async function POST(request: Request) {
 
   const running = busy();
   if (running) return Response.json({ error: 'Another drawing is still being read. Cancel it or wait for it to finish.', id: running }, { status: 409 });
+  if (Number(request.headers.get('content-length')) > MAX_BYTES + 1e5) return Response.json({ error: 'That file is over 200 MB.' }, { status: 413 }); // before taking any of it in
   const form = await request.formData().catch(() => null);
   const file = form?.get('file');
   if (!(file instanceof File)) return Response.json({ error: 'Choose a PDF drawing set.' }, { status: 400 });
@@ -105,7 +106,7 @@ export async function POST(request: Request) {
   writeFileSync(at(newId, 'name.txt'), file.name.slice(0, 200));
   const log = openSync(at(newId, 'log.txt'), 'a');
   // the job folder is passed as an argument; the script runs from the project, never from inside the upload's folder
-  const child = spawn(process.env.UV_BIN ?? 'uv', ['run', '--quiet', path.join(ROOT, 'tools', 'read_drawing.py'), dir, ...(form?.get('here') === '1' ? ['--lines'] : [])], {
+  const child = spawn(/*turbopackIgnore: true*/ process.env.UV_BIN ?? 'uv', ['run', '--quiet', path.join(ROOT, 'tools', 'read_drawing.py'), dir, ...(form?.get('here') === '1' ? ['--lines'] : [])], {
     cwd: ROOT, detached: true, stdio: ['ignore', log, log], env: process.env,
   });
   child.on('error', () => { /* a missing uv: without this listener the error would take the server down; reported below */ });
