@@ -22,7 +22,7 @@ function JobPanel({ job }: { job: Job }) {
 
   return (
     <div className="block job" aria-live="polite">
-      <h2 className="label"><b>02</b>On the GPU<span className="aside">{name} · {reads}{job.high ? ' · High' : ''}</span></h2>
+      <h2>On the GPU<span>{name}, {reads}{job.high ? ', High' : ''}</span></h2>
       <p className="clock num">{clock(s)}</p>
       <p>
         {!w
@@ -41,7 +41,7 @@ function JobPanel({ job }: { job: Job }) {
         {minutes.map((m) => <span key={m} className="tick num" style={{ left: pct(m * 60) }}>{m}</span>)}
         <span className="now" style={{ left: pct(s) }} />
       </div>
-      <p className="hint mono" style={{ marginTop: 6 }}>{w ? 'minutes · hatched: the usual window' : 'minutes'}</p>
+      <p className="hint">{w ? 'Minutes. The hatched part is the usual time.' : 'Minutes'}</p>
     </div>
   );
 }
@@ -54,6 +54,7 @@ export default function Objects() {
   return (
     <div className="shop">
         <main className="bench">
+          <h1 className="sr-only">Objects</h1>
           <aside className="rail left">
             <InputHandler onSubmit={submit} isLoading={!!job} />
             {job && <JobPanel job={job} />}
@@ -78,17 +79,15 @@ export default function Objects() {
           />
 
           <aside className="rail right">
-            <div className="block" style={{ borderBottom: 0, paddingBottom: 10 }}>
-              <h2 className="label"><b>03</b>Run log
-                <span className="aside"><button type="button" className="linkish" onClick={() => fileRef.current?.click()}>Open .glb</button></span>
-              </h2>
+            <div className="block" style={{ borderBottom: 0, paddingBottom: 8 }}>
+              <h2>Your models<button type="button" className="linkish" onClick={() => fileRef.current?.click()}>Open a .glb</button></h2>
               <input ref={fileRef} type="file" accept=".glb,model/gltf-binary" className="sr-only"
                 onChange={(e) => { openFile(e.target.files?.[0]); e.target.value = ''; }} />
             </div>
             {runs.length === 0 ? (
-              <p className="log-empty">Each model you make lands here, newest first. They stay until you close the tab.</p>
+              <p className="log-empty">Each model you make is listed here, newest first, until you close the tab.</p>
             ) : (
-              <ul className="log" style={{ borderTop: '1px solid var(--rule)' }}>
+              <ul className="log">
                 {runs.map((r) => (
                   <li key={r.id}>
                     <button type="button" aria-current={r.id === activeId} onClick={() => setActiveId(r.id)}>
@@ -110,15 +109,6 @@ export default function Objects() {
             )}
           </aside>
         </main>
-
-        <dl className="titleblock">
-          <div><dt>Project</dt><dd>Model Shop</dd></div>
-          <div><dt>Engines</dt><dd title="Photos: Microsoft TRELLIS.2 (default, reads the picture with Meta DINOv3), TRELLIS v1 or Tencent Hunyuan3D-2.1, each on its own GPU. Descriptions: a picture first (Z-Image Turbo on Modal or FLUX.1 [dev] on NVIDIA), then the chosen model.">TRELLIS.2 + Meta DINOv3, TRELLIS v1 or Hunyuan3D-2.1 · Words: a picture first</dd></div>
-          <div><dt>Hardware</dt><dd>Modal · NVIDIA L40S</dd></div>
-          <div><dt>Scale</dt><dd>Not to scale</dd></div>
-          <div><dt>Drawn</dt><dd suppressHydrationWarning>{new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</dd></div>
-          <div className="sheet"><dt>Sheet</dt><dd>A-01</dd></div>
-        </dl>
     </div>
   );
 }

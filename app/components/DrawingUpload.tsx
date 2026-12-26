@@ -77,6 +77,7 @@ export default function DrawingUpload({ onBuilding, onDeleted }: { onBuilding: (
   const [pickedRaw, setPicked] = useState<number[] | null>(null);
   const [err, setErr] = useState('');
   const [sending, setSending] = useState(false);
+  const [over, setOver] = useState(false); // a file is being dragged over the box
   const [here, setHere] = useState(false); // the drawing must not leave this computer
   const [readers, setReaders] = useState<string[] | null>(null);
   const loaded = useRef('');
@@ -139,24 +140,24 @@ export default function DrawingUpload({ onBuilding, onDeleted }: { onBuilding: (
 
   return (
     <div className="block">
-      <h2 className="label"><b>·</b>From a drawing<span className="aside">{(id ? s?.lines : here) ? 'no AI' : 'read by AI'}</span></h2>
+      <h2>Open a drawing<span>{(id ? s?.lines : here) ? 'no AI' : 'read by AI'}</span></h2>
 
       {!id && (
         <>
-          <div className="floors" style={{ marginBottom: 12 }}>
-            <label><input type="checkbox" checked={here} onChange={(e) => setHere(e.target.checked)} />This drawing must not leave this computer</label>
-          </div>
-          <label className="drop" style={{ minHeight: 120 }}>
+          <label className="check"><input type="checkbox" checked={here} onChange={(e) => setHere(e.target.checked)} />This drawing must not leave this computer</label>
+          <label className="drop" data-over={over}
+            onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+            onDrop={(e) => { e.preventDefault(); setOver(false); if (!sending) upload(e.dataTransfer.files[0]); }}>
             <input type="file" accept="application/pdf,.pdf" className="sr-only" disabled={sending}
               onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ''; }} />
             <strong>{sending ? 'Uploading…' : 'Choose a drawing set (PDF)'}</strong>
             <small>CAD drawings with their text, not scans</small>
           </label>
           {here ? (
-            <p className="hint" style={{ color: 'var(--ink-2)' }}>Nothing is sent anywhere, and it is free. Walls, doors and windows are measured from the drawing&apos;s own lines, with no AI. It works only on drawings whose grid bubbles (A, B, C and 1, 2, 3) and floor plan titles are stored as text; most of the sets we tried are not, and it then stops and says so. Expect more to correct: on real plans it misses about half the doors, takes some desks and stairs for walls, and reads no furniture.</p>
+            <p className="hint">Nothing is sent anywhere, and it is free. Walls, doors and windows are measured from the drawing&apos;s own lines, with no AI. It works only on drawings whose grid bubbles (A, B, C and 1, 2, 3) and floor plan titles are stored as text; most of the sets we tried are not, and it then stops and says so. Expect more to correct: on real plans it misses about half the doors, takes some desks and stairs for walls, and reads no furniture.</p>
           ) : (
             <>
-              <p className="hint" style={{ color: 'var(--ink-2)' }}><b>What is sent:</b> a picture of every page, then a larger one of each floor you choose, with words from the drawing. <b>To:</b> {readers?.join(', and ') ?? 'the AI model this app is set up with'}.{(!readers || readers.some((r) => r.includes('Anthropic'))) && ' Anthropic keeps what it is sent for up to 30 days.'} <b>What stays here:</b> the PDF itself and the finished building.</p>
+              <p className="hint"><b>What is sent:</b> a picture of every page, then a larger one of each floor you choose, with words from the drawing. <b>To:</b> {readers?.join(', and ') ?? 'the AI model this app is set up with'}.{(!readers || readers.some((r) => r.includes('Anthropic'))) && ' Anthropic keeps what it is sent for up to 30 days.'} <b>What stays here:</b> the PDF itself and the finished building.</p>
               <p className="hint">The pages are sorted first (a few cents with Claude). You then choose which floors to read, at about {money(0.5)} each.</p>
             </>
           )}
@@ -203,7 +204,7 @@ export default function DrawingUpload({ onBuilding, onDeleted }: { onBuilding: (
             </ul>
           )}
 
-          <p className="hint num">{s.lines ? 'No AI, nothing sent, nothing spent' : `Spent ${money(s.cost)}${s.cap ? ` of a ${money(s.cap)} cap` : ''}`}</p>
+          <p className="hint">{s.lines ? 'No AI, nothing sent, nothing spent' : `Spent ${money(s.cost)}${s.cap ? ` of a ${money(s.cap)} cap` : ''}`}</p>
 
           {s.error && <div className="err" role="alert"><p>{s.error}</p></div>}
           {s.done && s.issues && s.issues.length > 0 && <div className="err" role="alert"><p>The reading came back with problems; it is in Numbers to fix.</p></div>}

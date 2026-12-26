@@ -35,7 +35,7 @@ function Ground({ g, earth, dark }: { g: ReturnType<typeof grounds>[number]; ear
       <mesh geometry={geo} receiveShadow renderOrder={2}><shadowMaterial opacity={dark ? 0.35 : 0.18} /></mesh>
       {earth && ( /* drawn first and writing no depth, so the grid and shadows still show on it */
         <mesh geometry={geo} position={[0, 0, -0.015]} renderOrder={-1}>
-          <meshBasicMaterial color={dark ? '#1f201c' : '#e6e1d4'} transparent opacity={dark ? 0.82 : 0.72} depthWrite={false} toneMapped={false} />
+          <meshBasicMaterial color={dark ? '#131414' : '#e9ebea'} transparent opacity={dark ? 0.82 : 0.72} depthWrite={false} toneMapped={false} />
         </mesh>
       )}
     </group>
@@ -61,7 +61,7 @@ function Sun({ e }: { e: ReturnType<typeof extents> }) {
   );
 }
 
-const CREW = ['var(--red)', '#3b82c4', '#3a9a6a', '#d08a1e', '#8a5cc4']; // the How it works sheet's cursor red, plus four
+const CREW = ['var(--accent)', '#3b82c4', '#3a9a6a', '#d08a1e', '#8a5cc4']; // the site's own colour, plus four
 const BUILD = 3; // seconds to put up a building, whatever its size
 
 /**
@@ -222,13 +222,14 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden }: 
 
   return (
     <section className="view" aria-label="3D view of the building">
+      <div className="stage">
       <Canvas dpr={[1, 2]} shadows camera={{ fov: 35, position: [20, 15, 20] }}
         onCreated={({ gl, scene: sc }) => { gl.toneMapping = THREE.NeutralToneMapping; scene.current = sc; }}>
         <Studio />
         <Sun key={sun.reach} e={e} />{/* new light per size: three sets a directional shadow's area only when its shadow map is first made */}
         {land.map((g, i) => <Ground key={i} g={g} earth={under > 0} dark={dark} />)}
         <Grid infiniteGrid cellSize={1} sectionSize={5} cellThickness={0.6} sectionThickness={1}
-          cellColor={dark ? '#2f302b' : '#c9c2b2'} sectionColor={dark ? '#4a4a42' : '#a49c89'}
+          cellColor={dark ? '#2b2d2d' : '#cfd3d1'} sectionColor={dark ? '#454847' : '#a9aeab'}
           fadeDistance={90} fadeStrength={1.5} position={[0, low - 0.01, 0]} />{/* on the lowest ground, so it never floats over a sunken yard */}
         <Crew run={`${b.name}|${b.levels.length}`} name={b.name}>{/* puts a new building up piece by piece */}
           {parts.map((p, i) => p.kind === 'slab'
@@ -238,35 +239,37 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden }: 
               </mesh>)}
         </Crew>
         {labels.map((l, i) => (
-          <Html key={i} position={l.pos} center zIndexRange={[10, 0]}><span className="dim-label mono">{l.text}</span></Html>
+          <Html key={i} position={l.pos} center zIndexRange={[10, 0]}><span className="dim-label num">{l.text}</span></Html>
         ))}
         <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={Math.PI / 2 - 0.02} />
         <Fit b={b} />{/* after the controls: its effect needs them registered (effects run in tree order) */}
       </Canvas>
-
-      <span className="crop tl" /><span className="crop tr" /><span className="crop bl" /><span className="crop br" />
-      <p className="tag mono"><b>02</b> View · true scale, metres</p>
-
-      <div className="readout num">
-        <span className="dims"><span>W</span>{e.width.toFixed(2)} <span>D</span>{e.depth.toFixed(2)} <span>H</span>{(e.height - e.ground).toFixed(2)} <span>m outside, ground to roof top</span></span>
-        <span>{under > 0 && `lowest floor: ${under.toFixed(2)} m below ground · `}grid: 1 m squares, heavier line every 5 m</span>
-        {ifc && ifc !== 'busy' && <span role="alert">{ifc}</span>}
       </div>
-      <div className="tools">
-        <button type="button" onClick={() => controls.current?.reset()}>Reset view</button>
-        <button type="button" aria-pressed={!roof} onClick={() => setRoof(!roof)}>Lift roof</button>
+
+      <p className="sizes"><b className="num">{e.width.toFixed(2)} × {e.depth.toFixed(2)} m</b> outside, <b className="num">{(e.height - e.ground).toFixed(2)} m</b> from ground to roof top{under > 0 && `, lowest floor ${under.toFixed(2)} m below ground`}</p>
+
+      <div className="viewbar">
         {b.levels.length > 1 && (
-          <button type="button" aria-pressed={shownLevels < b.levels.length} onClick={() => setHidden(shownLevels > 1 ? b.levels.length - shownLevels + 1 : 0)}>
-            {shownLevels < b.levels.length ? `Floors 1 to ${shownLevels}` : 'All floors'}
-          </button>
+          <label className="field">Show
+            <select value={shownLevels} onChange={(ev) => setHidden(b.levels.length - Number(ev.target.value))}>
+              <option value={b.levels.length}>All {b.levels.length} floors</option>
+              {b.levels.slice(0, -1).map((lv, i) => <option key={i} value={i + 1}>{i ? `Up to ${lv.name}` : `${lv.name} only`}</option>).reverse()}
+            </select>
+          </label>
         )}
-        <button type="button" onClick={download}>Download .glb</button>
-        {!STATIC && ( /* the IFC is written by the server; the static copy has none */
-          <button type="button" onClick={downloadIfc} disabled={ifc === 'busy'}
-            title="For Revit: storeys, walls with their thickness, doors, windows, floors, roof and grid lines. No furniture, stairs, parapet, site or colours.">
-            {ifc === 'busy' ? 'Making .ifc…' : 'Download .ifc'}
-          </button>
-        )}
+        <button type="button" aria-pressed={!roof} onClick={() => setRoof(!roof)}>Lift roof</button>
+        <button type="button" onClick={() => controls.current?.reset()}>Reset view</button>
+        <small>Grid: 1 m squares</small>
+        <span className="get">
+          <button type="button" onClick={download}>Download .glb</button>
+          {!STATIC && ( /* the IFC is written by the server; the static copy has none */
+            <button type="button" onClick={downloadIfc} disabled={ifc === 'busy'}
+              title="For Revit: storeys, walls with their thickness, doors, windows, floors, roof, rooms and grid lines. No furniture, stairs, parapet, site or colours.">
+              {ifc === 'busy' ? 'Making .ifc…' : 'Download .ifc'}
+            </button>
+          )}
+        </span>
+        {ifc && ifc !== 'busy' && <p role="alert">{ifc}</p>}
       </div>
     </section>
   );

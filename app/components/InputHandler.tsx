@@ -98,7 +98,7 @@ export default function InputHandler({ onSubmit, isLoading }: InputHandlerProps)
 
   return (
     <div className="block">
-      <h2 className="label"><b>01</b>Source</h2>
+      <h2>Make an object</h2>
 
       {STATIC && <p className="hint" style={{ margin: '0 0 16px', color: 'var(--ink-2)' }}><b>In this public copy</b>, making objects is off: it needs the Model Shop server on your own computer. You can open the sample mug, or go to <Link href="/buildings" style={{ textDecoration: 'underline' }}>Buildings</Link> and make a building from numbers right here.</p>}
 
@@ -123,12 +123,12 @@ export default function InputHandler({ onSubmit, isLoading }: InputHandlerProps)
               <>
                 {/* eslint-disable-next-line @next/next/no-img-element -- local object URL */}
                 <img src={preview} alt="The photo you picked" />
-                <span className="caption mono">{file.name} · {kb(file.size)}</span>
+                <span className="caption">{file.name}, {kb(file.size)}</span>
               </>
             ) : (
               <>
                 <strong>Drop a photo here, or click to choose one</strong>
-                <small className="mono">JPG, PNG or WebP · up to 10 MB</small>
+                <small>JPG, PNG or WebP, up to 10 MB</small>
               </>
             )}
           </label>
@@ -140,14 +140,13 @@ export default function InputHandler({ onSubmit, isLoading }: InputHandlerProps)
             placeholder="A small stone chapel with a slate roof and one arched wooden door"
             onChange={(e) => editText(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit(); }} />
-          <div className="count mono"><span>Describe one object</span><span>{text.length} / {MAX_TEXT}</span></div>
-          <label className="engine" style={{ marginTop: 10 }}>
-            <span className="mono">Picture by</span>
+          <div className="count num"><span>Describe one object</span><span>{text.length} / {MAX_TEXT}</span></div>
+          <label className="field">Picture by
             <select value={painter} disabled={isLoading || drawing} onChange={(e) => setPainter(e.target.value as PictureEngine)}>
               {(Object.keys(PICTURE_ENGINES) as PictureEngine[]).map((k) => <option key={k} value={k}>{PICTURE_ENGINES[k].name}</option>)}
             </select>
           </label>
-          <p className="hint mono" style={{ marginTop: 4 }}>{by.where}</p>
+          <p className="hint">{by.where}</p>
           {picture || drawing ? (
             <>
               <div className="drop still" aria-live="polite">
@@ -161,14 +160,14 @@ export default function InputHandler({ onSubmit, isLoading }: InputHandlerProps)
                     </svg>
                     <strong>Drawing the picture…</strong>
                     {/* the clock ticks every second: hidden from screen readers, or the live region would read it out each time */}
-                    <small className="mono">{by.name}<span aria-hidden="true"> · {Math.floor(since / 60)}:{String(since % 60).padStart(2, '0')}</span></small>
+                    <small className="num">{by.name}<span aria-hidden="true"> · {Math.floor(since / 60)}:{String(since % 60).padStart(2, '0')}</span></small>
                     <small>Usually {by.wait}</small>
                   </>
                 ) : (
                   <>
                     {/* eslint-disable-next-line @next/next/no-img-element -- base64 from our own API */}
                     <img src={`data:image/jpeg;base64,${picture}`} alt="The picture made from your description" />
-                    <span className="caption mono">Does it match your words? Then make it 3D.</span>
+                    <span className="caption">Does it match your words? Then make it 3D.</span>
                   </>
                 )}
               </div>
@@ -180,13 +179,7 @@ export default function InputHandler({ onSubmit, isLoading }: InputHandlerProps)
             <>
               <p className="hint">Your words become a picture first. You check it, then it becomes 3D.</p>
               <ul className="examples">
-                {EXAMPLES.map((ex, i) => (
-                  <li key={ex}>
-                    <button type="button" disabled={isLoading} onClick={() => editText(ex)}>
-                      <span>{String(i + 1).padStart(2, '0')}</span>{ex}
-                    </button>
-                  </li>
-                ))}
+                {EXAMPLES.map((ex) => <li key={ex}><button type="button" disabled={isLoading} onClick={() => editText(ex)}>{ex}</button></li>)}
               </ul>
             </>
           )}
@@ -195,12 +188,13 @@ export default function InputHandler({ onSubmit, isLoading }: InputHandlerProps)
 
       {problem && <div className="err" role="alert" style={{ marginTop: 14 }}><p>{problem}</p></div>}
 
-      <label className="engine">
-        <span className="mono">Model</span>
+      <label className="field">3D model by
         <select value={engine} disabled={isLoading} onChange={(e) => setEngine(e.target.value as Engine)}>
           {(Object.keys(ENGINES) as Engine[]).map((k) => <option key={k} value={k}>{ENGINES[k].name}</option>)}
         </select>
       </label>
+
+      <p className="hint">Reads the picture with {ENGINES[engine].reads}, on an NVIDIA L40S rented from Modal.</p>
 
       {engine === 'trellis2' ? (
         <div className="quality" role="radiogroup" aria-label="Detail">
@@ -209,15 +203,14 @@ export default function InputHandler({ onSubmit, isLoading }: InputHandlerProps)
               {q === 'draft' ? 'Draft' : 'High'}
             </button>
           ))}
-          <span className="mono">{quality === 'high' ? 'finer detail · about 3× the time and file size' : 'the usual detail'}</span>
+          <span>{quality === 'high' ? 'Finer detail, about 3 times the time and file size' : 'The usual detail'}</span>
         </div>
       ) : (
-        <p className="hint mono">Its own GPU: the first run starts cold. One detail setting, the model&rsquo;s defaults.</p>
+        <p className="hint">Its own GPU: the first run starts cold. One detail setting, the model&rsquo;s defaults.</p>
       )}
 
       <button type="button" className="go" disabled={!ready || isLoading || drawing} onClick={submit}>
-        {label}
-        <kbd>{mode === 'text' ? '⌘ ↵' : '→'}</kbd>
+        {label}{mode === 'text' && <kbd>⌘ ↵</kbd>}
       </button>
     </div>
   );
