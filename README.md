@@ -4,6 +4,7 @@ Turn a photo or a short description into a 3D model you can turn, inspect and do
 Turn a building's measurements, or its CAD drawings (drawings made in computer-aided design software), into an exact 3D building at true size.
 
 Model Shop is a web app that runs on your own computer and is reachable only from it.
+A smaller public copy, with the Buildings page and the assistant but no AI models or drawing reader, is at https://elikplimsunu.github.io/model-shop/.
 The heavy AI work runs on rented GPUs (graphics cards that do the maths for AI models) on [Modal](https://modal.com), plus two hosted services: NVIDIA's API for one picture model and the Claude API for reading drawings.
 
 **A photo becomes a 3D model**
@@ -375,13 +376,15 @@ The skill folder is `skills/agentify-website` in a clone of the agentic-web repo
 
 ### The static copy
 
-The Buildings page, the How it works page and the assistant need no server, so they also work as plain files, for static hosting such as GitHub Pages:
+The Buildings page, the How it works page and the assistant need no server, so they also work as plain files. That copy is public at **https://elikplimsunu.github.io/model-shop/**. To build it yourself:
 
 ```bash
 pnpm run build:static
 ```
 
 This writes the site to `out/`, for serving from the `/model-shop/` folder of a host. It leaves out the `/api` routes, so in this copy the Objects page opens `.glb` files and the sample mug only, and the Buildings page has no drawing reader and no `.ifc` download; each says so where its button would be. To try it on this computer, serve a folder that holds `out/` renamed to `model-shop/` (with the skill's `scripts/serve_site.mjs`, or any static server), and open `http://127.0.0.1:8080/model-shop/`.
+
+The public copy changes only when someone runs the **publish site** workflow (`.github/workflows/pages.yml`, or `gh workflow run pages.yml`). Merging a pull request does not publish anything.
 
 ## Test it
 

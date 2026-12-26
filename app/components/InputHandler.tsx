@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { ENGINES, PICTURE_ENGINES, type Engine, type GenerationInput, type PictureEngine } from '@/types/3d-model';
 import { OFFLINE, STATIC } from '@/lib/site';
 
@@ -98,6 +99,8 @@ export default function InputHandler({ onSubmit, isLoading }: InputHandlerProps)
   return (
     <div className="block">
       <h2 className="label"><b>01</b>Source</h2>
+
+      {STATIC && <p className="hint" style={{ margin: '0 0 16px', color: 'var(--ink-2)' }}><b>In this public copy</b>, making objects is off: it needs the Model Shop server on your own computer. You can open the sample mug, or go to <Link href="/buildings" style={{ textDecoration: 'underline' }}>Buildings</Link> and make a building from numbers right here.</p>}
 
       <div className="tabs" role="tablist">
         {(['image', 'text'] as const).map((m) => (
