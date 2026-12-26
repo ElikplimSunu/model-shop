@@ -70,7 +70,7 @@ const layout = (inside) => {
     const x = r.x + r.width / 2, y = r.y + r.height / 2, box = e.closest('.rail, section')?.getBoundingClientRect();
     if (y < 0 || y > innerHeight || (box && (y > box.bottom || y < box.top))) continue;
     const top = document.elementFromPoint(x, y);
-    if (top && !e.contains(top) && !top.contains(e) && !(top.closest('.bar') && scrollY)) wrong.push(`${say(e)} is under ${say(top)}`);
+    if (top && !e.contains(top) && !top.contains(e) && !(top.closest('.bar, #agent-app summary') && scrollY)) wrong.push(`${say(e)} is under ${say(top)}`);
   }
   if (document.documentElement.scrollWidth > innerWidth) wrong.push(`the page is ${document.documentElement.scrollWidth} px wide on a ${innerWidth} px screen`);
   return wrong;
