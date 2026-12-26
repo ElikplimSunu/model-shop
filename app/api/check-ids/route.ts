@@ -4,7 +4,7 @@ import { own } from '@/lib/guard';
 import { asked, withIfc } from '@/lib/ifc-file';
 
 // The building's .ifc file against a buyer's own requirements, an IDS file, with tools/check_ids.py (IfcTester). Free, on this Mac.
-// POST  ?without=…  as for the .ifc file
+// POST  ?without=…&schema=…  as for the .ifc file
 //       body: {building, codes, ids: the text of the IDS file}  ->  {title, version, specs: [{name, result, applies, needs: [{says, failed, first}]}]}, or { error }
 export const dynamic = 'force-dynamic';
 

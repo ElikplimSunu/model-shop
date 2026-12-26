@@ -9,7 +9,7 @@ import { answer, MOST_BODY } from '@/lib/mcp';
 // POST   /api/v1/drawings                 form field "file"; "ai" = the most dollars a model may be paid, none when left out
 // GET    /api/v1/drawings/{id}            how far it is
 // POST   /api/v1/drawings/{id}/read       {"floors": [0, 2]}, or nothing for all
-// GET    /api/v1/drawings/{id}/building   …/doubts   …/ifc?without=furniture,site
+// GET    /api/v1/drawings/{id}/building   …/doubts   …/ifc?without=furniture,site&schema=IFC4
 // DELETE /api/v1/drawings/{id}
 // POST   /api/v1/mcp                      the same for agents (lib/mcp.ts)
 export const dynamic = 'force-dynamic';
@@ -44,7 +44,7 @@ async function reply(request: Request, key: Key): Promise<Response> {
     case 'building': return json(api.building(key, id));
     case 'doubts': return json(api.doubts(key, id));
     default: {
-      const f = await api.ifc(key, id, (url.searchParams.get('without') ?? '').split(',').filter(Boolean));
+      const f = await api.ifc(key, id, (url.searchParams.get('without') ?? '').split(',').filter(Boolean), url.searchParams.get('schema') || undefined);
       return new Response(f.text, { headers: { 'Content-Type': 'application/x-step', 'Content-Disposition': `attachment; filename="${f.name}"`, 'Cache-Control': 'no-store' } });
     }
   }

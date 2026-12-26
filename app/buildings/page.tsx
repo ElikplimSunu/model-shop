@@ -14,7 +14,7 @@ import { readCodes, type Codes } from '@/lib/codes';
 import { compare, type Comparison } from '@/lib/compare';
 import { checks as toLookAt, describe, levelFacts, PRIVATE, progress, read, type Reading } from '@/lib/agent';
 import { exists, type Part } from '@/lib/edit';
-import { EXTRAS, type Extra } from '@/lib/ifc';
+import { EXTRAS, KINDS, type Extra, type Kind } from '@/lib/ifc';
 import { RULES } from '@/lib/outlines';
 import type { Rule } from '@/lib/rooms';
 import { BASE, OFFLINE, STATIC } from '@/lib/site';
@@ -45,6 +45,7 @@ export default function Buildings() {
   const [mayKeep, setMayKeep] = useState(true); // false: this person may look at the project, but not change it
   const [old, setOld] = useState<Older | null>(null); // an earlier version is on screen, and nothing about it is saved yet
   const [without, setWithout] = useState<Extra[]>(['site']); // what the .ifc file leaves out: the ground, unless it is asked for, because most projects have their own
+  const [schema, setSchema] = useState<Kind>('IFC2X3');
   const [codes, setCodesNow] = useState<Codes | null>(null); // classification codes for the .ifc file and the COBie tables
   const setCodes = (c: Codes | null) => { setCodesNow(c); try { if (c) localStorage.setItem('codes', JSON.stringify(c)); else localStorage.removeItem('codes'); } catch { /* storage blocked: they last for this visit */ } };
   useEffect(() => { // an office uses the same codes from job to job
@@ -185,7 +186,7 @@ export default function Buildings() {
         </aside>
 
         <BuildingViewer key={view} b={good} roof={roof} setRoof={setRoof} hidden={hidden} setHidden={setHidden}
-          without={without} codes={codes} comparing={found && { changes: found.changes, on: change === null ? undefined : found.changes[change] }}
+          without={without} schema={schema} codes={codes} comparing={found && { changes: found.changes, on: change === null ? undefined : found.changes[change] }}
           rule={rule} plan={floor} setPlan={(n) => { setPlan(n); if (n !== picked?.level) setPicked(null); }} picked={picked} setPicked={(p) => { setPicked(p); if (p) setPart(null); }}
           onNorth={(north) => { const b = { ...good, north }; if (checks) fix(b); else edit(pretty(b)); }}
           reading={!checks ? null : {
@@ -226,14 +227,20 @@ export default function Buildings() {
                 {(Object.keys(EXTRAS) as Extra[]).map((x) => (
                   <label className="check" key={x}><input type="checkbox" checked={!without.includes(x)} onChange={(e) => setWithout(e.target.checked ? without.filter((o) => o !== x) : [...without, x])} />{EXTRAS[x]}</label>
                 ))}
+                <fieldset>
+                  <legend>Which kind of .ifc file</legend>
+                  {(Object.keys(KINDS) as Kind[]).map((k) => (
+                    <label className="check" key={k}><input type="radio" name="schema" checked={schema === k} onChange={() => setSchema(k)} />{KINDS[k]}</label>
+                  ))}
+                </fieldset>
                 <p>Furniture is plain boxes at the right place and size. What it is made of, and most colours, are this app&apos;s choice, not the drawing&apos;s.</p>
               </details>
             )}
-            <Handover b={good} codes={codes} setCodes={setCodes} without={without} />
+            <Handover b={good} codes={codes} setCodes={setCodes} without={without} schema={schema} />
             <details className="about">
               <summary>What the areas and files mean</summary>
               <p>A floor&apos;s own area is measured inside the wall centrelines. A room is a space closed by walls: two names on one room mean an open plan or a missing wall.</p>
-              <p>The .dxf and .geojson files hold one floor&apos;s room outlines, in metres from the building&apos;s own corner. The .ifc file is for Revit: storeys, walls with their thickness, doors, windows, floors, roof, rooms (to the wall faces) and grid lines (both ways), and what is ticked below.</p>
+              <p>The .dxf and .geojson files hold one floor&apos;s room outlines, in metres from the building&apos;s own corner. The .ifc file is for Revit and other building programs: storeys, walls with their thickness, doors, windows, floors, roof, rooms (to the wall faces) and grid lines (both ways), and what is ticked under What goes into the .ifc file.</p>
               <p>The .gbxml file is for energy programs. In it a room reaches to the middle of its walls and from floor to floor, so that neighbours touch. It says nothing about what walls and glass are made of, because the drawing does not: set that in your energy program. Say where north is on the plan first.</p>
               <p>The .xlsx file is a spreadsheet of quantities: floors, rooms, walls by type, doors and windows. It states the rule for each number, and where on which sheet each part was drawn.</p>
             </details>

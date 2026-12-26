@@ -6,7 +6,7 @@ import { ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import type { Change } from '@/lib/compare';
-import type { Extra } from '@/lib/ifc';
+import type { Extra, Kind } from '@/lib/ifc';
 import FloorPlan, { keyOf, titleOf, type Picked } from './FloorPlan';
 import { Studio, useDark } from './ModelViewer';
 import { Pad, Rooms, startAt, useStill, Walker, Where, type Way } from './Walk';
@@ -209,7 +209,7 @@ function North({ value, onSet }: { value: number; onSet: (v: number) => void }) 
 
 const TOOLS = { wall: 'Drag from one end of the wall to the other. It jumps to walls close by.', door: 'Click on a wall where the door is.', window: 'Click on a wall where the window is.' };
 
-export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, comparing, onNorth, without = [], codes = null }: { b: Building; without?: Extra[]; codes?: Codes | null;  reading: Reading | null; comparing?: { changes: Change[]; on?: Change } | null; onNorth: (degrees: number) => void } & Look & Above) {
+export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, comparing, onNorth, without = [], schema = 'IFC2X3', codes = null }: { b: Building; without?: Extra[]; schema?: Kind; codes?: Codes | null;  reading: Reading | null; comparing?: { changes: Change[]; on?: Change } | null; onNorth: (degrees: number) => void } & Look & Above) {
   const [tool, setTool] = useState<Tool>(null);
   const part = reading && exists(b, reading.part) ? reading.part : null, sheet = reading && plan !== null ? b.levels[plan].sheet : undefined;
   const onSheet = !!sheet && reading!.onSheet, anySheet = !!reading && b.levels.some((lv) => lv.sheet);
@@ -277,7 +277,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
   const downloadIfc = async () => {
     setIfc('busy');
     try {
-      const res = await fetch(`/api/building-ifc?without=${without.join()}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ building: b, codes }) });
+      const res = await fetch(`/api/building-ifc?without=${without.join()}&schema=${schema}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ building: b, codes }) });
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `The IFC writer answered ${res.status}.`);
       save(await res.blob(), 'ifc');
       setIfc(null);
@@ -403,7 +403,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
             title="Quantities for a spreadsheet: floors, rooms, walls by type, doors and windows, each with its measuring rule and where it was drawn.">.xlsx</button>
           {!STATIC && ( /* the IFC is written by the server; the static copy has none */
             <button type="button" aria-label="Download .ifc" onClick={downloadIfc} disabled={ifc === 'busy'}
-              title="For Revit: storeys, walls with their thickness, doors, windows, floors, roof, rooms and grid lines, and what is ticked under What goes into the .ifc file.">
+              title="For Revit and other building programs: storeys, walls with their thickness, doors, windows, floors, roof, rooms and grid lines, and what is ticked under What goes into the .ifc file.">
               {ifc === 'busy' ? 'Making .ifc…' : '.ifc'}
             </button>
           )}

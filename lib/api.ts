@@ -6,7 +6,7 @@ import { checks, type Reading } from './agent';
 import { problems, type Building } from './building';
 import { again, at, byOf, enqueue, ID, kept, nameOf, remove, statusOf, stop } from './drawings';
 import { withIfc } from './ifc-file';
-import { EXTRAS, type Extra } from './ifc';
+import { EXTRAS, KINDS, type Extra, type Kind } from './ifc';
 import { readers, take } from './intake';
 import { note, type Who } from './log';
 import { projectOf, versionsOf } from './projects';
@@ -93,13 +93,14 @@ export function building(key: Key, id: string): Building {
   return b;
 }
 
-/** The building as an IFC2X3 file, without the parts named (lib/ifc.ts). */
-export function ifc(key: Key, id: string, without: string[] = []): Promise<{ text: string; name: string }> {
+/** The building as an .ifc file of that kind, without the parts named (lib/ifc.ts). */
+export function ifc(key: Key, id: string, without: string[] = [], schema = 'IFC2X3'): Promise<{ text: string; name: string }> {
   const b = theirs(key, id), odd = without.find((w) => !Object.hasOwn(EXTRAS, w)), wrong = problems(b);
   if (odd !== undefined) throw new No(400, `without can name ${Object.keys(EXTRAS).join(', ')}, not ${odd.slice(0, 40)}.`);
+  if (!Object.hasOwn(KINDS, schema)) throw new No(400, `schema can be ${Object.keys(KINDS).join(' or ')}, not ${schema.slice(0, 40)}.`);
   if (wrong.length) throw new No(409, `This reading has problems to fix on the page first. ${wrong[0]}`);
   return new Promise((ok, fail) => {
-    withIfc({ b, without: without as Extra[], codes: null }, async (file, name) => { note(who(key), 'downloaded', { drawing: id, project: projectOf(id), version: newest(id), file: 'ifc' }); ok({ text: readFileSync(file, 'utf8'), name: `${name}.ifc` }); return new Response(); })
+    withIfc({ b, without: without as Extra[], schema: schema as Kind, codes: null }, async (file, name) => { note(who(key), 'downloaded', { drawing: id, project: projectOf(id), version: newest(id), file: 'ifc' }); ok({ text: readFileSync(file, 'utf8'), name: `${name}.ifc` }); return new Response(); })
       .then(async (r) => { if (!r.ok) fail(new No(r.status, (await r.json()).error)); }, fail);
   });
 }
