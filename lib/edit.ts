@@ -58,6 +58,7 @@ export function why(lv: Level, part: Part): string {
   if (m.from === 'tag') return 'Placed from its tag alone: no glass was found drawn there.';
   const o = part.kind === 'opening' ? lv.openings![part.i] : null;
   if (m.sure) return m.from === 'ai' ? 'Read by the AI model, and the drawing confirms it.' : 'Measured from the drawing, with a second sign that it is there.';
+  if (lv.sheet?.scan) return 'Traced from a scan, so look at it yourself.';
   return m.from === 'ai' ? 'Read by the AI model. Nothing in the drawing\'s own lines confirms it.' : o?.kind === 'window' ? 'Thin lines across a wall, with no window tag beside them.' : o ? 'A gap in a wall, with no door swing drawn in it.' : 'Two lines side by side, and little else to say that it is there.';
 }
 

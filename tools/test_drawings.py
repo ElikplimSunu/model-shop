@@ -79,14 +79,14 @@ with tempfile.TemporaryDirectory() as d:
         X0, Y0, ppm = f['gx'][f['LX']], f['gy'][f['LY']], f['ppm']
         read = {n: (x - X0) / ppm for n, x in f['gx'].items()} | {n: (Y0 - y) / ppm for n, y in f['gy'].items()}
         want = {g['name']: g.get('x', g.get('y')) for g in b['grids']}
-        assert read.keys() == want.keys() and all(abs(read[n] - want[n]) < 0.02 for n in want), (read, want)
-        # walls from the lines: every inside wall found along its length (less its doors), within 1 cm and 5 mm of thickness
+        assert read.keys() == want.keys() and all(abs(read[n] - want[n]) < 0.002 for n in want), (read, want)
+        # walls from the lines: every inside wall found along its length (less its doors, and its ends, which lie inside other walls), within 5 mm, and as thick to 5 mm
         segs = pdf_walls.strokes(pdf.pages[f['page'] - 1], f['box'], X0, Y0, ppm)
         found = pdf_walls.pair_walls(segs)
         for a, z, t in lv['walls']:
             n = max(1, round(math.dist(a, z) / 0.1))
-            at = [(a[0] + (z[0] - a[0]) * i / n, a[1] + (z[1] - a[1]) * i / n) for i in range(n + 1)]
-            hit = [any(pdf_walls.seg_dist(p, w[0], w[1]) < 0.02 and abs(w[2] - t) < 0.005 for w in found) for p in at]
+            at = [(a[0] + (z[0] - a[0]) * i / n, a[1] + (z[1] - a[1]) * i / n) for i in range(n + 1) if 0.13 < math.dist(a, z) * i / n < math.dist(a, z) - 0.13]
+            hit = [any(pdf_walls.seg_dist(p, w[0], w[1]) < 0.005 and abs(w[2] - t) < 0.005 for w in found) for p in at]
             assert sum(hit) / len(hit) > 0.9, (f['name'], a, z, t, sum(hit) / len(hit))
         print(f"ok  {f['name']}: grid, scale ({ppm:.2f} pt per metre) and level right, {len(lv['walls'])} inside walls measured")
 
