@@ -92,7 +92,7 @@ const layout = (inside) => {
     const x = r.x + r.width / 2, y = r.y + r.height / 2, box = e.closest('.rail, section')?.getBoundingClientRect();
     if (y < 0 || y > innerHeight || (box && (y > box.bottom || y < box.top))) continue;
     const top = document.elementFromPoint(x, y);
-    if (top && !e.contains(top) && !top.contains(e) && !(top.closest('.bar, .assistant > summary') && scrollY)) wrong.push(`${say(e)} is under ${say(top)}`);
+    if (top && !e.contains(top) && !top.contains(e) && !(top.closest('.bar, .assistant:not([open]), .assistant > summary') && scrollY)) wrong.push(`${say(e)} is under ${say(top)}`);
   }
   if (document.documentElement.scrollWidth > innerWidth) wrong.push(`the page is ${document.documentElement.scrollWidth} px wide on a ${innerWidth} px screen`);
   return wrong;
@@ -523,7 +523,16 @@ if (!STATIC) checks.push(() => check('people sign in, are given a role, and see 
     await p.locator('.bar .account summary').click();
     await p.getByRole('link', { name: 'People and roles' }).click();
     await p.getByLabel('Role of Kofi Mensah').selectOption('view');
+    await p.getByLabel('Spending limit of Ama Boateng in dollars').fill('20');
+    await p.keyboard.press('Enter');
+    await p.getByText('$0.00 spent in 30 days').waitFor();
     await tidy('people');
+    await p.reload();
+    assert.equal(await p.getByLabel('Spending limit of Ama Boateng in dollars').inputValue(), '20', 'the limit was kept');
+    await p.locator('.bar .account summary').click();
+    await p.getByText('$20.00 left for AI and the GPU').waitFor();
+    await p.keyboard.press('Escape');
+    if (process.env.SHOT) { await p.screenshot({ path: process.env.SHOT }); await p.setViewportSize({ width: 390, height: 844 }); await p.screenshot({ path: `${process.env.SHOT}.phone.png` }); await p.setViewportSize({ width: 1440, height: 900 }); }
     await k.reload();
     await k.getByText('No projects yet').waitFor();
     assert.equal(await k.locator('.drop').count(), 0, 'nothing to send in with the role View');

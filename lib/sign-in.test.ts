@@ -171,6 +171,63 @@ test('nobody signs for somebody else, a role taken away works at once, and signi
   expect(await me(boss)).toBeNull();
 });
 
+test('someone with a spending limit is refused what would go past it, before anything is paid', async () => {
+  vi.stubEnv('ANTHROPIC_API_KEY', 'not a real key');
+  vi.stubEnv('UV_BIN', '/bin/true'); // no reader runs: the test writes what it would have said
+  vi.stubEnv('MODAL_TRELLIS_URL', 'https://gpu.example');
+  const gpu = vi.spyOn(globalThis, 'fetch'), real = gpu.getMockImplementation();
+  const boss = await enter('boss'), ama = await enter('ama'), who = 'ama@office.example';
+  await role(boss, 'ama', 'edit');
+  const limit = (dollars: unknown, by = boss) => call(AUTH, 'auth/people', 'POST', by, JSON.stringify({ person: who, dollars }));
+  const spent = async () => (await (await call(AUTH, 'auth/people', 'GET', boss)).json()).people.find((p: { id: string }) => p.id === who).spent;
+  const ai = async () => { const f = new FormData(); f.append('file', new File(['%PDF-1.7'], 'plans.pdf')); return call('read-drawing', 'read-drawing', 'POST', ama, f); };
+  const act = (id: string, action: string, body?: object) => call('read-drawing', `read-drawing?id=${id}&action=${action}`, 'POST', ama, body && JSON.stringify(body));
+  const says = (id: string, s: object) => writeFileSync(file(id, 'status.json'), JSON.stringify({ stage: 'walls', done: false, sent: {}, ...s }));
+  const by = (id: string) => JSON.parse(readFileSync(file(id, 'by.json'), 'utf8')).dollars;
+  const floors = (state: string) => [...Array(12)].map((_, i) => ({ name: `Floor ${i}`, state }));
+
+  expect((await limit(5, ama)).status).toBe(403);
+  for (const wrong of [-1, 'five', 1e9]) expect((await limit(wrong)).status).toBe(400);
+  expect((await limit(0)).status).toBe(200);
+  const no = await ai();
+  expect([no.status, (await no.json()).error]).toEqual([402, expect.stringMatching(/Nothing is left of the \$0\.00 .* no AI is free/)]);
+  expect((await send(ama)).status).toBe(200); // with no AI it is free
+
+  await limit(5);
+  const { id } = await (await ai()).json();
+  expect([by(id), await spent()]).toEqual([4, 4]); // while its pages are sorted it counts for all it may cost
+  says(id, { stage: 'confirm', cost: 0.2, estimate: 6, floors: floors('waiting') });
+  expect(await spent()).toBe(0.2);
+  expect((await (await call(AUTH, 'auth', 'GET', ama)).json()).left).toBe(4.8);
+  const all = await act(id, 'go', { floors: [...Array(12).keys()] });
+  expect([all.status, (await all.json()).error]).toEqual([402, expect.stringMatching(/\$5\.00 is left of the \$5\.00 .* about \$6\.20.*Fewer floors/)]);
+  expect((await act(id, 'go', { floors: [0, 1] })).status).toBe(200);
+  expect(by(id)).toBe(5); // never more than the limit, whatever the floors might need
+  says(id, { done: true, cost: 1.3, floors: floors('done') });
+  expect(await spent()).toBe(1.3);
+  expect((await call('read-drawing', `read-drawing?id=${id}`, 'DELETE', ama)).status).toBe(200);
+  expect(await spent()).toBe(1.3); // the money stays spent when the drawing is gone
+
+  const second = (await (await ai()).json()).id;
+  says(second, { cost: 0.5, floors: floors('failed') });
+  await act(second, 'cancel');
+  says(second, { done: true, error: 'Cancelled.', cost: 0.5, floors: floors('failed') });
+  expect(await spent()).toBe(5); // stopped half way: all it was allowed
+  const job = () => call('generate-model', 'generate-model', 'POST', ama, JSON.stringify({ type: 'image', data: 'aGk=' }));
+  const refused = await job();
+  expect([refused.status, (await refused.json()).error.code]).toEqual([402, 'LIMIT']);
+  await limit(5.3);
+  gpu.mockImplementation(async (to, how) => (String(to).startsWith('https://gpu.example') ? new Response('glb') : real!(to, how)));
+  expect((await job()).status).toBe(200);
+  expect(await spent()).toBe(5.2);
+  expect((await job()).status).toBe(402);
+  expect(gpu.mock.calls.filter(([to]) => String(to).startsWith('https://gpu.example'))).toHaveLength(1);
+  await limit(null);
+  expect((await call(AUTH, 'auth', 'GET', ama)).status).toBe(200);
+  expect((await ai()).status).toBe(200);
+  gpu.mockRestore();
+});
+
 test('settings that are half done let nobody in, and none at all leave it to this computer', async () => {
   mkdirSync(path.join(root, '.drawings'), { recursive: true });
   const boss = await enter('boss');

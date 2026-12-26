@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { PICTURE_ENGINES, type PictureEngine } from '@/types/3d-model';
 import { own } from '@/lib/guard';
 import { OBJECTS } from '@/lib/site';
+import { job } from '@/lib/spending';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,7 +47,7 @@ const MAKERS: Record<PictureEngine, (prompt: string) => Promise<Made>> = {
  * (Microsoft's README recommends this route). The picture then goes through the photo path.
  * Z-Image Turbo is the default: on 17 Nov it kept every material in our four test descriptions; FLUX made steel legs wooden.
  */
-export const POST = own(async (request: NextRequest) => {
+export const POST = own(async (request: NextRequest, me) => {
   if (!OBJECTS) return new NextResponse('Not found', { status: 404 }); // a copy without the restricted parts: LICENCES.md
   const { prompt, engine = 'zimage' } = await request.json().catch(() => ({}));
   const text = typeof prompt === 'string' ? prompt.trim().slice(0, 500) : '';
@@ -57,6 +58,8 @@ export const POST = own(async (request: NextRequest) => {
   const { name, env } = PICTURE_ENGINES[engine as PictureEngine];
   if (!process.env[env]) return NextResponse.json({ success: false, error: { code: 'NO_KEY', message: `${name} is not set up: ${env} is missing from .env.local.` } }, { status: 500 });
 
+  const wrong = engine === 'zimage' ? job(me, 'zimage') : null; // FLUX is free
+  if (wrong) return NextResponse.json({ success: false, error: { code: 'LIMIT', message: wrong } }, { status: 402 });
   const made = await MAKERS[engine as PictureEngine](`${text}. ${SHOT}`).catch((e: Error) => fail(502, 'NETWORK', e.message));
   if ('image' in made) return NextResponse.json({ success: true, image: made.image });
   return NextResponse.json({ success: false, error: { code: made.code, message: made.message } }, { status: made.status });

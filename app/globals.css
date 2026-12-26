@@ -506,6 +506,10 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .people li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px 16px; padding: 10px 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
 .people b { font-weight: 600; } .people small { display: block; font-size: 13px; color: var(--ink-3); }
 .people .given { grid-column: 2 / -1; color: var(--ink-3); }
+.hint:has(+ .people) { padding-bottom: 10px; }
+.people .limit { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 13px; color: var(--ink-3); }
+.people .limit label { display: flex; align-items: center; gap: 6px; }
+.people .limit input { width: 88px; min-height: 32px; padding: 0 8px; border: 1px solid var(--edge); border-radius: var(--r); background: var(--sheet); color: var(--ink); font-size: 14px; font-variant-numeric: tabular-nums; }
 .people select, .adding select { min-height: 34px; }
 .adding { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 14px; border-top: 1px solid var(--rule); }
 .adding h2 { width: 100%; font-size: 15px; font-weight: 600; }
@@ -520,7 +524,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 @media (pointer: coarse), (max-width: 899px) {
   .bar .account { display: none; }
   .kept .account { display: block; } .account > summary, .account :is(a, button) { min-height: 44px; } .account > div { left: auto; }
-  .people select, .adding :is(select, input, button), .people .linkish, .sharing > .linkish { min-height: 44px; } .adding input { font-size: 16px; }
+  .people select, .people .limit input, .adding :is(select, input, button), .people .linkish, .sharing > .linkish { min-height: 44px; } .adding input, .people .limit input { font-size: 16px; }
 }
 @media (pointer: coarse), (max-width: 899px) {
   .naming button, .naming input, .acts :is(button, a), .more .bad, .failed .linkish, .versions a, .files a, .act, .kept input[type="search"], .project h2 .linkish { min-height: 44px; }
