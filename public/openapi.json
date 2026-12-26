@@ -1,0 +1,839 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "Model Shop",
+  "version": "1",
+  "description": "Send an architectural drawing set, a CAD PDF or a DXF, and get back the building measured from it, its .ifc file and the list of what a person should check. The manual is docs/API.md in the repository.",
+  "license": {
+   "name": "MIT",
+   "identifier": "MIT"
+  }
+ },
+ "servers": [
+  {
+   "url": "/api/v1"
+  }
+ ],
+ "security": [
+  {
+   "key": []
+  }
+ ],
+ "paths": {
+  "/drawings": {
+   "get": {
+    "operationId": "listDrawings",
+    "summary": "The drawings sent with this key, and what the key has left",
+    "responses": {
+     "200": {
+      "description": "Newest first",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "drawings": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Progress"
+           }
+          },
+          "left": {
+           "type": "object",
+           "properties": {
+            "drawings_today": {
+             "type": "number"
+            },
+            "ai_usd": {
+             "type": "number"
+            },
+            "requests_a_minute": {
+             "type": "number"
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "No key, or one that is not known",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests a minute; Retry-After says how many seconds to wait",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "operationId": "sendDrawing",
+    "summary": "Send a drawing set",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "file"
+        ],
+        "properties": {
+         "file": {
+          "type": "string",
+          "format": "binary",
+          "description": "A CAD PDF or a DXF, up to 200 MB"
+         },
+         "ai": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 15,
+          "description": "The most, in dollars, that a model may be paid to read it; the pictures of its pages then go to that model. Leave it out and nothing leaves the server."
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Taken in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Progress"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Not a PDF or a DXF",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "The key has no money, or too little, for AI readings",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "No AI is set up here",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "413": {
+      "description": "Over 200 MB",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "No key, or one that is not known",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests a minute; Retry-After says how many seconds to wait",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/drawings/{id}": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "operationId": "getProgress",
+    "summary": "How far a drawing is",
+    "responses": {
+     "200": {
+      "description": "Its progress",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Progress"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "No key, or one that is not known",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests a minute; Retry-After says how many seconds to wait",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No such drawing among those sent with this key",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "operationId": "deleteDrawing",
+    "summary": "Delete a drawing and everything made from it, for good",
+    "responses": {
+     "200": {
+      "description": "Deleted",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "deleted": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "No key, or one that is not known",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests a minute; Retry-After says how many seconds to wait",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No such drawing among those sent with this key",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/drawings/{id}/read": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "operationId": "readFloors",
+    "summary": "Read its floors, or read again what failed",
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "floors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "description": "Floor numbers from the progress. All of them when left out."
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "202": {
+      "description": "In line to be read",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Progress"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Not a list of its floors",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Too little is left for AI readings to finish it",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "No key, or one that is not known",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests a minute; Retry-After says how many seconds to wait",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No such drawing among those sent with this key",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "It is not waiting for this",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/drawings/{id}/building": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "operationId": "getBuilding",
+    "summary": "The building, as numbers in metres",
+    "description": "As read, or as corrected on the page since. The README describes the format under \"A building as numbers\".",
+    "responses": {
+     "200": {
+      "description": "The building",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "levels"
+         ],
+         "properties": {
+          "levels": {
+           "type": "array",
+           "items": {
+            "type": "object"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "No key, or one that is not known",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests a minute; Retry-After says how many seconds to wait",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No such drawing among those sent with this key",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "The drawing has not been read yet, or could not be",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/drawings/{id}/doubts": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "operationId": "getDoubts",
+    "summary": "Everything in the reading that a person should check",
+    "responses": {
+     "200": {
+      "description": "The list, all of it",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Doubts"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "No key, or one that is not known",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests a minute; Retry-After says how many seconds to wait",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No such drawing among those sent with this key",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "The drawing has not been read yet, or could not be",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/drawings/{id}/ifc": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "without",
+     "in": "query",
+     "description": "Parts to leave out, separated by commas: stairs, furniture, parapet, site, colours",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "operationId": "getIfc",
+    "summary": "The building as an IFC2X3 file",
+    "responses": {
+     "200": {
+      "description": "The file",
+      "content": {
+       "application/x-step": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "without names something else",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "No key, or one that is not known",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too many requests a minute; Retry-After says how many seconds to wait",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No such drawing among those sent with this key",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "The drawing has not been read yet, or could not be",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "securitySchemes": {
+   "key": {
+    "type": "http",
+    "scheme": "bearer",
+    "description": "An access key from node tools/keys.mjs add \"name\""
+   }
+  },
+  "schemas": {
+   "Error": {
+    "type": "object",
+    "required": [
+     "error"
+    ],
+    "properties": {
+     "error": {
+      "type": "string",
+      "description": "What is wrong, in plain words"
+     }
+    }
+   },
+   "Progress": {
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "state",
+     "floors",
+     "ai",
+     "spent_usd",
+     "can_be_read_again"
+    ],
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "waiting",
+       "reading",
+       "choose_floors",
+       "read",
+       "failed"
+      ]
+     },
+     "place_in_line": {
+      "type": "integer",
+      "description": "1 is next"
+     },
+     "doing_now": {
+      "type": "string"
+     },
+     "floors": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "floor",
+        "name",
+        "state"
+       ],
+       "properties": {
+        "floor": {
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        },
+        "state": {
+         "enum": [
+          "waiting",
+          "reading",
+          "read",
+          "failed",
+          "not_read"
+         ]
+        },
+        "note": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "ai": {
+      "type": "boolean"
+     },
+     "spent_usd": {
+      "type": "number"
+     },
+     "cost_to_read_all_usd": {
+      "type": "number"
+     },
+     "error": {
+      "type": "string"
+     },
+     "can_be_read_again": {
+      "type": "boolean"
+     }
+    }
+   },
+   "Doubts": {
+    "type": "object",
+    "properties": {
+     "warnings": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "left_out": {
+      "type": "array",
+      "description": "Pages that could not be measured",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "why": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "floors": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "not_sure_of": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "failed": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "parts": {
+      "type": "array",
+      "description": "Walls, then doors, then windows, the longest first",
+      "items": {
+       "type": "object",
+       "properties": {
+        "floor": {
+         "type": "string"
+        },
+        "what": {
+         "type": "string"
+        },
+        "length_m": {
+         "type": "number"
+        },
+        "from": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         }
+        },
+        "to": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         }
+        },
+        "why": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "rooms": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "floor": {
+         "type": "string"
+        },
+        "why": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "an_empty_list_means": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ }
+}

@@ -53,5 +53,8 @@ assert.equal(ifc.status, 200, ifc.status === 200 ? '' : await ifc.text());
 assert.match(await ifc.text(), /^ISO-10303-21;[^]*IFCSPACE\(/);
 const wanted = await get('/api/check-ids', { method: 'POST', body: JSON.stringify({ building: s.building, codes: null, ids: readFileSync('/app/public/samples/codes.ids', 'utf8') }) });
 assert.deepEqual((await wanted.json()).specs?.map((r) => r.result), Array(6).fill('not met')); // it has no codes
+const key = execFileSync('node', ['tools/keys.mjs', 'add', 'check'], { encoding: 'utf8', stdio: 'pipe', cwd: '/app' }).trim();
+assert.equal((await get('/api/v1/drawings', { headers: { Authorization: `Bearer ${key}` } })).status, 200);
+assert.equal((await get('/api/v1/drawings')).status, 401);
 assert.equal((await get(`/api/read-drawing?id=${id}`, { method: 'DELETE' })).status, 200);
-console.log('ok  its .ifc file is written and checked against an IDS file, and the drawing is deleted again');
+console.log('ok  its .ifc file is written and checked against an IDS file, an access key lets another program in, and the drawing is deleted again');

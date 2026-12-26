@@ -41,6 +41,8 @@ jobs:
       - run: pnpm run ${{ matrix.script }} # checks the types too
       - run: pnpm exec playwright install --with-deps --only-shell chromium
       - run: node tools/check_pages.mjs ${{ matrix.script == 'build:static' && 'static' || '' }} # each page, used in a real browser
+      - if: matrix.script == 'build'
+        run: uv run --quiet tools/test_api.py # other programs and agents get what the page gets, and no more than their key allows
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: 'pages-${{ matrix.script == ''build:static'' && ''static'' || ''app'' }}', path: test-results/, if-no-files-found: ignore }

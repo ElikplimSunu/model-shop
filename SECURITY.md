@@ -17,8 +17,10 @@ It is stopped at 6 GB of memory or 20 minutes of work (`READER_GB` and `READER_C
 
 `tools/test_hostile.py` reads twenty damaged, oversized and trapped PDFs, `tools/test_dxf.py` eight such DXF files. The first then puts a program in the reader's place that tries to reach the network, the key and other files. It runs on Linux and macOS for every change.
 
+**Another program has a key with limits.** A key sees only the drawings it sent, may send so many a day and ask so often a minute, and cannot spend money on AI unless it was given an amount. Only fingerprints of the keys are kept. `tools/test_api.py` tries each of these for every change.
+
 **Known holes in what the app is built on** are looked for on every change too (`pnpm audit` and `pip-audit`). A serious one stops the change from going in.
 
 ## What it is not built for
 
-The app has no sign-in, so it listens only to the computer it runs on. Do not put it on a network without your own sign-in in front of it. The README says more under [Security](README.md#security).
+The app has no sign-in, so it listens only to the computer it runs on. Access keys guard `/api/v1/` alone, not the pages ([docs/API.md](docs/API.md)). Do not put it on a network without your own sign-in in front of it. The README says more under [Security](README.md#security).
