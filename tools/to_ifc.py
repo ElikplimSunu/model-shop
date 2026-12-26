@@ -141,7 +141,7 @@ def build(b):
         """Where a wall, door or window was read: how, how surely, the page and the place on the paper, the file and the app."""
         if not mark or not mark.get('from'):
             return
-        s, props = lv.get('sheet'), {'ReadFrom': READ.get(mark['from'], mark['from']), 'Confidence': 'Checked by a person' if mark.get('checked') else 'Sure' if mark.get('sure') else 'To check'}
+        s, props = lv.get('sheet'), {'ReadFrom': READ.get(mark['from'], mark['from']), 'Confidence': 'Checked by a person' if mark.get('checked') else 'Sure' if mark.get('sure') else 'To check', **({'Assumed': {'height': 'Height above the floor, and size upwards', 'sill': 'Height above the floor'}[mark['assumed']]} if mark.get('assumed') else {})}
         if s:
             x, y = ((a[i] + z[i]) / 2 for i in (0, 1))
             lean = math.radians(s['paper'].get('turn', 0))  # a plan drawn at an angle on its sheet

@@ -9,6 +9,7 @@ const r3 = (v: number) => +v.toFixed(3);
 const mm = (m: number) => Math.round(m * 1000);
 const isDoor = (o: Opening) => o.kind === 'door' || (o.kind === undefined && o.sill === undefined);
 const HOW = (m?: Partial<Mark>) => !m?.from ? 'Typed in' : m.from === 'you' ? 'Drawn by a person' : `${m.from === 'ai' ? 'Read by AI' : m.from === 'tag' ? 'Placed from its tag' : 'Read from the lines'}${m.checked ? ', checked by a person' : m.sure ? '' : ', to check'}`;
+const UP = (o: Opening) => (o.assumed === 'height' ? ', height assumed' : o.assumed ? ', sill height assumed' : '');
 
 /** Where on which sheet a point of a floor was drawn, in millimetres from the paper's left and top edge. */
 const place = (lv: Level, p: Point): Cell[] => (lv.sheet ? [lv.sheet.page, lv.sheet.name ?? null, ...onPaper(lv.sheet, p)] : [null, null, null, null]);
@@ -29,7 +30,7 @@ export function tablesOf(b: Building): Table[] {
   const types = new Map<string, { side: string; t: number; n: number; length: number; full: number; net: number; volume: number }>();
   for (const lv of b.levels) {
     const list = roomsOf(b, lv), all = wallsOf(lv), openings = lv.openings ?? [];
-    floors.push([lv.name, r3(area(lv.outline)), r3(list.reduce((s, r) => s + r.area, 0)), list.length, lv.height, lv.sheet?.page ?? null, lv.sheet?.name ?? null]);
+    floors.push([lv.name, r3(area(lv.outline)), r3(list.reduce((s, r) => s + r.area, 0)), list.length, lv.height, lv.assumed ? 'yes' : null, lv.sheet?.page ?? null, lv.sheet?.name ?? null]);
     for (const r of list) rooms.push([lv.name, r.number, r.name, r3(r.area), r3([r.outline, ...r.holes].reduce((s, h) => s + len(h), 0)), lv.height, r3(r.area * lv.height), doubtOf(b, lv, r), ...place(lv, r.at)]);
     all.forEach((w, i) => {
       const t = w.thickness ?? b.wallThickness, side = w.exterior ? 'Outside' : 'Inside', full = w.length * lv.height, holes = openings.filter((o) => o.wall === i).reduce((s, o) => s + o.width * o.height, 0), net = full - holes;
@@ -39,8 +40,8 @@ export function tablesOf(b: Building): Table[] {
     });
     for (const o of openings) {
       const w = all[o.wall], s = (o.at + o.width / 2) / w.length, at: Point = [w.from[0] + (w.to[0] - w.from[0]) * s, w.from[1] + (w.to[1] - w.from[1]) * s], side = w.exterior ? 'Outside' : 'Inside';
-      if (isDoor(o)) doors.push([lv.name, o.tag ?? null, side, mm(o.width), mm(o.height), r3(o.width * o.height), o.door ?? null, o.wall + 1, HOW(o), ...place(lv, at)]);
-      else windows.push([lv.name, o.tag ?? null, side, mm(o.width), mm(o.height), mm(o.sill ?? 0), r3(o.width * o.height), o.wall + 1, HOW(o), ...place(lv, at)]);
+      if (isDoor(o)) doors.push([lv.name, o.tag ?? null, side, mm(o.width), mm(o.height), r3(o.width * o.height), o.door ?? null, o.wall + 1, HOW(o) + UP(o), ...place(lv, at)]);
+      else windows.push([lv.name, o.tag ?? null, side, mm(o.width), mm(o.height), mm(o.sill ?? 0), r3(o.width * o.height), o.wall + 1, HOW(o) + UP(o), ...place(lv, at)]);
     }
   }
   const sum = (rows: Row[], i: number) => ({ sum: r3(rows.reduce((s, r) => s + (r[i] as number), 0)) });
@@ -49,7 +50,7 @@ export function tablesOf(b: Building): Table[] {
   const from = b.source ? `Read on ${b.source.read} by Model Shop ${b.source.app}, ${b.source.ai ? 'with an AI model' : 'with no AI'}, from the ${b.source.type ?? 'PDF'} with SHA-256 ${b.source.file}.` : 'Built from typed measurements, not read from a drawing.';
   return [
     { name: 'About', widths: [24, 100], rows: [['Building', b.name], ['Where it comes from', from], ['Units', 'Metres, square metres and cubic metres. Thicknesses, widths, heights and sills are in millimetres.'], [null, null], ...RULES_OF.map(([k, v]): Row => [k, v])] },
-    { name: 'Floors', widths: [28, 12, 12, 10, 10, 8, 10], head: ['Floor', 'Area, m²', 'Room area, m²', 'Rooms', 'Height, m', 'PDF page', 'Sheet'], rows: floors, total: total(floors, 7, 1, 2, 3) },
+    { name: 'Floors', widths: [28, 12, 12, 10, 10, 15, 8, 10], head: ['Floor', 'Area, m²', 'Room area, m²', 'Rooms', 'Height, m', 'Height assumed', 'PDF page', 'Sheet'], rows: floors, total: total(floors, 8, 1, 2, 3) },
     { name: 'Rooms', widths: [28, 10, 24, 10, 10, 10, 11, 30, ...WIDE], head: ['Floor', 'Number', 'Name', 'Area, m²', 'Edge, m', 'Height, m', 'Volume, m³', 'To check', ...PLACE], rows: rooms, total: total(rooms, 12, 3, 6) },
     { name: 'Wall types', widths: [12, 14, 10, 12, 14, 14, 12], head: ['Side', 'Thickness, mm', 'Walls', 'Length, m', 'Full area, m²', 'Net area, m²', 'Volume, m³'], rows: kinds, total: total(kinds, 7, 2, 3, 4, 5, 6) },
     { name: 'Walls', widths: [28, 8, 10, 12, 10, 12, 14, 12, 12, 34, ...WIDE], head: ['Floor', 'Wall', 'Side', 'Thickness, mm', 'Length, m', 'Full area, m²', 'Doors and windows, m²', 'Net area, m²', 'Volume, m³', 'How it was found', ...PLACE], rows: walls, total: total(walls, 14, 4, 5, 6, 7, 8) },
