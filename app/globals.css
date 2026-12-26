@@ -253,6 +253,42 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .plan { overflow: auto; background: var(--well); overscroll-behavior: contain; }
 .plan svg { display: block; user-select: none; }
 .plan text { font-size: 13px; fill: var(--ink); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.plan .part { stroke: transparent; cursor: pointer; }
+.plan .part:hover { stroke: color-mix(in srgb, var(--accent) 45%, transparent); }
+.plan .part[data-on] { stroke: #e0a800; }
+/* the drawing itself: always light paper, so its colours do not follow the theme */
+.sheet { --c-wall: #14594a; --c-door: #b4531c; --c-window: #2a63ad; --c-check: #ffd400; --c-ink: #161817; }
+.sheet image { filter: none; }
+.sheet svg { touch-action: pan-x pan-y; }
+.sheet [data-part] { outline: none; cursor: pointer; }
+.sheet .hit { stroke: transparent; fill: transparent; }
+.sheet .ink { stroke: var(--c-wall); opacity: 0.55; }
+.sheet [data-kind="door"] .ink { stroke: var(--c-door); opacity: 0.8; }
+.sheet [data-kind="window"] .ink { stroke: var(--c-window); opacity: 0.8; }
+.sheet [data-kind="maybe"] .ink { stroke: var(--c-ink); opacity: 0.35; stroke-dasharray: 5 4; }
+.sheet [data-check] .ink { stroke: var(--c-check); opacity: 0.85; }
+.sheet [data-part]:hover .ink { opacity: 1; }
+.sheet .around { stroke: var(--c-ink); opacity: 0.8; pointer-events: none; }
+.sheet [data-part]:focus-visible .hit { stroke: color-mix(in srgb, var(--c-wall) 30%, transparent); }
+.sheet [data-grip] { cursor: grab; touch-action: none; }
+.sheet .grip { fill: #fff; stroke: var(--c-ink); stroke-width: 2; }
+.sheet [data-part][data-on] { cursor: move; touch-action: none; }
+.sheet[data-tool] svg { cursor: crosshair; touch-action: none; }
+.sheet[data-tool] :is([data-part], [data-grip]) { cursor: crosshair; }
+.sheet .new line { stroke: var(--c-ink); }
+.sheet .new text { fill: var(--c-ink); stroke: #fff; stroke-width: 4; paint-order: stroke; }
+.key { white-space: nowrap; }
+.key i { display: inline-block; width: 14px; height: 6px; margin: 0 5px 2px 8px; background: #14594a; }
+.key i[data-kind="door"] { background: #b4531c; } .key i[data-kind="window"] { background: #2a63ad; } .key i[data-kind="check"] { background: #ffd400; box-shadow: 0 0 0 1px var(--edge); }
+.fixbar { padding-bottom: 0; }
+.metres { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-2); }
+.metres input { width: 68px; min-height: 34px; padding: 0 8px; border: 1px solid var(--edge); border-radius: var(--r); background: var(--sheet); color: var(--ink); font-variant-numeric: tabular-nums; }
+.hint.first { margin-top: 0; }
+.checks { margin: 4px -10px 0; padding: 0; list-style: none; }
+.checks button { display: flex; justify-content: space-between; gap: 12px; width: 100%; min-height: 34px; align-items: center; padding: 4px 10px; background: none; border: 0; border-radius: var(--r); text-align: left; font-size: 14px; }
+.checks button:hover { background: var(--well); }
+.checks button[aria-pressed="true"] { background: var(--mark); color: var(--on-mark); }
+@media (max-width: 899px) { .checks button, .metres input { min-height: 44px; } .metres input { font-size: 16px; } }
 .plan .no { font-weight: 600; }
 .plan .space { fill: var(--sheet); cursor: pointer; }
 .plan [data-room] { outline: none; }

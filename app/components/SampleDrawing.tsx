@@ -24,7 +24,7 @@ export default function SampleDrawing({ shown, onBuilding }: { shown: boolean; o
         <p className="hint" aria-live="polite">
           In the viewer now: a two-storey clinic, read from <a className="linkish" href={`${FILES}/input.pdf`} target="_blank" rel="noreferrer">its drawing set (PDF)</a> on {READ_ON}.
           No AI took part: walls, doors and windows were measured from the drawing&apos;s own lines, and furniture was left out.
-          Check it against the plan: <a className="linkish" href={`${FILES}/check-0.jpg`} target="_blank" rel="noreferrer">ground floor</a>, <a className="linkish" href={`${FILES}/check-1.jpg`} target="_blank" rel="noreferrer">first floor</a> (blue walls, orange doors, purple windows).
+          Press <b>Drawing</b> under the view to see what was read lying over the plan, and to correct it.
           We made this drawing ourselves and it is a clean one; real drawing sets are harder.
         </p>
       )}

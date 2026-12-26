@@ -90,7 +90,7 @@ def build(b):
         """Where a wall, door or window was read: how, how surely, the page and the place on the paper, the file and the app."""
         if not mark or not mark.get('from'):
             return
-        s, props = lv.get('sheet'), {'ReadFrom': READ.get(mark['from'], mark['from']), 'Confidence': 'Sure' if mark.get('sure') else 'To check'}
+        s, props = lv.get('sheet'), {'ReadFrom': READ.get(mark['from'], mark['from']), 'Confidence': 'Checked by a person' if mark.get('checked') else 'Sure' if mark.get('sure') else 'To check'}
         if s:
             x, y = ((a[i] + z[i]) / 2 for i in (0, 1))
             props |= {'Page': s['page'], **({'Sheet': s['name']} if s.get('name') else {}),

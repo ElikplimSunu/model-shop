@@ -4,7 +4,7 @@
 export type Point = [number, number]; // plan coordinates in metres: x to the right, y up the sheet (north)
 
 /** Where a part of a reading comes from, and whether more than one sign says it is there. Parts a person typed carry none. */
-export type Mark = { from: 'lines' | 'ai' | 'tag' | 'you'; sure: boolean };
+export type Mark = { from: 'lines' | 'ai' | 'tag' | 'you'; sure: boolean; checked?: true }; // checked: a person looked at it on the drawing and kept it, or put it there
 
 export type Opening = Partial<Mark> & {
   wall: number; // index: outline edges first (edge i runs from outline[i] to outline[i + 1]), then interior walls
@@ -149,6 +149,8 @@ export function problems(b: Building): string[] {
     (lv.walls ?? []).forEach((w, wi) => {
       if (w.length > 4 || (w.length >= 3 && !(Number.isFinite(w[2]) && w[2]! > 0))) out.push(`${where}, inside wall ${wi + 1}: the third number is its thickness, a positive number of metres.`);
     });
+    if (lv.maybe !== undefined && !(Array.isArray(lv.maybe) && lv.maybe.every((w) => Array.isArray(w) && w.length === 3 && [...(w[0] ?? []), ...(w[1] ?? []), w[2]].every(Number.isFinite)))) out.push(`${where}: maybe must be a list of [[x, y], [x, y], thickness], in metres.`);
+    if (lv.sheet !== undefined && !(lv.sheet && [...(lv.sheet.size ?? []), ...(lv.sheet.at ?? []), lv.sheet.scale, lv.sheet.picture].filter(Number.isFinite).length === 6 && lv.sheet.scale > 0)) out.push(`${where}: sheet says where the plan is on the drawing; leave it as it was read, or take it out.`);
     const walls = wallsOf(lv);
     (lv.openings ?? []).forEach((o, oi) => {
       const w = walls[o.wall];

@@ -107,3 +107,22 @@ test('the server looks for old drawings when it starts and then every hour, and 
   vi.useRealTimers();
   vi.doUnmock('@/lib/drawings');
 });
+
+test('a correction is saved beside what was read, and what was read can always be had back', async () => {
+  const id = drawing(at(1, 7)), file = (f: string) => path.join(jobs, id, f);
+  const b = { name: 'First', wallThickness: 0.2, levels: [{ name: 'Ground', height: 3, outline: [[0, 0], [5, 0], [5, 4]] }] };
+  writeFileSync(file('building.json'), JSON.stringify(b));
+  const save = (body: string, which = id) => api.POST(new Request(`http://127.0.0.1/api/read-drawing?id=${which}&action=save`, { method: 'POST', body }));
+  const get = async (q: string) => (await api.GET(new Request(`http://127.0.0.1/api/read-drawing?id=${id}${q}`))).json();
+  expect(await get('&file=read')).toEqual(b);
+  for (const name of ['Second', 'Third']) expect((await save(JSON.stringify({ ...b, name }))).status).toBe(200);
+  expect((await get('')).building.name).toBe('Third'); // what opens next time
+  expect(await get('&file=read')).toEqual(b);
+  for (const bad of ['', '{', 'null', '[]', '{"levels":[{}]}', '{"levels":[null]}', JSON.stringify({ ...b, levels: [] })]) expect((await save(bad)).status).toBe(400);
+  expect((await get('')).building.name).toBe('Third'); // a bad one changes nothing
+  expect((await save(JSON.stringify(b), at(1, 8))).status).toBe(404);
+  const going = drawing(at(1, 9), { done: false });
+  expect((await save(JSON.stringify(b), going)).status).toBe(409);
+  await lib.remove(id); await lib.remove(going);
+  expect(existsSync(file(''))).toBe(false);
+});

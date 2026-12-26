@@ -1,0 +1,75 @@
+import { readFileSync } from 'node:fs';
+import { expect, test } from 'vitest';
+import { problems, wallsOf, type Building, type Point } from './building.ts';
+import { accept, addOpening, addWall, along, ends, exists, moveWall, partAt, remove, setOpening, snap, toCheck, why, floorsOf } from './edit.ts';
+import { roomsOf } from './rooms.ts';
+
+const read = JSON.parse(readFileSync('public/samples/clinic-drawing/building.json', 'utf8')) as Building;
+const mid = ({ from, to }: { from: Point; to: Point }): Point => [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+const lv = (b: Building) => b.levels[0];
+const places = (b: Building, level = 0) => (b.levels[level].openings ?? []).map((_, i) => mid(ends(b.levels[level], { level, kind: 'opening', i })).map((v) => v.toFixed(2)).join()).sort();
+
+test('a wall and a door taken out of the demo reading and put back are where the exact numbers say', () => {
+  const n = lv(read).outline.length, doors = lv(read).openings!, i = doors.findIndex((o) => o.kind === 'door' && o.wall >= n && doors.filter((p) => p.wall === o.wall).length === 1);
+  const wall = { level: 0, kind: 'wall' as const, i: doors[i].wall }, was = ends(lv(read), wall), door = mid(ends(lv(read), { level: 0, kind: 'opening', i }));
+  const rooms = roomsOf(read, lv(read)).map((r) => r.area.toFixed(1)).sort();
+  const cut = remove(read, wall);
+  expect(lv(cut).walls).toHaveLength(lv(read).walls!.length - 1);
+  expect(places(cut)).toEqual(places(read).filter((p) => p !== door.map((v) => v.toFixed(2)).join())); // every other door and window stays where it was
+  expect(problems(cut)).toEqual([]);
+  // drawn back by hand, a few centimetres off at both ends
+  const from = snap(lv(cut), [was.from[0] + 0.04, was.from[1] - 0.05]), to = snap(lv(cut), [was.to[0] - 0.03, was.to[1] + 0.06], from);
+  const back = addOpening(addWall(cut, 0, from, to, wallsOf(lv(read))[wall.i].thickness), 0, 'door', [door[0] + 0.03, door[1] + 0.02]);
+  const [now, put] = [lv(back).walls!.at(-1)!, lv(back).openings!.at(-1)!];
+  for (const [a, z] of [[now[0], was.from], [now[1], was.to], [mid(ends(lv(back), { level: 0, kind: 'opening', i: lv(back).openings!.length - 1 })), door]]) expect(Math.hypot(a[0] - z[0], a[1] - z[1])).toBeLessThan(0.14); // a drawn wall ends on the middle line of the wall it meets, a read one on its face, 0.125 m apart
+  const w = wallsOf(lv(read))[wall.i];
+  for (const p of now.slice(0, 2) as Point[]) expect(along(w, p).off).toBeLessThan(0.05); // and it lies on the same line
+  expect(put.wall).toBe(wallsOf(lv(back)).length - 1);
+  expect(problems(back)).toEqual([]);
+  const again = roomsOf(back, lv(back)).map((r) => r.area).sort((a, z) => a - z);
+  expect(again).toHaveLength(rooms.length);
+  rooms.map(Number).sort((a, z) => a - z).forEach((a, j) => expect(Math.abs(again[j] - a)).toBeLessThan(0.6)); // drawn 4 cm to one side, along 11.75 m
+});
+
+test('no correction moves another door or window, or breaks the building', () => {
+  read.levels.forEach((l, level) => wallsOf(l).forEach((w, i) => {
+    const L = w.length, n: Point = [-(w.to[1] - w.from[1]) / L * 0.1, (w.to[0] - w.from[0]) / L * 0.1], by = (p: Point): Point => [p[0] + n[0], p[1] + n[1]];
+    const moved = moveWall(read, { level, kind: 'wall', i }, by(w.from), by(w.to));
+    expect(problems(moved)).toEqual([]);
+    expect(moved.levels[level].openings).toHaveLength(l.openings!.length);
+    l.openings!.forEach((o, j) => { // on other walls they stay; on this one they go with it
+      const [a, z] = [mid(ends(l, { level, kind: 'opening', i: j })), mid(ends(moved.levels[level], { level, kind: 'opening', i: j }))];
+      expect(Math.hypot(z[0] - a[0], z[1] - a[1])).toBeLessThan(o.wall === i ? 0.13 : 0.06);
+    });
+    expect(roomsOf(moved, moved.levels[level]).length).toBe(roomsOf(read, l).length); // walls that met it still do
+  }));
+});
+
+test('accepting, deleting and bringing back lines', () => {
+  const doubt = structuredClone(read);
+  lv(doubt).walls![1][3] = { from: 'lines', sure: false };
+  lv(doubt).openings![0] = { ...lv(doubt).openings![0], sure: false, from: 'lines' };
+  lv(doubt).maybe = [[[1, 1], [3, 1], 0.1]];
+  const frozen = JSON.stringify(doubt), list = toCheck(lv(doubt), 0);
+  expect(list.map((p) => p.kind)).toEqual(['wall', 'opening']);
+  expect(why(lv(doubt), list[0])).toMatch(/little else/);
+  const ok = accept(accept(doubt, list[0]), list[1]);
+  expect(toCheck(lv(ok), 0)).toEqual([]);
+  expect(lv(ok).walls![1][3]).toEqual({ from: 'lines', sure: true, checked: true });
+  const built = accept(ok, { level: 0, kind: 'maybe', i: 0 });
+  expect(lv(built).maybe).toEqual([]);
+  expect(lv(built).walls!.at(-1)!.slice(0, 3)).toEqual([[1, 1], [3, 1], 0.1]);
+  expect(remove(doubt, { level: 0, kind: 'wall', i: 0 })).toEqual(doubt); // an outside wall holds the floor together
+  expect(lv(setOpening(doubt, list[1], { at: 99 })).openings![0].at).toBeGreaterThan(0);
+  expect(problems(setOpening(doubt, list[1], { at: 99, width: 99 }))).toEqual([]);
+  expect(exists(built, { level: 0, kind: 'maybe', i: 0 })).toBe(false);
+  expect(JSON.stringify(doubt)).toBe(frozen); // what undo goes back to is never touched
+});
+
+test('a click in 3D finds what stands there', () => {
+  read.levels.forEach((l, level) => {
+    l.openings!.forEach((o, i) => expect(partAt(read, mid(ends(l, { level, kind: 'opening', i })), floorsOf(read)[level] + (o.sill ?? 0) + o.height / 2)).toEqual({ level, kind: 'opening', i }));
+    expect(partAt(read, l.outline[0], floorsOf(read)[level] + l.height - 0.05)).toMatchObject({ level, kind: 'wall' });
+  });
+  expect(partAt(read, [-50, 0], 1)).toBeNull();
+});
