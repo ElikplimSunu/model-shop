@@ -144,6 +144,8 @@ def build(b):
         s, props = lv.get('sheet'), {'ReadFrom': READ.get(mark['from'], mark['from']), 'Confidence': 'Checked by a person' if mark.get('checked') else 'Sure' if mark.get('sure') else 'To check'}
         if s:
             x, y = ((a[i] + z[i]) / 2 for i in (0, 1))
+            lean = math.radians(s['paper'].get('turn', 0))  # a plan drawn at an angle on its sheet
+            x, y = x * math.cos(lean) - y * math.sin(lean), x * math.sin(lean) + y * math.cos(lean)
             props |= {'Page': s['page'], **({'Sheet': s['name']} if s.get('name') else {}),
                       'PlaceOnPaper': f"{s['paper']['at'][0] + x * s['paper']['scale']:.0f} mm from the left, {s['paper']['at'][1] - y * s['paper']['scale']:.0f} mm from the top"}
         if src:

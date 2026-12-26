@@ -352,9 +352,8 @@ def uneven(outline, bands, t):
     return moved, [round(s, 3) for s in sides]
 
 
-def read(page, box, X0, Y0, ppm, span=None):
-    """The floor as the reader's level (outline, walls, openings), the outside wall's thickness, and what is doubtful.
-    span: the outermost grid lines (left, bottom, right, top), read from the drawing's text, to check the outline against."""
+def outside(page, box, X0, Y0, ppm):
+    """The first look at a plan: its door swings, its dark lines, all its lines, the pairs of them that may be walls, and the building's outer face, or None."""
     sw = swings(page, box, X0, Y0, ppm)
     segs = [s for s in pdf_walls.strokes(page, box, X0, Y0, ppm) if not is_leaf(s[0], s[1], sw)]
     glass = pdf_walls.strokes(page, box, X0, Y0, ppm, colours=lambda c: True)  # glass is often drawn in a colour; walls are not
@@ -363,6 +362,26 @@ def read(page, box, X0, Y0, ppm, span=None):
         face = find_outline(pairs + [b[:3] for b in bridges(pairs, find_doors(sw, pairs, segs)[0], glass)])
         if face:
             break
+    return sw, segs, glass, pairs, face
+
+
+def clusters(page, box, ppm):
+    """Where walls hang together on a sheet with no grid to say it: the bounds of each group at least 3 m wide and deep, in metres
+    from the sheet's top left corner, y up."""
+    for least in (pdf_walls.MIN_W, 0):
+        pairs = [LineString(w[:2]).buffer(1) for w in pdf_walls.pair_walls(pdf_walls.strokes(page, box, 0, 0, ppm), min_w=least)]
+        groups = unary_union(pairs) if pairs else Polygon()
+        out = [g.buffer(-1).bounds for g in getattr(groups, 'geoms', [groups]) if not g.buffer(-1).is_empty]
+        out = [b for b in out if b[2] - b[0] >= 3 and b[3] - b[1] >= 3]
+        if out:
+            return out
+    return []
+
+
+def read(page, box, X0, Y0, ppm, span=None):
+    """The floor as the reader's level (outline, walls, openings), the outside wall's thickness, and what is doubtful.
+    span: the outermost grid lines (left, bottom, right, top), read from the drawing's text, to check the outline against."""
+    sw, segs, glass, pairs, face = outside(page, box, X0, Y0, ppm)
     # a DXF says which lines lie on a layer named for walls. Its word is taken only when those lines alone close the same outside
     named = [w[:3] for w in pdf_walls.pair_walls(pdf_walls.strokes(page, box, X0, Y0, ppm, tag='Wall'), min_w=0)]
     own = named and find_outline(named + [b[:3] for b in bridges(named, find_doors(sw, named, segs)[0], glass)])

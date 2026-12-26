@@ -1,5 +1,5 @@
 // What changed between two issues of a drawing set: two readings laid on each other by their grid letters, wall by wall.
-import { wallsOf, type Building, type Level, type Opening, type Point } from './building.ts';
+import { onPaper, wallsOf, type Building, type Level, type Opening, type Point } from './building.ts';
 import type { Cell, Table } from './xlsx.ts';
 
 type Line = { from: Point; to: Point };
@@ -145,7 +145,7 @@ export function changeTable(b: Building, { changes, notes }: Comparison, against
   const rows = changes.map((c): Cell[] => {
     const lv = b.levels[c.level], sheet = lv.sheet, line = c.now ?? c.was, at = line && middle(line);
     return [lv.name, c.what[0].toUpperCase() + c.what.slice(1), c.kind[0].toUpperCase() + c.kind.slice(1), c.text, sheet?.page ?? null, sheet?.name ?? null,
-      sheet && at ? Math.round(sheet.paper.at[0] + at[0] * sheet.paper.scale) : null, sheet && at ? Math.round(sheet.paper.at[1] - at[1] * sheet.paper.scale) : null];
+      ...(sheet && at ? onPaper(sheet, at) : [null, null])];
   });
   return [
     { name: 'Changes', widths: [28, 10, 10, 60, 8, 10, 14, 14], head, rows },
