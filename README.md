@@ -383,7 +383,9 @@ The 0.61 is from the first version of the rules, the only one those ten floors w
 
 **How far to trust "sure".** On all 12 of those floors, 293 of the 313 parts marked sure were right (94%), against 69 of the 136 walls marked in doubt (51%). Of 199 pairs of lines left out, 35 were walls after all. The rules were written with these floors in view, so expect less on another office's drawings.
 
-**A benchmark anyone can check.** The office drawings are private, so [benchmark/](benchmark/README.md) holds 56 made-up ones in seven drawing styles, with exact answers and one command that scores any reader. They are easier than real drawings: ours scores 0.97 there.
+**Printed in layer colours.** Some offices print each layer in its own colour, all in one line weight, so the walls may be pale grey or yellow. When the dark lines make no walls, the reader looks for the colour whose pairs of lines have one thickness over the most metres and have door swings standing in them. On the first real set of this kind it found a first draft of three floors, with most rooms named, but only part of the walls and few doors.
+
+**A benchmark anyone can check.** The office drawings are private, so [benchmark/](benchmark/README.md) holds 64 made-up ones in eight drawing styles, with exact answers and one command that scores any reader. They are easier than real drawings: ours scores 0.97 there.
 
 On real plans it finds most walls, but misses about a third of the doors, and still takes some ramps, desks and wall finishes for walls. Use it for clean drawings or as a first draft, and check it. The answers it is scored against were checked by hand, but first drafted with Claude's help.
 
@@ -581,7 +583,7 @@ tools/scale.py                  The scale of a plan, measured two ways, in metri
 tools/dxf_sheets.py             A DXF laid out as PDF pages, with its wall layers marked; tools/test_dxf.py checks it against the same buildings as PDFs
 tools/schedules.py              Door and window tags on a plan, and the schedules with their sizes
 tools/pdf_walls.py              Walls measured from the drawing's own lines, with a self-check
-benchmark/                      Made-up drawings in seven styles with exact answers, and our reader's results
+benchmark/                      Made-up drawings in eight styles with exact answers, and our reader's results
 lib/quantities.ts               The building counted and measured, as tables; lib/xlsx.ts writes them as a spreadsheet
 lib/compare.ts                  What changed between two issues of a drawing set
 lib/walk.ts                     Walking through a building: what stops a person, stairs, and the open floor above them
