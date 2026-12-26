@@ -46,7 +46,7 @@ export function tablesOf(b: Building): Table[] {
   const sum = (rows: Row[], i: number) => ({ sum: r3(rows.reduce((s, r) => s + (r[i] as number), 0)) });
   const kinds = [...types.values()].sort((a, z) => z.side.localeCompare(a.side) || z.t - a.t).map((k): Row => [k.side, k.t, k.n, r3(k.length), r3(k.full), r3(k.net), r3(k.volume)]);
   const total = (rows: Row[], width: number, ...cols: number[]): Cell[] => Array.from({ length: width }, (_, i) => (i === 0 ? 'Total' : cols.includes(i) ? sum(rows, i) : null));
-  const from = b.source ? `Read on ${b.source.read} by Model Shop ${b.source.app}, ${b.source.ai ? 'with an AI model' : 'with no AI'}, from the PDF with SHA-256 ${b.source.file}.` : 'Built from typed measurements, not read from a drawing.';
+  const from = b.source ? `Read on ${b.source.read} by Model Shop ${b.source.app}, ${b.source.ai ? 'with an AI model' : 'with no AI'}, from the ${b.source.type ?? 'PDF'} with SHA-256 ${b.source.file}.` : 'Built from typed measurements, not read from a drawing.';
   return [
     { name: 'About', widths: [24, 100], rows: [['Building', b.name], ['Where it comes from', from], ['Units', 'Metres, square metres and cubic metres. Thicknesses, widths, heights and sills are in millimetres.'], [null, null], ...RULES_OF.map(([k, v]): Row => [k, v])] },
     { name: 'Floors', widths: [28, 12, 12, 10, 10, 8, 10], head: ['Floor', 'Area, m²', 'Room area, m²', 'Rooms', 'Height, m', 'PDF page', 'Sheet'], rows: floors, total: total(floors, 7, 1, 2, 3) },

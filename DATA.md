@@ -8,14 +8,14 @@ Written for the person who has to approve this app for a company's drawings. It 
 |---|---|---|
 | Sent | A picture of every page, 1,200 pixels on its longest side. Then, for each floor you choose, a larger picture, its grid positions, the short tags on the plan and the text of up to three legend or schedule pages | Nothing |
 | To | Claude (`claude-opus-5-5`), through Anthropic's API, with your key. `DRAWING_MODELS` can give some or all of it to a model server of your own instead | Nobody |
-| Not sent | The PDF file and its name | Everything stays |
+| Not sent | The drawing file and its name | Everything stays |
 | Cost | A few cents to sort the pages, about $0.50 a floor | Free |
 | Result | Walls, doors, windows, furniture | Walls, doors and windows, with more to correct ([scores](README.md#reading-a-floor-with-no-ai)) |
-| Works on | CAD PDFs with their dimensions as text | Only those whose grid bubbles and floor plan titles are text too: two of the seven real sets we tried. On the others it stops and says so |
+| Works on | DXF files, and CAD PDFs with their dimensions as text | Only those whose grid bubbles and floor plan titles are text too: two of the seven real sets we tried. On the others it stops and says so |
 
 **How long Anthropic keeps it.** Up to 30 days for an ordinary API account, and up to 2 years for content flagged as breaking its usage policy ([its retention policy](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data)). It says it does not train models on it without your express permission, and that keeping nothing at all is a separate arrangement to ask for ([its API page](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention)). Its own API offers processing in the US or worldwide, not in the EU or the UK only ([data residency](https://platform.claude.com/docs/en/manage-claude/data-residency)). Those are Anthropic's terms, read in December 2026: check them, and your contract, before you rely on them.
 
-**What stays on the computer that runs the app.** The PDF, the check pictures and the building, in a folder per drawing under `.drawings/`. The page lists them, with what was sent to whom. They stay until you delete them there, or for the number of days in `DRAWINGS_KEEP_DAYS` if you set it. Deleting removes the whole folder, not to the bin. It does not reach what was already sent to a model, files you downloaded, or backups of the computer (Time Machine, for example). The files are not encrypted by the app.
+**What stays on the computer that runs the app.** The drawing file, the check pictures and the building, in a folder per drawing under `.drawings/`. The page lists them, with what was sent to whom. They stay until you delete them there, or for the number of days in `DRAWINGS_KEEP_DAYS` if you set it. Deleting removes the whole folder, not to the bin. It does not reach what was already sent to a model, files you downloaded, or backups of the computer (Time Machine, for example). The files are not encrypted by the app.
 
 **How the no-AI way is kept honest.** The reader is started without a model and without a key. A test on every pull request reads a two-storey set with the network shut and fails if anything tries to connect. The first run on a new computer does download the Python packages the reader is made of; nothing about a drawing is in those requests.
 
@@ -36,4 +36,4 @@ The site at https://elikplimsunu.github.io/model-shop/ is plain files on GitHub 
 
 ## Not there yet
 
-No sign-in, no record of who did what, and no protection against a PDF made to attack the reader. The app listens only to the computer it runs on for that reason. See the [open issues](https://github.com/ElikplimSunu/model-shop/milestones) under Ready for an organization.
+No sign-in and no record of who did what. The app listens only to the computer it runs on for that reason. See the [open issues](https://github.com/ElikplimSunu/model-shop/milestones) under Ready for an organization.
