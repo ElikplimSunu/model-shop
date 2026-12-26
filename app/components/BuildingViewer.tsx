@@ -6,6 +6,7 @@ import { ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import type { Change } from '@/lib/compare';
+import type { Extra } from '@/lib/ifc';
 import FloorPlan, { keyOf, titleOf, type Picked } from './FloorPlan';
 import { Studio, useDark } from './ModelViewer';
 import SheetView, { nextAfter, type Tool } from './SheetView';
@@ -191,7 +192,7 @@ function Metres({ label, value, onSet }: { label: string; value: number; onSet: 
 
 const TOOLS = { wall: 'Drag from one end of the wall to the other. It jumps to walls close by.', door: 'Click on a wall where the door is.', window: 'Click on a wall where the window is.' };
 
-export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, comparing, onNorth }: { b: Building; reading: Reading | null; comparing?: { changes: Change[]; on?: Change } | null; onNorth: (degrees: number) => void } & Look & Above) {
+export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, comparing, onNorth, without = [] }: { b: Building; without?: Extra[];  reading: Reading | null; comparing?: { changes: Change[]; on?: Change } | null; onNorth: (degrees: number) => void } & Look & Above) {
   const [tool, setTool] = useState<Tool>(null);
   const part = reading && exists(b, reading.part) ? reading.part : null, sheet = reading && plan !== null ? b.levels[plan].sheet : undefined;
   const onSheet = !!sheet && reading!.onSheet, anySheet = !!reading && b.levels.some((lv) => lv.sheet);
@@ -259,7 +260,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
   const downloadIfc = async () => {
     setIfc('busy');
     try {
-      const res = await fetch('/api/building-ifc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+      const res = await fetch(`/api/building-ifc?without=${without.join()}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `The IFC writer answered ${res.status}.`);
       save(await res.blob(), 'ifc');
       setIfc(null);
@@ -323,7 +324,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
             {(here.kind === 'maybe' || !mark?.checked) && <button type="button" onClick={() => settle(accept(b, here))}>{here.kind === 'maybe' ? 'It is a wall' : 'It is right'}</button>}
             {!outer && <button type="button" onClick={() => settle(remove(b, here))}>Delete</button>}
             {here.kind === 'opening' && <Metres label="Width" value={b.levels[here.level].openings![here.i].width} onSet={(width) => reading!.onEdit(setOpening(b, here, { width }))} />}
-            {here.kind === 'wall' && !outer && <Metres label="Thickness" value={wallsOf(b.levels[here.level])[here.i].thickness ?? b.wallThickness} onSet={(t) => reading!.onEdit(setThickness(b, here, t))} />}
+            {here.kind === 'wall' && <Metres label="Thickness" value={wallsOf(b.levels[here.level])[here.i].thickness ?? b.wallThickness} onSet={(t) => reading!.onEdit(setThickness(b, here, t))} />}
             {!onSheet && anySheet && b.levels[here.level].sheet && <button type="button" onClick={() => { setPlan(here.level); reading!.setOnSheet(true); }}>See it on the drawing</button>}
           </> : (
             <span className="pair" role="group" aria-label="Draw what is missing">
@@ -376,7 +377,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
             title="Quantities for a spreadsheet: floors, rooms, walls by type, doors and windows, each with its measuring rule and where it was drawn.">.xlsx</button>
           {!STATIC && ( /* the IFC is written by the server; the static copy has none */
             <button type="button" aria-label="Download .ifc" onClick={downloadIfc} disabled={ifc === 'busy'}
-              title="For Revit: storeys, walls with their thickness, doors, windows, floors, roof, rooms and grid lines. No furniture, stairs, parapet, site or colours.">
+              title="For Revit: storeys, walls with their thickness, doors, windows, floors, roof, rooms and grid lines, and what is ticked under What goes into the .ifc file.">
               {ifc === 'busy' ? 'Making .ifc…' : '.ifc'}
             </button>
           )}

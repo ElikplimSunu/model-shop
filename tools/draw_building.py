@@ -32,7 +32,7 @@ LEFT, TOP, AWAY, BUBBLE = 25 * mm, 30 * mm, 42 * mm, 5 * mm  # the bubbles' dist
 
 def walls_of(b, lv):
     o = lv['outline']
-    return [(o[i], o[(i + 1) % len(o)], b['wallThickness']) for i in range(len(o))] + [(w[0], w[1], w[2] if len(w) > 2 else b['wallThickness']) for w in lv.get('walls') or []]
+    return [(o[i], o[(i + 1) % len(o)], (lv.get('sides') or {i: b['wallThickness']})[i]) for i in range(len(o))] + [(w[0], w[1], w[2] if len(w) > 2 else b['wallThickness']) for w in lv.get('walls') or []]
 
 
 def along(a, z):

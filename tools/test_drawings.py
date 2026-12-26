@@ -185,6 +185,31 @@ with tempfile.TemporaryDirectory() as d:
     assert all(m == {'from': 'lines', 'sure': True} for m in marks), marks  # a clean drawing: everything has a second sign
     print('ok  ten walls at random, each traced back to its lines on the paper and on the picture; every part says how it was found')
 
+    # few wall types, however rough the lines: every wall drawn up to 4 mm too thick or thin, and one floor with a thick wall on one side
+    # and a thin one on another. The list of types must be the one the building was given, and each outside wall must have its own
+    for uneven in (False, True):
+        rough = json.loads(json.dumps(b))
+        given = [0.25] * 6
+        if uneven:
+            given[1], given[4] = 0.35, 0.15
+        for lv in rough['levels']:
+            lv['sides'] = [round(t + rnd.uniform(-0.004, 0.004), 4) for t in given]
+            lv['walls'] = [[*w[:2], round(w[2] + rnd.uniform(-0.004, 0.004), 4)] for w in lv['walls']]
+            for k in ('rooms', 'fixtures'):
+                lv.pop(k, None)
+        one = Path(d) / f'rough-{uneven}'; one.mkdir()
+        draw_building.draw(rough, one / 'input.pdf')
+        rd.run(rd.Job(one, cap=0), argparse.Namespace(boxes=None, only=None, stop_after=None, yes=True, cap=0, lines=True))
+        back = json.loads((one / 'building.json').read_text())
+        types = {round(w[2] * 1000) for lv in back['levels'] for w in lv['walls']} | {round(t * 1000) for lv in back['levels'] for t in lv.get('sides') or [back['wallThickness']]}
+        want = {round(w[2] * 1000) for lv in b['levels'] for w in lv['walls']} | {round(t * 1000) for t in given}
+        assert len(types) == len(want) and all(min(abs(t - v) for v in want) <= 4 for t in types), (types, want)
+        for lv in back['levels']:
+            sides = lv.get('sides') or [back['wallThickness']] * 6
+            assert all(abs(s - g) < 0.006 for s, g in zip(sides, reversed(given), strict=True)), (sides, given)  # the reader goes round the other way
+            assert all(math.dist(p, q) < 0.01 for p, q in zip(lv['outline'], alone['levels'][0]['outline'], strict=True)), lv['outline']  # the middles, as on the clean drawing
+        print(f"ok  lines up to 4 mm off, {'outside walls of three thicknesses' if uneven else 'one outside wall type'}: {len(types)} wall types, as drawn ({', '.join(map(str, sorted(types)))} mm)")
+
     # a harder set of doors: one slides, one folds, one has a tag the schedule does not list, and the schedule makes D3 wider than drawn
     odd = json.loads(json.dumps(b)); odd['levels'] = odd['levels'][:1]
     doors = [o for o in odd['levels'][0]['openings'] if o['kind'] == 'door']

@@ -4,18 +4,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { problems, type Building } from '@/lib/building';
 import { standing } from '@/lib/accept';
-import { withRooms } from '@/lib/rooms';
+import { EXTRAS, forIfc, type Extra } from '@/lib/ifc';
 import { own } from '@/lib/guard';
 
 // A building's numbers to an IFC2X3 file for Revit, with tools/to_ifc.py (IfcOpenShell, run by uv). Free, on this Mac.
-// POST  body: the building as JSON  ->  the .ifc file, or { error } in plain words
+// POST  ?without=furniture,site  the parts of lib/ifc.ts to leave out
+//       body: the building as JSON  ->  the .ifc file, or { error } in plain words
 export const dynamic = 'force-dynamic';
 
 const MAX_BYTES = 5 * 1024 * 1024; // a 12-floor drawing reading is 90 KB
 const SCRIPT = path.join(process.cwd(), 'tools', 'to_ifc.py');
 
 export const POST = own(async (req: Request) => {
-  const text = await req.text();
+  const text = await req.text(), without = (new URL(req.url).searchParams.get('without') ?? '').split(',').filter((x): x is Extra => Object.hasOwn(EXTRAS, x));
   if (text.length > MAX_BYTES) return Response.json({ error: 'That building is too big to convert (over 5 MB of numbers).' }, { status: 413 });
   let b: Building, issues: string[];
   try {
@@ -29,7 +30,7 @@ export const POST = own(async (req: Request) => {
   const name = String(b.name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'building';
   const dir = await mkdtemp(path.join(os.tmpdir(), 'model-shop-ifc-'));
   try {
-    await writeFile(path.join(dir, 'building.json'), JSON.stringify(withRooms({ ...b, accepted: standing(b) ?? undefined })));
+    await writeFile(path.join(dir, 'building.json'), JSON.stringify(forIfc({ ...b, accepted: standing(b) ?? undefined }, without)));
     await new Promise<void>((ok, fail) => execFile(/*turbopackIgnore: true*/ process.env.UV_BIN ?? 'uv', ['run', '--quiet', SCRIPT, 'building.json', `${name}.ifc`],
       { cwd: dir, timeout: 120_000 }, (e, _out, err) => (e ? fail(Object.assign(e, { stderr: err })) : ok())));
     return new Response(await readFile(path.join(dir, `${name}.ifc`)), {

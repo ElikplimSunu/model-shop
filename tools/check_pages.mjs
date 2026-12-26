@@ -177,6 +177,12 @@ const checks = [
     const got = { glb: await download('Download .glb'), gbxml: await download('Download .gbxml'), xlsx: await download('Download the quantities as .xlsx'), json: await download('Download the checked reading') };
     await p.getByRole('tab', { name: 'Rooms' }).click();
     Object.assign(got, { dxf: await download('Download the room outlines of GROUND FLOOR PLAN as DXF'), geojson: await download('Download the room outlines of GROUND FLOOR PLAN as GeoJSON') }, STATIC ? {} : { ifc: await download('Download .ifc') });
+    if (!STATIC) {
+      assert.match(got.ifc.data.toString(), /IFCSURFACESTYLE/);
+      await p.getByText('What goes into the .ifc file').click();
+      await p.getByRole('checkbox', { name: 'Colours' }).uncheck();
+      assert.doesNotMatch((await download('Download .ifc')).data.toString(), /IFCSURFACESTYLE/);
+    }
     const starts = { glb: /^glTF/, gbxml: /^<\?xml[^]*<gbXML[^]*G05/, xlsx: /^PK/, json: /^\{[^]*Ama Mensah/, dxf: /SECTION[^]*POLYLINE/, geojson: /FeatureCollection/, ifc: /^ISO-10303-21;[^]*IFCSPACE\(/ };
     for (const [kind, f] of Object.entries(got)) { assert.ok(f.name.endsWith(`.${kind}`), f.name); assert.match(f.data.toString('latin1'), starts[kind], f.name); }
   }),

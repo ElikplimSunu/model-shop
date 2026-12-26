@@ -74,12 +74,12 @@
    },
    "extra": {
     "doors": 0,
-    "windows": 2
+    "windows": 1
    },
    "doors": 1.0,
-   "windows": 0.9,
+   "windows": 0.947,
    "rooms": 1.0,
-   "score": 0.967
+   "score": 0.982
   },
   "01-patchy": {
    "walls": 1.0,
@@ -238,16 +238,16 @@
    "read": true,
    "missed": {
     "doors": 0,
-    "windows": 3
+    "windows": 0
    },
    "extra": {
     "doors": 0,
     "windows": 0
    },
    "doors": 1.0,
-   "windows": 0.889,
+   "windows": 1.0,
    "rooms": 1.0,
-   "score": 0.963
+   "score": 1.0
   },
   "03-solid": {
    "walls": 1.0,
@@ -270,16 +270,16 @@
    "read": true,
    "missed": {
     "doors": 0,
-    "windows": 3
+    "windows": 0
    },
    "extra": {
     "doors": 0,
     "windows": 0
    },
    "doors": 1.0,
-   "windows": 0.889,
+   "windows": 1.0,
    "rooms": 1.0,
-   "score": 0.963
+   "score": 1.0
   },
   "03-bare": {
    "walls": 0.467,
@@ -562,16 +562,16 @@
    "read": true,
    "missed": {
     "doors": 0,
-    "windows": 5
+    "windows": 0
    },
    "extra": {
     "doors": 0,
     "windows": 0
    },
    "doors": 1.0,
-   "windows": 0.762,
+   "windows": 1.0,
    "rooms": 1.0,
-   "score": 0.92
+   "score": 0.999
   },
   "06-solid": {
    "walls": 0.997,
@@ -594,16 +594,16 @@
    "read": true,
    "missed": {
     "doors": 0,
-    "windows": 5
+    "windows": 0
    },
    "extra": {
     "doors": 0,
     "windows": 0
    },
    "doors": 1.0,
-   "windows": 0.762,
+   "windows": 1.0,
    "rooms": 1.0,
-   "score": 0.92
+   "score": 0.999
   },
   "06-bare": {
    "walls": 0.997,
@@ -830,12 +830,12 @@
    },
    "extra": {
     "doors": 0,
-    "windows": 4
+    "windows": 2
    },
    "doors": 1.0,
-   "windows": 0.667,
+   "windows": 0.75,
    "rooms": 0.75,
-   "score": 0.858
+   "score": 0.886
   },
   "08-patchy": {
    "walls": 1.0,
