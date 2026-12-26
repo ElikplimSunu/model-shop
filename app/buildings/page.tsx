@@ -5,10 +5,12 @@ import BuildingViewer from '../components/BuildingViewer';
 import DrawingUpload from '../components/DrawingUpload';
 import Changes, { type Other } from '../components/Changes';
 import CheckList, { openCount } from '../components/CheckList';
+import Handover from '../components/Handover';
 import { type Picked } from '../components/FloorPlan';
 import FloorRooms from '../components/FloorRooms';
 import SampleDrawing from '../components/SampleDrawing';
 import { pretty, problems, SAMPLES, type Building } from '@/lib/building';
+import { readCodes, type Codes } from '@/lib/codes';
 import { compare, type Comparison } from '@/lib/compare';
 import { checks as toLookAt, describe, levelFacts, PRIVATE, progress, read, type Reading } from '@/lib/agent';
 import { exists, type Part } from '@/lib/edit';
@@ -39,6 +41,12 @@ export default function Buildings() {
   const [past, setPast] = useState<{ text: string; good: Building }[]>([]); // before each correction, newest last
   const [saved, setSaved] = useState('');
   const [without, setWithout] = useState<Extra[]>(['site']); // what the .ifc file leaves out: the ground, unless it is asked for, because most projects have their own
+  const [codes, setCodesNow] = useState<Codes | null>(null); // classification codes for the .ifc file and the COBie tables
+  const setCodes = (c: Codes | null) => { setCodesNow(c); try { if (c) localStorage.setItem('codes', JSON.stringify(c)); else localStorage.removeItem('codes'); } catch { /* storage blocked: they last for this visit */ } };
+  useEffect(() => { // an office uses the same codes from job to job
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- storage is read after hydration; a lazy initial state would not match the server render
+    try { setCodesNow(readCodes(JSON.parse(localStorage.getItem('codes') ?? 'null'))); } catch { /* none kept */ }
+  }, []);
   const [other, setOther] = useState<Other | null>(null); // the earlier issue this one is compared with
   const [change, setChange] = useState<number | null>(null); // the change that is picked
   const floor = plan === null ? null : Math.min(plan, good.levels.length - 1);
@@ -170,7 +178,7 @@ export default function Buildings() {
         </aside>
 
         <BuildingViewer key={view} b={good} roof={roof} setRoof={setRoof} hidden={hidden} setHidden={setHidden}
-          without={without} comparing={found && { changes: found.changes, on: change === null ? undefined : found.changes[change] }}
+          without={without} codes={codes} comparing={found && { changes: found.changes, on: change === null ? undefined : found.changes[change] }}
           rule={rule} plan={floor} setPlan={(n) => { setPlan(n); if (n !== picked?.level) setPicked(null); }} picked={picked} setPicked={(p) => { setPicked(p); if (p) setPart(null); }}
           onNorth={(north) => { const b = { ...good, north }; if (checks) fix(b); else edit(pretty(b)); }}
           reading={!checks ? null : {
@@ -212,6 +220,7 @@ export default function Buildings() {
                 <p>Furniture is plain boxes at the right place and size. What it is made of, and most colours, are this app&apos;s choice, not the drawing&apos;s.</p>
               </details>
             )}
+            <Handover b={good} codes={codes} setCodes={setCodes} without={without} />
             <details className="about">
               <summary>What the areas and files mean</summary>
               <p>A floor&apos;s own area is measured inside the wall centrelines. A room is a space closed by walls: two names on one room mean an open plan or a missing wall.</p>
