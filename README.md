@@ -451,6 +451,12 @@ pnpm exec vitest run
 This runs every test file: the `lib` tests above, and `app/buildings/page.test.tsx`, which works the Buildings page through the assistant's page object (samples, new numbers, a refused building, the roof and floors, undo) and checks the page after each step. `pnpm test` starts the same runner in watch mode (it reruns the tests whenever a file changes).
 
 ```bash
+pnpm run build && node tools/check_pages.mjs
+```
+
+This uses every page in a real browser (Chromium, installed once with `pnpm exec playwright install chromium`), at desktop, laptop and phone width, light and dark. It opens the examples and the sample drawing, changes numbers, corrects and accepts a reading, takes every download, uploads the demo drawing set and corrects it, makes an object from a photo and from a description, and fails on any error in the page, text that is too small or faint, or a button that is too small or covered. Small servers on your own machine stand in for the AI model and the GPU, and your keys are not used, so it is free. `node tools/check_pages.mjs static` does the same on the copy for static hosting, after `pnpm run build:static`.
+
+```bash
 node --test tools/test_agent.mjs
 ```
 
@@ -525,6 +531,7 @@ tools/benchmark.py              Draws the benchmark, scores any reader on it and
 tools/draw_building.py          A building to a CAD-style PDF drawing set, with exact answers
 tools/test_drawings.py          Checks the reader's free steps and the no-AI reading on the demo clinic's drawings
 tools/test_models.py            Runs the whole reader with a stand-in for the AI model
+tools/check_pages.mjs           Uses every page in a real browser, with stand-ins for the AI model and the GPU
 tools/test_text_check.py        Checks the stop for PDFs whose numbers are not text
 tools/to_ifc.py                 A building to IFC2X3 for Revit (IfcOpenShell, run with uv)
 tools/check_ifc.py              Checks to_ifc.py on seven buildings: validator rules, sizes, walls, holes, rooms, grids

@@ -75,7 +75,7 @@ b, strong { font-weight: 600; }
   display: flex; align-items: center; gap: 4px 28px; height: var(--bar); padding: 0 180px 0 20px; /* right: the assistant's button */
   background: var(--sheet); border-bottom: 1px solid var(--rule);
 }
-.brand { font-size: 17px; font-weight: 700; letter-spacing: -0.015em; white-space: nowrap; text-decoration: none; }
+.brand { padding: 5px 0; font-size: 17px; font-weight: 700; letter-spacing: -0.015em; white-space: nowrap; text-decoration: none; }
 .bar nav { display: flex; gap: 4px; }
 .bar nav a { display: flex; align-items: center; height: 34px; padding: 0 12px; border-radius: var(--r); color: var(--ink-2); text-decoration: none; white-space: nowrap; }
 .bar nav a:hover { background: var(--well); color: var(--ink); }

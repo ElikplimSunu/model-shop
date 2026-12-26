@@ -1,0 +1,251 @@
+// Every page in a real browser, as a person uses it:  pnpm run build && node tools/check_pages.mjs
+// The copy for static hosting:                       pnpm run build:static && node tools/check_pages.mjs static
+// One check again, by words from its name: node tools/check_pages.mjs "sample mug"
+// Free, and nothing leaves this computer: small servers here stand in for the AI model, the GPU and the picture maker.
+// The first time: pnpm exec playwright install chromium. Pictures of a page that fails go to test-results/.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), STATIC = process.argv[2] === 'static', ONLY = process.argv[STATIC ? 3 : 2] ?? '';
+const read = (f) => readFileSync(path.join(ROOT, f));
+const tmp = mkdtempSync(path.join(tmpdir(), 'pages-')), PDF = path.join(tmp, `page check ${process.pid}.pdf`); // its own name: a person's drawings may be in the same list
+const listen = (handler) => new Promise((ok) => { const s = createServer(handler).listen(0, '127.0.0.1', () => ok([s, `http://127.0.0.1:${s.address().port}`])); });
+const stop = [];
+process.on('exit', () => { for (const f of stop) f(); rmSync(tmp, { recursive: true, force: true }); });
+
+async function app() {
+  if (STATIC) {
+    const TYPES = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json', svg: 'image/svg+xml', jpg: 'image/jpeg', png: 'image/png', pdf: 'application/pdf', glb: 'model/gltf-binary', txt: 'text/plain', woff2: 'font/woff2' };
+    const [s, at] = await listen((q, r) => { // as GitHub Pages serves it: files under the folder's name, and nothing else
+      const p = decodeURIComponent(new URL(q.url, 'http://x').pathname), f = path.join(ROOT, 'out', p.replace(/^\/model-shop/, ''), p.endsWith('/') ? 'index.html' : '');
+      const there = p.startsWith('/model-shop/') && existsSync(f) && statSync(f).isFile();
+      r.writeHead(there ? 200 : 404, { 'Content-Type': TYPES[path.extname(f).slice(1)] ?? 'application/octet-stream' }).end(there ? readFileSync(f) : '');
+    });
+    stop.push(() => s.close());
+    return `${at}/model-shop`;
+  }
+  const model = spawn('uv', ['run', '--quiet', 'tools/test_models.py', '--serve', PDF], { cwd: ROOT, stdio: ['pipe', 'pipe', 'inherit'] });
+  stop.push(() => model.kill());
+  const ai = await new Promise((ok, no) => { model.stdout.once('data', (d) => ok(String(d).trim())); model.once('exit', () => no(new Error('the stand-in model did not start'))); });
+  const [gpu, made] = await listen((q, r) => { q.resume(); q.on('end', () => setTimeout(() => r.end(read(q.url === '/picture' ? 'public/samples/mug.jpg' : 'public/samples/mug.glb')), 400)); });
+  stop.push(() => gpu.close());
+  const [free, at] = await listen(() => {}); // only to learn a free port
+  await new Promise((ok) => free.close(ok));
+  const next = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-H', '127.0.0.1', '-p', new URL(at).port], {
+    cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'],
+    // set here, so what is in .env.local is not used and nothing can cost money
+    env: { ...process.env, ANTHROPIC_API_KEY: '', NVIDIA_API_KEY: '', HF_TOKEN: '', MODAL_TRELLIS_KEY: 'x', MODAL_TRELLIS_URL: `${made}/model`, MODAL_TRELLIS1_URL: `${made}/model`, MODAL_HUNYUAN_URL: `${made}/model`, MODAL_ZIMAGE_URL: `${made}/picture`,
+      DRAWING_MODELS: ['sort', 'walls', 'furniture'].map((w) => `${w}=${ai}`).join(',') },
+  });
+  stop.push(() => next.kill());
+  for (let i = 0; ; i++) { try { await fetch(at); return at; } catch (e) { if (i > 100) throw e; await new Promise((ok) => setTimeout(ok, 200)); } }
+}
+
+/** What is wrong with how a page is laid out: too small, too faint, under something else, or wider than the screen. */
+const layout = (inside) => {
+  const wrong = [], phone = innerWidth < 900;
+  const light = ([r, g, b]) => { const f = [r, g, b].map((v) => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * f[0] + .7152 * f[1] + .0722 * f[2]; };
+  const cv = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const px = (c) => { cv.clearRect(0, 0, 1, 1); cv.fillStyle = c; cv.fillRect(0, 0, 1, 1); return [...cv.getImageData(0, 0, 1, 1).data]; };
+  const behind = (e) => { for (; e; e = e.parentElement) { const c = px(getComputedStyle(e).backgroundColor); if (c[3] > 250) return c; } return [255, 255, 255]; };
+  const say = (e) => `<${e.tagName.toLowerCase()}> "${(e.getAttribute('aria-label') ?? e.textContent).trim().slice(0, 40)}"`;
+  for (const e of document.querySelectorAll(`${inside} *`)) {
+    if (!e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || e.closest('.sr-only, canvas, svg')) continue;
+    const s = getComputedStyle(e), r = e.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    if ([...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) {
+      if (parseFloat(s.fontSize) < 12) wrong.push(`${say(e)} is ${s.fontSize}`);
+      const a = light(px(s.color)), b = light(behind(e)), k = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+      if (k < 4.5 && !e.closest(':disabled')) wrong.push(`${say(e)} is faint: ${k.toFixed(1)} to 1`);
+    }
+    if (!e.matches('button, a, select, summary')) continue;
+    if (!e.matches('.linkish, p a, li a, td a') && r.height < (phone ? 43.5 : 31.5)) wrong.push(`${say(e)} is ${Math.round(r.height)} px high`);
+    const x = r.x + r.width / 2, y = r.y + r.height / 2, box = e.closest('.rail, section')?.getBoundingClientRect();
+    if (y < 0 || y > innerHeight || (box && (y > box.bottom || y < box.top))) continue;
+    const top = document.elementFromPoint(x, y);
+    if (top && !e.contains(top) && !top.contains(e) && !(top.closest('.bar') && scrollY)) wrong.push(`${say(e)} is under ${say(top)}`);
+  }
+  if (document.documentElement.scrollWidth > innerWidth) wrong.push(`the page is ${document.documentElement.scrollWidth} px wide on a ${innerWidth} px screen`);
+  return wrong;
+};
+
+const at = await app();
+const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const SIZES = { desktop: [1440, 900], laptop: [1100, 800], phone: [390, 844] };
+let failed = 0;
+
+/** One check in a browser window of its own. Any error the page reports fails it too. */
+async function check(name, work, { size = 'desktop', colorScheme = 'light' } = {}) {
+  if (!name.includes(ONLY)) return;
+  const [width, height] = SIZES[size];
+  const w = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce', hasTouch: size === 'phone', acceptDownloads: true });
+  const p = await w.newPage(), errors = [];
+  p.setDefaultTimeout(30_000);
+  p.on('pageerror', (e) => errors.push(e.message));
+  p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  p.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
+  const button = (n) => p.getByRole('button', { name: n, exact: typeof n === 'string' });
+  const tidy = async (what, inside = 'body') => { await p.waitForTimeout(300); assert.deepEqual(await p.evaluate(layout, inside), [], `the layout, ${what}`); }; // colours take a moment to change
+  const download = async (n) => { const [d] = await Promise.all([p.waitForEvent('download'), button(n).click()]); return { name: d.suggestedFilename(), data: readFileSync(await d.path()) }; };
+  try {
+    await work(p, { button, tidy, download });
+    if (errors.length) throw new Error('the page reported errors');
+    console.log(`ok  ${name}`);
+  } catch (e) {
+    failed++;
+    mkdirSync(path.join(ROOT, 'test-results'), { recursive: true });
+    const shot = path.join('test-results', `${name.replace(/\W+/g, '-')}.png`);
+    await p.screenshot({ path: path.join(ROOT, shot) }).catch(() => {});
+    console.log(`FAILED  ${name} (${shot})\n${e.message}\n${[...new Set(errors)].slice(0, 5).join('\n')}`);
+  }
+  await w.close();
+}
+
+const numbers = (p) => p.getByRole('textbox', { name: 'The building as numbers' });
+const drawn = (p) => p.waitForFunction(() => { const c = document.querySelector('.view canvas'); return c && c.width > 300; });
+
+const looks = Object.keys(SIZES).flatMap((size) => ['light', 'dark'].map((colorScheme) => () => check(`each page fits, ${size}, ${colorScheme}`, async (p, { button, tidy }) => {
+  for (const [page, title] of [['/', 'Objects'], ['/buildings/', 'Buildings'], ['/how-it-works/', 'How it works']]) {
+    await p.goto(at + page);
+    await p.locator(`nav [aria-current="page"]`, { hasText: title }).waitFor();
+    assert.equal(await p.locator('h1').count(), 1);
+    await tidy(title);
+  }
+  await p.goto(`${at}/buildings/`);
+  await button('Try the sample drawing').click();
+  await p.waitForTimeout(400);
+  assert.ok(await p.locator('.view').evaluate((v) => v.getBoundingClientRect().top < innerHeight / 2), 'the view is on the screen after a building is chosen');
+  await button('Plan').click();
+  await p.locator('.plan [data-room]').first().waitFor();
+  await tidy('the plan');
+  for (const tab of ['Rooms', 'Check', 'Numbers']) { await p.getByRole('tab', { name: tab }).click(); await tidy(tab); }
+  await button('Drawing').click();
+  await p.locator('.sheet image').waitFor();
+  await tidy('the drawing');
+}, { size, colorScheme })));
+
+const checks = [
+  () => check('the four examples stand in the viewer, and changed numbers change the building', async (p, { button }) => {
+    await p.goto(`${at}/buildings/`);
+    const list = p.locator('aside.left [aria-pressed]').filter({ hasNotText: 'sample drawing' }), n = await list.count(), seen = new Set();
+    for (let i = 0; i < n; i++) { await list.nth(i).click(); await drawn(p); seen.add(await p.locator('aside.right h1, aside.right h2').first().innerText()); }
+    assert.ok(n >= 3 && seen.size === n, `${n} examples, ${seen.size} names`);
+    await list.first().click();
+    await p.getByRole('tab', { name: 'Numbers' }).click();
+    const b = JSON.parse(await numbers(p).inputValue());
+    const before = await p.locator('.view canvas').screenshot();
+    await numbers(p).fill(JSON.stringify({ ...b, name: 'A changed name', levels: b.levels.map((lv) => ({ ...lv, height: lv.height * 2 })) }));
+    await p.locator('h1', { hasText: 'A changed name' }).waitFor();
+    await p.waitForTimeout(500);
+    assert.ok(!before.equals(await p.locator('.view canvas').screenshot()), 'the 3D view did not change with the numbers');
+    await numbers(p).fill('{ "name": ');
+    await p.locator('[role=alert], .err').first().waitFor(); // it says what is wrong, and the building stays
+    await button('Plan').click();
+    await p.locator('.plan [data-room]').first().waitFor();
+  }),
+
+  () => check('the sample drawing: rooms, corrections, acceptance and every download', async (p, { button, download }) => {
+    await p.goto(`${at}/buildings/`);
+    await button('Try the sample drawing').click();
+    await button('Drawing').click();
+    const walls = p.locator('.sheet [data-kind="wall"]'), n = await walls.count();
+    assert.ok(n > 10, `${n} walls on the drawing`);
+    await walls.nth(n - 1).click({ force: true });
+    await button('Delete').click();
+    assert.equal(await walls.count(), n - 1);
+    await button('Undo').click();
+    assert.equal(await walls.count(), n);
+    await p.getByRole('tab', { name: 'Check' }).click();
+    await p.getByRole('textbox', { name: 'Your name' }).fill('Ama Mensah');
+    await button('Accept').click();
+    await p.locator('.accept', { hasText: 'Ama Mensah' }).waitFor();
+    const [report] = await Promise.all([p.context().waitForEvent('page'), button('Open the report').click()]);
+    await report.getByText('Ama Mensah').first().waitFor();
+    await report.close();
+    await button('Plan').click();
+    await p.getByRole('textbox', { name: /^North/ }).fill('-30');
+    await p.keyboard.press('Enter');
+    await p.locator('.north').waitFor();
+    const got = { glb: await download('Download .glb'), gbxml: await download('Download .gbxml'), xlsx: await download('Download the quantities as .xlsx'), json: await download('Download the checked reading') };
+    await p.getByRole('tab', { name: 'Rooms' }).click();
+    Object.assign(got, { dxf: await download('Download the room outlines of GROUND FLOOR PLAN as DXF'), geojson: await download('Download the room outlines of GROUND FLOOR PLAN as GeoJSON') }, STATIC ? {} : { ifc: await download('Download .ifc') });
+    const starts = { glb: /^glTF/, gbxml: /^<\?xml[^]*<gbXML[^]*G05/, xlsx: /^PK/, json: /^\{[^]*Ama Mensah/, dxf: /SECTION[^]*POLYLINE/, geojson: /FeatureCollection/, ifc: /^ISO-10303-21;[^]*IFCSPACE\(/ };
+    for (const [kind, f] of Object.entries(got)) { assert.ok(f.name.endsWith(`.${kind}`), f.name); assert.match(f.data.toString('latin1'), starts[kind], f.name); }
+  }),
+
+  () => check('Objects: the sample mug opens', async (p, { button, tidy }) => {
+    await p.goto(`${at}/`);
+    await button('Open the sample mug').click();
+    await p.locator('.log li').waitFor();
+    await drawn(p);
+    for (const b of ['Turntable', 'Wireframe', 'Reset view']) await button(b).click();
+    await tidy('a model in the viewer');
+  }),
+
+  () => check('the assistant opens and closes', async (p, { tidy }) => {
+    await p.goto(`${at}/buildings/`);
+    await p.locator('.assistant > summary').click();
+    await p.getByRole('region', { name: 'Ask Model Shop' }).waitFor();
+    await tidy('the assistant', '.assistant');
+    await p.locator('.assistant > summary').click();
+    await p.getByRole('region', { name: 'Ask Model Shop' }).waitFor({ state: 'hidden' });
+  }, { size: 'phone' }),
+];
+
+if (!STATIC) checks.push(
+  () => check('a photo and a description become models', async (p, { button }) => {
+    await p.goto(`${at}/`);
+    await p.locator('.drop input[type=file]').setInputFiles(path.join(ROOT, 'public/samples/mug.jpg'));
+    await button(/^Generate model/).click();
+    await p.locator('.log li').first().waitFor();
+    await p.getByRole('tab', { name: 'From a description' }).click();
+    await p.getByRole('textbox').first().fill('A plain white mug');
+    await button(/^Make picture/).click();
+    await button(/^Generate model/).click();
+    await p.locator('nav').getByRole('link', { name: 'Buildings' }).click(); // leaving the page must not lose the job
+    await p.locator('nav').getByRole('link', { name: 'Objects' }).click();
+    await p.locator('.log li').nth(1).waitFor();
+    await drawn(p);
+  }),
+
+  async () => { for (const size of ['desktop', 'phone']) await check(`a drawing set is uploaded, read by the stand-in model and corrected, then deleted, ${size}`, async (p, { button, tidy }) => {
+    await p.goto(`${at}/buildings/`);
+    if (size === 'phone') await p.getByText('This drawing must not leave').click(); // and here with no AI at all
+    await p.locator('.drop input[type=file]').setInputFiles(PDF);
+    await button(/^Read 2 floors/).click({ timeout: 60_000 });
+    await p.getByRole('tab', { name: 'Check' }).click({ timeout: 90_000 });
+    await button('Drawing').click();
+    await p.locator('.sheet image').waitFor();
+    const walls = p.locator('.sheet [data-kind="wall"]'), n = await walls.count();
+    await button('Draw a wall').click();
+    await p.locator('.sheet').scrollIntoViewIfNeeded();
+    const s = await p.locator('.sheet image').boundingBox(), to = (x, y) => [s.x + s.width * x, s.y + s.height * y];
+    await p.mouse.move(...to(.2, .45)); await p.mouse.down(); await p.mouse.move(...to(.3, .45), { steps: 4 }); await p.mouse.up();
+    await p.waitForFunction((k) => document.querySelectorAll('.sheet [data-kind="wall"]').length === k, n + 1);
+    await tidy('a wall drawn');
+    await p.waitForTimeout(1500); // corrections are kept a moment later
+    await p.reload();
+    await p.getByRole('tab', { name: 'Check' }).waitFor();
+    await button('Drawing').click();
+    await p.locator('.sheet image').waitFor();
+    assert.equal(await walls.count(), n + 1, 'the drawn wall after a reload');
+    await p.getByText(/^Kept on this computer/).click();
+    const mine = button(`Delete ${path.basename(PDF)}`);
+    await mine.first().click(); // the newest is listed first
+    await button('Delete for good').click();
+    await p.getByText('Choose a drawing set').waitFor();
+  }, { size }); }, // the app reads one drawing at a time
+);
+
+checks.reverse().push(...looks); // the longest first
+// a few at a time: each window draws in 3D without a graphics card
+const line = [...checks];
+await Promise.all([1, 2, 3].map(async () => { while (line.length) await line.shift()(); }));
+await browser.close();
+process.exit(failed ? 1 : 0);
