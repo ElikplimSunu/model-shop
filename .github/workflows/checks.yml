@@ -65,6 +65,7 @@ jobs:
       - run: uv run --quiet tools/check_ifc.py
       - run: uv run --quiet tools/check_gbxml.py # in OpenStudio and EnergyPlus
       - run: uv run --quiet tools/check_outlines.py
+      - run: uv run --quiet tools/check_licences.py # of everything installed, and LICENCES.md against the code
 
   mac: # the reader is shut in by other means on a Mac
     runs-on: macos-latest

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { PICTURE_ENGINES, type PictureEngine } from '@/types/3d-model';
 import { own } from '@/lib/guard';
+import { OBJECTS } from '@/lib/site';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,6 +47,7 @@ const MAKERS: Record<PictureEngine, (prompt: string) => Promise<Made>> = {
  * Z-Image Turbo is the default: on 17 Nov it kept every material in our four test descriptions; FLUX made steel legs wooden.
  */
 export const POST = own(async (request: NextRequest) => {
+  if (!OBJECTS) return new NextResponse('Not found', { status: 404 }); // a copy without the restricted parts: LICENCES.md
   const { prompt, engine = 'zimage' } = await request.json().catch(() => ({}));
   const text = typeof prompt === 'string' ? prompt.trim().slice(0, 500) : '';
   if (!text) return NextResponse.json({ success: false, error: { code: 'INVALID_REQUEST', message: 'Describe the object first.' } }, { status: 400 });

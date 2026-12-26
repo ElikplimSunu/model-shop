@@ -295,7 +295,8 @@ if (!STATIC) checks.push(
     for (const d of done) if (d.state === 'read') built.push((await (await p.request.get(`${at}/api/read-drawing?id=${d.id}`)).json()).building);
     assert.deepEqual(done.map((d) => d.state), ['read', 'failed', 'read', 'read', 'read', 'read']);
     for (const b of built) { assert.equal(b.levels.length, 2); assert.ok(b.levels.every((l) => l.walls.length > 3 && l.openings.length > 3)); assert.deepEqual(b.levels, built[0].levels, 'the same drawing gives the same building'); }
-    await p.locator('.line').getByRole('button', { name: path.basename(names[2]) }).click(); // a finished one opens in the viewer
+    await p.getByText(/^Kept on this computer/).click();
+    await button(`Open ${path.basename(names[2])}`).click(); // a finished one opens in the viewer
     await p.getByText('In the viewer now').waitFor();
     for (const d of done) await p.request.delete(`${at}/api/read-drawing?id=${d.id}`, { headers: { Origin: at } });
   }),
