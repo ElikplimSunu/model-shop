@@ -63,6 +63,8 @@ with tempfile.TemporaryDirectory() as d:
     boxes += draw_building.draw(b, job.dir / 'input.pdf')
     os.environ['DRAWING_MODELS'] = f'sort={url},walls={url},furniture={url}'
     rd.run(job, argparse.Namespace(**how))
+    (who, pictures), = job.s['sent'].items()  # what the page says was sent, and to whom
+    assert who.startswith('the model server at http://127.0.0.1:') and pictures >= 2 + 2 + 2, job.s['sent']  # two pages, then walls and furniture of two floors
     assert job.s['cost'] == 0 and job.s['estimate'] == 0 and [f['state'] for f in job.s['floors']] == ['done', 'done'], job.s
     assert sorted(asked) == ['furniture', 'furniture', 'sort', 'walls', 'walls', 'walls'], asked  # one walls answer asked for again
     got = json.loads((job.dir / 'building.json').read_text())

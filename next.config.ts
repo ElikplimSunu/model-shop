@@ -4,6 +4,7 @@ import type { NextConfig } from "next";
 // It has no server, so every route.ts (the /api handlers) is left out: only .tsx files become pages.
 const nextConfig: NextConfig = process.env.NEXT_PUBLIC_STATIC === "1"
   ? { output: "export", basePath: process.env.NEXT_PUBLIC_BASE_PATH || undefined, pageExtensions: ["tsx"], trailingSlash: true, images: { unoptimized: true } }
-  : {};
+  // Files a packaged build must never carry: the routes read folders by name, so the build tool lists everything it can see.
+  : { outputFileTracingExcludes: { '/*': ['.drawings/**/*', '.env*', 'demo/**/*', 'handoff/**/*', 'WORKLOG*.md'] } };
 
 export default nextConfig;

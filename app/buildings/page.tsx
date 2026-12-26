@@ -36,6 +36,10 @@ export default function Buildings() {
   const now = useRef<Shown>({ pick: 0, view: '0', text: pretty(SAMPLES[0]), good: SAMPLES[0], roof: true, hidden: 0 });
   useEffect(() => { now.current = { pick, view, text, good, roof, hidden }; });
   const undo = useRef<Shown[]>([]); // what the assistant replaced, newest last
+  const dropDrawing = (id: string) => { // a deleted drawing leaves the screen too, and undo cannot bring it back
+    undo.current = undo.current.filter((u) => !u.view.endsWith(id));
+    if (view.endsWith(id)) choose(0);
+  };
 
   // Each method returns what the assistant sees next, or {ok: false, reason} with nothing changed.
   useEffect(() => {
@@ -100,7 +104,7 @@ export default function Buildings() {
               <h2 className="label"><b>·</b>From a drawing</h2>
               <p className="hint">{OFFLINE}</p>
             </div>
-          ) : <DrawingUpload onBuilding={fromDrawing} />}
+          ) : <DrawingUpload onBuilding={fromDrawing} onDeleted={dropDrawing} />}
           <div className="block">
             <h2 className="label"><b>·</b>Measured</h2>
             <dl className="facts num">

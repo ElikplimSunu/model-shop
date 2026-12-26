@@ -45,7 +45,7 @@ class Stop(Exception):
 class Job:
     def __init__(self, folder: Path, cap: float):
         self.dir, self.cap, self.lock = folder, cap, threading.Lock()
-        self.s = {'stage': 'start', 'log': [], 'cost': 0.0, 'cap': cap, 'floors': [], 'done': False, 'error': None}
+        self.s = {'stage': 'start', 'log': [], 'cost': 0.0, 'cap': cap, 'floors': [], 'done': False, 'error': None, 'sent': {}}
         self.reserved, self.models = 0.0, {}
 
     def save(self):
@@ -63,6 +63,11 @@ class Job:
     def floor(self, i: int, **changes):
         with self.lock:
             self.s['floors'][i].update(changes)
+            self.save()
+
+    def sending(self, who: str, content: list):  # what left this computer, for the page to say
+        with self.lock:
+            self.s['sent'][who] = self.s['sent'].get(who, 0) + sum(c['type'] == 'image' for c in content)
             self.save()
 
     # spend control: every call books its worst case before it starts, so four floors at once cannot overshoot the cap
@@ -113,6 +118,7 @@ def models() -> dict:
 
 def claude(job: Job, client, content: list, tokens_in: int) -> str:
     worst = job.book(tokens_in)
+    job.sending(f'Claude ({MODEL}) at Anthropic', content)
     cost = 0.0
     try:
         with client.messages.stream(model=MODEL, max_tokens=MAX_OUT, output_config={'effort': 'high'},
@@ -128,8 +134,9 @@ def claude(job: Job, client, content: list, tokens_in: int) -> str:
     return ''.join(b.text for b in m.content if b.type == 'text')
 
 
-def other_model(url: str, content: list) -> str:
+def other_model(job: Job, url: str, content: list) -> str:
     base, _, name = url.partition('#')
+    job.sending(f'the model server at {base}', content)
     parts = [c if c['type'] == 'text' else {'type': 'image_url', 'image_url': {'url': f"data:{c['source']['media_type']};base64,{c['source']['data']}"}} for c in content]
     body = json.dumps({'model': name or 'default', 'max_tokens': MAX_OUT, 'messages': [{'role': 'user', 'content': parts}]}).encode()
     try:
@@ -147,7 +154,7 @@ def ask(job: Job, client, what: str, content: list, check, tokens_in: int):
     """One reading by the model that does this job; one retry when the answer is unusable. Returns the checked JSON."""
     for attempt in (1, 2):
         try:
-            d = parse(other_model(job.models[what], content) if what in job.models else claude(job, client, content, tokens_in))
+            d = parse(other_model(job, job.models[what], content) if what in job.models else claude(job, client, content, tokens_in))
             check(d)
             return d
         except (ValueError, KeyError, TypeError, IndexError) as e:

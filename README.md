@@ -267,6 +267,7 @@ Create a file named `.env.local` in the project folder. Next.js reads it when th
 | `MODAL_TRELLIS1_URL` | TRELLIS v1 (optional) | The `generate_image` address of `trellis1_modal.py`. |
 | `MODAL_HUNYUAN_URL` | Hunyuan3D-2.1 (optional) | The `generate` address of `hunyuan3d_modal.py`. |
 | `DRAWING_MODELS` | Optional | Gives some of the drawing reader's jobs to a model server of your own (see Using another model for the drawing reader). |
+| `DRAWINGS_KEEP_DAYS` | Optional | Deletes each uploaded drawing, and everything made from it, this many days after its upload. Not set: drawings stay until you delete them. |
 | `ANTHROPIC_API_KEY` | Reading drawings | Your Anthropic API key. The server passes it on to the reader script. |
 | `HF_TOKEN` | Optional | A Hugging Face read token, used only by the Hugging Face Space fallback. |
 | `UV_BIN` | Optional | The full path to `uv`, if the server cannot find it on its own. |
@@ -446,7 +447,7 @@ app/
   how-it-works/page.tsx         How it works page
   api/generate-image/route.ts   Description to picture (Z-Image Turbo or FLUX.1 [dev])
   api/generate-model/route.ts   Picture to GLB (Modal, or the Hugging Face Space fallback)
-  api/read-drawing/route.ts     Upload a PDF, start the reader, report progress, serve check pictures
+  api/read-drawing/route.ts     Upload a PDF, start the reader, report progress, serve check pictures, list and delete drawings
   api/building-ifc/route.ts     Building numbers to an .ifc file, with tools/to_ifc.py
   components/InputHandler.tsx   Photo or description input, picture model, 3D model, Draft or High
   components/ModelViewer.tsx    3D view for objects (React Three Fiber)
@@ -460,8 +461,11 @@ lib/
   building.ts                   A building as numbers, turned into exact 3D pieces; plain-word checks
   building.test.ts              Tests for building.ts
   agent.ts                      What the assistant reads about a building; the Numbers box's check
+  drawings.ts                   The drawings kept on disk: their state, stopping a reader, deleting, the time limit
+  drawings.test.ts              Tests for deleting and the time limit, in a temporary folder
   site.ts                       Full app or static copy: the base path, and the note where a server is needed
   cursor-swarm.js               Animation library that draws the How it works sheet (vendored: copied in, not installed)
+instrumentation.ts              Runs when the server starts: deletes drawings past the time limit, if one is set
 types/3d-model.ts               Request types, and the lists of 3D models and picture models
 tools/read_drawing.py           The drawing reader (Python, run with uv)
 tools/read_lines.py             Reads a floor from the drawing's own lines, with no AI
@@ -548,6 +552,7 @@ All figures were measured on this project, with one or a few runs each; the sing
 - **No keys in the repository.** Keys live in `.env.local` and in the Modal secret, and git ignores every `.env*` file. Only the server reads the keys; none is sent to the browser.
 - **What leaves your computer.** Photos and approved pictures go to your Modal apps (or to the Hugging Face Space, in the fallback). Descriptions go to your Modal Z-Image app or to NVIDIA. For a drawing, pictures of every page, and then of each floor you choose, go to the Claude API with the drawing's tags and legend text, unless you tick **This drawing must not leave this computer**. [DATA.md](DATA.md) says what each feature sends, to whom and for how long.
 - **Uploaded drawing files stay on your computer.** The PDF, its progress, its building and its check pictures are saved under `.drawings/`, which git ignores. The server accepts only files that start like a PDF, reads one drawing at a time, and serves back only check pictures whose names match the expected pattern.
+- **Uploaded drawings can be deleted for good.** The From a drawing panel lists what is kept, where, and what was sent to whom. **Delete** stops the reader if it is still at work and removes the drawing's whole folder. `DRAWINGS_KEEP_DAYS` in `.env.local` does the same by age, when the app starts and then every hour. Setting it for the first time also deletes the older drawings already there.
 
 ## Limitations
 

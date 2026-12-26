@@ -88,7 +88,7 @@ with tempfile.TemporaryDirectory() as d:
     finally:
         socket.socket.connect, socket.getaddrinfo = real
     alone = json.loads((job.dir / 'building.json').read_text())
-    assert job.s['cost'] == 0 and job.s['lines'] and [lv['name'].lower() for lv in alone['levels']] == [f"{lv['name']} plan".lower() for lv in b['levels']], alone['levels']
+    assert job.s['cost'] == 0 and job.s['lines'] and job.s['sent'] == {} and [lv['name'].lower() for lv in alone['levels']] == [f"{lv['name']} plan".lower() for lv in b['levels']], alone['levels']
     for lv, back in zip(b['levels'], alone['levels'], strict=True):
         assert (len(back['walls']), len(back['openings'])) == (len(lv['walls']), len(lv['openings'])), back['name']
     print('ok  the same with nothing told and the network shut: both plans found by themselves, every wall, door and window there')
