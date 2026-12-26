@@ -12,8 +12,10 @@ import { extents, grounds, pieces, wallsOf, type Building, type Piece } from '@/
 import { accept, ends, exists, floorsOf, markOf, nameOf, partAt, remove, setOpening, setThickness, why, type Part } from '@/lib/edit';
 import { energyOf, toGbXml } from '@/lib/gbxml';
 import { doubtOf } from '@/lib/outlines';
+import { tablesOf } from '@/lib/quantities';
 import { roomsOf, type Rule } from '@/lib/rooms';
 import { STATIC } from '@/lib/site';
+import { workbook } from '@/lib/xlsx';
 
 type Controls = ComponentRef<typeof OrbitControls>;
 
@@ -369,6 +371,8 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
           <button type="button" aria-label="Download .glb" onClick={download}>.glb</button>
           <button type="button" aria-label="Download .gbxml" onClick={() => { save(new Blob([toGbXml(b)], { type: 'application/xml' }), 'gbxml'); const { doubts } = energyOf(b); setIfc(doubts.length ? `Check in the .gbxml file. ${doubts.join('. ')}.` : null); }}
             title="For energy programs: closed rooms, their walls, floors and roofs, doors and windows. No materials: a drawing does not give them.">.gbxml</button>
+          <button type="button" aria-label="Download the quantities as .xlsx" onClick={() => save(new Blob([workbook(tablesOf(b))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'xlsx')}
+            title="Quantities for a spreadsheet: floors, rooms, walls by type, doors and windows, each with its measuring rule and where it was drawn.">.xlsx</button>
           {!STATIC && ( /* the IFC is written by the server; the static copy has none */
             <button type="button" aria-label="Download .ifc" onClick={downloadIfc} disabled={ifc === 'busy'}
               title="For Revit: storeys, walls with their thickness, doors, windows, floors, roof, rooms and grid lines. No furniture, stairs, parapet, site or colours.">
