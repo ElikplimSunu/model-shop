@@ -357,6 +357,8 @@ Whoever sends in a drawing runs its project. A project someone has no role in an
 
 This was tested with identity providers made for the test, which sign their answers as real ones do. It has not been tried with a real provider yet.
 
+Under People and roles, an administrator can also set the most each person may spend on AI and the GPU in 30 days, and sees what each has spent. A drawing counts for whoever sent it in. What would go past the limit is refused before anything is paid, and a reading is stopped before a call that would. While a drawing is being read by AI it counts for all it may cost, and one that is cancelled half way goes on counting for that, because what was under way is not known. A GPU job counts for a round amount ($0.10 to $0.40, in `lib/spending.ts`), not for what the GPU's owner bills. Without a limit, someone with the role Edit can spend freely. Without sign-in there are no people to limit.
+
 ### From another program, or an agent
 
 Other programs can send a drawing, follow its reading and fetch the building, its `.ifc` file and the list of what to check. Agents get the same through MCP. Each needs an access key with limits of its own, and no key can spend money on AI unless you allow it an amount:
@@ -635,6 +637,7 @@ lib/as-built.ts                 A scan of the real floor laid on its drawing, an
 lib/walk.ts                     Walking through a building: what stops a person, stairs, and the open floor above them
 lib/gbxml.ts                    The building as an energy program wants it (.gbxml); tools/check_gbxml.py opens it in OpenStudio and runs EnergyPlus
 lib/guard.ts                    Every API route goes through it: other web pages are refused, and so is anyone without a session or the role it takes
+lib/spending.ts                 What each person may spend on AI and the GPU in 30 days, and what they have
 lib/sign-in.ts                  Signing in with an organization's own accounts (OpenID Connect, SAML); lib/people.ts keeps people, roles and sessions
 lib/accept.ts                   A named person accepting a reading, withdrawn by any later change, and the one-page report
 Dockerfile                      The buildings side as one container; tools/check_container.mjs tries it with no network

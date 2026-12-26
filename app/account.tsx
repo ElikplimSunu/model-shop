@@ -8,7 +8,7 @@ import { STATIC } from '@/lib/site';
 
 // Who is signed in, and the screen that stands before the app until someone is. Without sign-in set up (the usual case, one
 // person at their own computer) none of this shows. The locks themselves are in lib/guard.ts: this only says what they will say.
-type Account = { signIn: boolean; ways: ('oidc' | 'saml')[]; me: Me | null; wrong?: string };
+type Account = { signIn: boolean; ways: ('oidc' | 'saml')[]; me: Me | null; wrong?: string; left?: number };
 const AccountContext = createContext<Account | null>(null);
 /** Null until the app has answered. */
 export const useAccount = () => useContext(AccountContext);
@@ -26,7 +26,7 @@ const signOut = async () => { await fetch('/api/auth/out', { method: 'POST' }).c
 
 /** The name in the header, and what goes with it. On a phone it stands on the Projects page, because the header is full. */
 export function AccountMenu() {
-  const me = useAccount()?.me, box = useRef<HTMLDetailsElement>(null), path = usePathname();
+  const account = useAccount(), me = account?.me, box = useRef<HTMLDetailsElement>(null), path = usePathname();
   useEffect(() => { if (box.current) box.current.open = false; }, [path]);
   useEffect(() => {
     const close = (e: Event) => { if (box.current?.open && (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current.contains(e.target as Node))) box.current.open = false; };
@@ -39,6 +39,7 @@ export function AccountMenu() {
       <summary>{me.name}</summary>
       <div>
         <p>{me.id}</p>
+        {account.left !== undefined && <p>${account.left.toFixed(2)} left for AI and the GPU</p>}
         {me.role === 'admin' && <Link href="/projects/people">People and roles</Link>}
         <button type="button" onClick={signOut}>Sign out</button>
       </div>

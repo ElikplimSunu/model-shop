@@ -3,6 +3,7 @@ import { ENGINES, type GenerateModelRequest, type GenerateModelResponse } from '
 import { Client } from "@gradio/client";
 import { own } from '@/lib/guard';
 import { OBJECTS } from '@/lib/site';
+import { job } from '@/lib/spending';
 
 // Disable caching for this dynamic route
 export const dynamic = 'force-dynamic';
@@ -14,7 +15,7 @@ export const dynamic = 'force-dynamic';
  * Hugging Face's microsoft/TRELLIS.2 Space when it has no Modal endpoint. Descriptions reach this route as
  * photos: the pages make the picture first (app/api/generate-image), so a 'text' request is refused.
  */
-export const POST = own(async (request: NextRequest) => {
+export const POST = own(async (request: NextRequest, me) => {
   if (!OBJECTS) return new NextResponse('Not found', { status: 404 }); // a copy without the restricted parts: LICENCES.md
   try {
     // Parse and validate request body
@@ -76,9 +77,10 @@ export const POST = own(async (request: NextRequest) => {
         );
       }
       if (modalUrl) {
-        console.log(`Sending Image-to-3D request to Modal ${name}...`);
         // High: TRELLIS.2's finest pass, about 3x the time and file size (see QUALITY in trellis_modal.py)
-        const high = engine === 'trellis2' && body.quality === 'high';
+        const high = engine === 'trellis2' && body.quality === 'high', wrong = job(me, high ? 'high' : engine);
+        if (wrong) return NextResponse.json<GenerateModelResponse>({ success: false, error: { code: 'LIMIT', message: wrong } }, { status: 402 });
+        console.log(`Sending Image-to-3D request to Modal ${name}...`);
         const modalResponse = await fetch(high ? `${modalUrl}?quality=high` : modalUrl, {
           method: 'POST',
           headers: {
