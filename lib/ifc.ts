@@ -23,7 +23,7 @@ export function forIfc(b: Building, without: Extra[] = [], codes: Codes | null =
     codes: codes && { name: SYSTEMS[codes.system].name, source: SYSTEMS[codes.system].source, edition: SYSTEMS[codes.system].edition,
       ...Object.fromEntries((['outside', 'inside', 'door', 'window', 'floor', 'roof'] as const).map((k) => [k, coded(codes[k])])) },
     levels: rooms.levels.map((lv) => ({ ...lv, slab: outlineOf(lv), spaces: lv.spaces.map((s) => ({ ...s, code: coded(codes ? roomCode(codes, s.name) : '') })), things: (lv.fixtures ?? []).filter((f) => on(stair(f.kind) ? 'stairs' : 'furniture')).map((f) => ({ kind: f.kind, at: f.at, rot: f.rot ?? 0, parts: partsOf(f) })) })),
-    pitched: roofOf(b) && { slopes: roofOf(b)!.slopes, gables: roofOf(b)!.gables },
+    pitched: roofOf(b) && { slopes: roofOf(b)!.slopes.map(({ outline, points, faces, area }) => ({ outline, points, faces, area })), gables: roofOf(b)!.gables },
     parapet: on('parapet') ? b.parapet ?? 0 : 0,
     ground: on('site') ? grounds(b, Math.max(e.width, e.depth) / 2 + 15).map((g) => ({ ...g, holes: g.holes ?? [] })) : [], // 15 m of it on each side
     look: on('colours') ? Object.fromEntries(Object.entries({ ...LOOK, ...b.colors }).map(([k, css]) => { const { r, g, b: blue } = new Color(css).convertLinearToSRGB(); return [k, [r, g, blue].map((v) => +v.toFixed(4))]; })) : null,
