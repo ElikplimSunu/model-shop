@@ -470,6 +470,44 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .none p { max-width: 52ch; margin-top: 6px; color: var(--ink-2); }
 .older { margin-top: 8px !important; color: var(--ink-2) !important; }
 .older mark { padding: 1px 6px; border-radius: 3px; background: var(--mark); color: var(--on-mark); font-weight: 600; }
+.shelf[data-alone] { background: var(--sheet); grid-template-columns: minmax(0, 1fr) !important; }
+.account { position: relative; margin-left: auto; min-width: 0; font-size: 14px; }
+.kept .account { display: none; }
+.account > summary { display: flex; align-items: center; height: 34px; max-width: 200px; padding: 0 10px; border-radius: var(--r); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; list-style: none; }
+.account > summary::-webkit-details-marker { display: none; }
+.account > summary::after { content: ''; flex: none; width: 6px; height: 6px; margin: -3px 0 0 9px; border-right: 1.5px solid var(--ink-2); border-bottom: 1.5px solid var(--ink-2); transform: rotate(45deg); }
+.account > summary:hover, .account[open] > summary { background: var(--well); }
+.account > div { position: absolute; z-index: 5; top: calc(100% + 6px); right: 0; min-width: 220px; padding: 12px 6px 6px; background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--r); box-shadow: 0 6px 20px rgb(0 0 0 / 0.12); }
+.account p { padding: 0 10px 10px; color: var(--ink-3); overflow-wrap: anywhere; }
+.account :is(a, button) { display: flex; align-items: center; width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: var(--r); background: none; font-size: 14px; text-align: left; text-decoration: none; }
+.account :is(a, button):hover { background: var(--well); }
+.gate { display: grid; align-content: start; justify-items: start; gap: 14px; padding-top: min(16vh, 140px); }
+.gate > * { width: 100%; max-width: 420px; margin-inline: auto; }
+.gate > p { color: var(--ink-2); }
+.gate > :is(.go, .second) { display: flex; align-items: center; justify-content: center; margin-top: 4px; text-decoration: none; }
+.gate > .err { margin: 0 auto; }
+.roles { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; margin: 0 0 22px; font-size: 14px; color: var(--ink-2); }
+.roles dt { font-weight: 600; color: var(--ink); } .roles dd { margin: 0; }
+.people { margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.people li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px 16px; padding: 10px 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
+.people b { font-weight: 600; } .people small { display: block; font-size: 13px; color: var(--ink-3); }
+.people .given { grid-column: 2 / -1; color: var(--ink-3); }
+.people select, .adding select { min-height: 34px; }
+.adding { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 14px; border-top: 1px solid var(--rule); }
+.adding h2 { width: 100%; font-size: 15px; font-weight: 600; }
+.adding input { flex: 1 1 200px; min-width: 0; min-height: 36px; padding: 0 10px; border: 1px solid var(--edge); border-radius: var(--r); background: var(--sheet); }
+.adding button { min-height: 36px; padding: 0 16px; border: 1px solid var(--edge); border-radius: var(--r); background: var(--sheet); font-size: 14px; font-weight: 500; }
+.adding button:hover { border-color: var(--ink); }
+.sharing { max-width: 620px; margin-bottom: 6px; font-size: 14px; }
+.sharing > .linkish { font-size: 13px; color: var(--ink-3); }
+.sharing .hint { margin: 8px 0 12px; }
+.sharing form { margin-bottom: 14px; }
+@media (max-width: 519px) { .people li { grid-template-columns: minmax(0, 1fr) auto; } .people li > span:first-child, .people .given { grid-column: 1 / -1; } }
+@media (pointer: coarse), (max-width: 899px) {
+  .bar .account { display: none; }
+  .kept .account { display: block; } .account > summary, .account :is(a, button) { min-height: 44px; } .account > div { left: auto; }
+  .people select, .adding :is(select, input, button), .people .linkish, .sharing > .linkish { min-height: 44px; } .adding input { font-size: 16px; }
+}
 @media (pointer: coarse), (max-width: 899px) {
   .naming button, .naming input, .acts :is(button, a), .more .bad, .failed .linkish, .versions a, .files a, .act, .kept input[type="search"], .project h2 .linkish { min-height: 44px; }
   .versions a, .project h2 .linkish { display: inline-flex; align-items: center; }

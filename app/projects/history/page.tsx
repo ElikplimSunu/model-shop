@@ -18,7 +18,7 @@ function said(l: Shown) {
     case 'moved': return `moved ${it} to another project`;
     case 'renamed': return 'renamed a project';
     case 'read': return `had ${it} read again`;
-    case 'gave a role': return `made ${l.person} ${l.role}`;
+    case 'gave a role': return l.role === 'removed' ? `removed ${l.person}` : l.role === 'none' ? `took ${l.person}'s role ${l.project ? 'in a project ' : ''}away` : `gave ${l.person} the role ${l.role}${l.project ? ' in a project' : ''}`;
     default: return `${l.what} ${it}`.trim();
   }
 }

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { accept, day, report, standing } from '@/lib/accept';
 import { wallsOf, type Building } from '@/lib/building';
 import { assumedOn, ends, markOf, nameOf, same, setStorey, toCheck, type Part } from '@/lib/edit';
+import { useAccount } from '../account';
 import Metres from './Metres';
 import { download, slug } from '@/lib/save';
 
@@ -13,7 +14,8 @@ const all = (b: Building) => b.levels.flatMap((lv, level) => [...wallsOf(lv).map
 
 /** What the reader was not sure of, floor by floor, and the corrected reading as a file. */
 export default function CheckList({ b, part, onPick, saved, onStartAgain, onEdit }: { b: Building; part: Part | null; onPick: (p: Part) => void; saved: string; onStartAgain: () => void; onEdit: (b: Building) => void }) {
-  const [who, setWho] = useState(''), ok = standing(b), was = b.accepted;
+  const me = useAccount()?.me, name = me && !me.local ? me.name : null; // signed in: they sign as themselves
+  const [typed, setWho] = useState(''), who = name ?? typed, ok = standing(b), was = b.accepted;
   const every = all(b), by = (f: (m: NonNullable<ReturnType<typeof markOf>>) => unknown) => every.filter((p) => { const m = markOf(b.levels[p.level], p); return m && f(m); }).length;
   const left = openCount(b), seen = by((m) => m.checked);
   // the whole building again, so it opens here, is scored against a reading, and says what a person looked at
@@ -57,7 +59,7 @@ export default function CheckList({ b, part, onPick, saved, onStartAgain, onEdit
           {was && <p><mark>Withdrawn</mark> {was.by} accepted it on {day(was.on)}, and it has changed since.</p>}
           <form onSubmit={(e) => { e.preventDefault(); if (who.trim()) onEdit(accept(b, who, b.source?.app ?? '')); }}>
             <label className="sr-only" htmlFor="who">Your name</label>
-            <input id="who" value={who} onChange={(e) => setWho(e.target.value)} placeholder="Your name" autoComplete="name" maxLength={120} />
+            <input id="who" value={who} readOnly={!!name} onChange={(e) => setWho(e.target.value)} placeholder="Your name" autoComplete="name" maxLength={120} />
             <button type="submit" disabled={!who.trim()}>Accept</button>
           </form>
           {left > 0 && <p className="hint">{left} {left === 1 ? 'part is' : 'parts are'} still to check. The report will say so.</p>}

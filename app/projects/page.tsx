@@ -4,7 +4,9 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import AddDrawings, { useAdding, type Wrong } from '../components/AddDrawings';
 import { DOING, size, turn, UNREAD, wasSent } from '../components/DrawingUpload';
+import { AccountMenu, useAccount } from '../account';
 import type { Building } from '@/lib/building';
+import { atLeast, ROLES, type Role } from '@/lib/roles';
 import type { Drawing, Project, Version } from '@/lib/projects';
 import { tablesOf } from '@/lib/quantities';
 import { OFFLINE, STATIC } from '@/lib/site';
@@ -42,7 +44,7 @@ function Versions({ d }: { d: Drawing }) {
   );
 }
 
-function Row({ d, others, onChange, onError }: { d: Drawing; others: Project[]; onChange: () => void; onError: (why: string) => void }) {
+function Row({ d, role = 'admin', others, onChange, onError }: { d: Drawing; role?: Role; others: Project[]; onChange: () => void; onError: (why: string) => void }) {
   const [open, setOpen] = useState<'versions' | 'files' | 'more' | null>(null), [busy, setBusy] = useState('');
   const read = d.state === 'read', show = (what: 'versions' | 'files' | 'more') => setOpen(open === what ? null : what);
   const name = d.name.replace(/\.(pdf|dxf)$/i, '');
@@ -72,9 +74,9 @@ function Row({ d, others, onChange, onError }: { d: Drawing; others: Project[]; 
         <div className="acts">
           {read && <button type="button" aria-expanded={open === 'versions'} onClick={() => show('versions')}>{count(d.versions, 'version')}</button>}
           {read && <button type="button" aria-expanded={open === 'files'} onClick={() => show('files')}>Download</button>}
-          {!UNREAD.includes(d.state) && <button type="button" aria-expanded={open === 'more'} aria-label={`More for ${d.name}: move or delete`} onClick={() => show('more')}>More</button>}
-          {d.state === 'asks' && <Link href={`/buildings?drawing=${d.id}`}>Choose its floors</Link>}
-          {UNREAD.includes(d.state) && <button type="button" disabled={!!busy} onClick={() => doing(ask(`${DRAWINGS}?id=${d.id}&action=cancel`, { method: 'POST' }))}>Cancel</button>}
+          {!UNREAD.includes(d.state) && role === 'admin' && <button type="button" aria-expanded={open === 'more'} aria-label={`More for ${d.name}: move or delete`} onClick={() => show('more')}>More</button>}
+          {d.state === 'asks' && role !== 'view' && <Link href={`/buildings?drawing=${d.id}`}>Choose its floors</Link>}
+          {UNREAD.includes(d.state) && role !== 'view' && <button type="button" disabled={!!busy} onClick={() => doing(ask(`${DRAWINGS}?id=${d.id}&action=cancel`, { method: 'POST' }))}>Cancel</button>}
         </div>
         {open === 'versions' && <Versions d={d} />}
         {open === 'files' && (
@@ -102,9 +104,39 @@ function Row({ d, others, onChange, onError }: { d: Drawing; others: Project[]; 
   );
 }
 
+/** Who else is in a project, for those who run it. */
+function People({ p, onChange, onError }: { p: Project; onChange: () => void; onError: (why: string) => void }) {
+  const [open, setOpen] = useState(false), all = Object.entries(p.people ?? {});
+  const give = async (person: string, role: Role | null) => { const { ok, d } = await post({ project: p.id, person, role }); onError(ok ? '' : `${p.name}: ${whyOf(d)}`); onChange(); return ok; };
+  const roles = (Object.keys(ROLES) as Role[]).map((r) => <option key={r} value={r}>{ROLES[r]}</option>);
+  return (
+    <div className="sharing">
+      <button type="button" className="linkish" aria-expanded={open} aria-label={`People in ${p.name}`} onClick={() => setOpen(!open)}>{all.length ? count(all.length, 'person').replace('persons', 'people') : 'Shared with nobody'}</button>
+      {open && (
+        <>
+          <p className="hint">View may look and download, Edit may correct and accept, Admin may also delete and add people. Administrators of the app see every project. Someone new also needs a role in the app itself, which an administrator gives.</p>
+          <ul className="people">
+            {all.map(([id, role]) => (
+              <li key={id}><span>{id}</span>
+                <span className="field"><select aria-label={`Role of ${id} in ${p.name}`} value={role} onChange={(e) => give(id, e.target.value as Role)}>{roles}</select></span>
+                <button type="button" className="linkish" aria-label={`Take ${id} out of ${p.name}`} onClick={() => give(id, null)}>Take out</button>
+              </li>
+            ))}
+          </ul>
+          <form className="adding" onSubmit={async (e) => { e.preventDefault(); const f = e.currentTarget, d = new FormData(f); if (await give(String(d.get('person')), d.get('role') as Role)) f.reset(); }}>
+            <input type="email" name="person" required aria-label={`Email address of someone to add to ${p.name}`} placeholder="Their email address" maxLength={200} />
+            <span className="field"><select name="role" aria-label="Their role" defaultValue="view">{roles}</select></span>
+            <button type="submit">Add</button>
+          </form>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Name({ p, onChange }: { p: Project; onChange: () => void }) {
   const [on, setOn] = useState(false);
-  if (!on) return <h2>{p.name}<button type="button" className="linkish" aria-label={`Rename ${p.name}`} onClick={() => setOn(true)}>Rename</button></h2>;
+  if (!on) return <h2>{p.name}{p.role !== 'view' && <button type="button" className="linkish" aria-label={`Rename ${p.name}`} onClick={() => setOn(true)}>Rename</button>}</h2>;
   return (
     <form className="naming" onSubmit={async (e) => { e.preventDefault(); const name = String(new FormData(e.currentTarget).get('name')).trim(); if (name && name !== p.name) await post({ project: p.id, name }); setOn(false); onChange(); }}>
       <input name="name" aria-label={`A name for ${p.name}`} defaultValue={p.name} maxLength={120} autoFocus onKeyDown={(e) => { if (e.key === 'Escape') setOn(false); }} />
@@ -117,6 +149,7 @@ export default function Projects() {
   const [list, setList] = useState<Project[] | null>(null);
   const [wrong, setWrong] = useState<Wrong[]>([]); // files that were turned away
   const [err, setErr] = useState('');
+  const me = useAccount()?.me, adds = !me || atLeast(me.role, 'edit');
   const [find, setFind] = useState('');
   const [round, setRound] = useState(0);
   const look = useCallback(() => setRound((n) => n + 1), []);
@@ -142,12 +175,12 @@ export default function Projects() {
   const again = async (id: string) => { const { ok, d } = await ask(`${DRAWINGS}?id=${id}&action=again`, { method: 'POST' }); setErr(ok ? '' : whyOf(d)); look(); };
   return (
     <div className="shop">
-      <main className="bench shelf">
+      <main className="bench shelf" data-alone={!adds || undefined}>
         <section className="kept">
           <header>
-            <h1>Projects</h1>
+            <h1>Projects</h1><AccountMenu />
             {all.length > 0 && <p role="status">{count(list!.length, 'building')} from {count(all.length, 'drawing')}{going > 0 && `, ${going} still to be read`}</p>}
-            {all.length > 0 && <Link className="act" href="/projects/history">History</Link>}
+            {all.length > 0 && me?.role === 'admin' && <Link className="act" href="/projects/history">History</Link>}
             {(list?.length ?? 0) > 5 && <input type="search" aria-label="Find a project" placeholder="Find a project" value={find} onChange={(e) => setFind(e.target.value)} />}
           </header>
           {err && <div className="err" role="alert"><p>{err}</p></div>}
@@ -161,16 +194,18 @@ export default function Projects() {
               {wrong.length > 0 && <button type="button" className="linkish" onClick={() => setWrong([])}>Hide the {wrong.length === 1 ? 'file' : `${wrong.length} files`} that {wrong.length === 1 ? 'was' : 'were'} turned away</button>}
             </section>
           )}
-          {list && !list.length && <div className="none"><h2>No buildings yet</h2><p>Add a drawing set and its building appears here, with every correction you make kept as a version you can go back to.</p></div>}
+          {list && !list.length && !adds && <div className="none"><h2>No projects yet</h2><p>You see a project here once someone who runs it adds you.</p></div>}
+          {list && !list.length && adds && <div className="none"><h2>No buildings yet</h2><p>Add a drawing set and its building appears here, with every correction you make kept as a version you can go back to.</p></div>}
           {words && !shown.length && <p className="hint">No project or drawing is called that.</p>}
           {shown.map((p) => (
             <section key={p.id} className="project" aria-label={p.name}>
               <Name p={p} onChange={look} />
-              <ul>{p.drawings.map((d) => <Row key={d.id} d={d} others={list!.filter((x) => x.id !== p.id)} onChange={look} onError={setErr} />)}</ul>
+              {p.people && <People p={p} onChange={look} onError={setErr} />}
+              <ul>{p.drawings.map((d) => <Row key={d.id} d={d} role={p.role} others={list!.filter((x) => x.id !== p.id && x.role !== 'view')} onChange={look} onError={setErr} />)}</ul>
             </section>
           ))}
         </section>
-        <aside className="rail" aria-label="Add drawings"><div className="block"><h2>Add drawings<span>{adding.here ? 'no AI' : 'read by AI'}</span></h2><AddDrawings {...adding} /></div></aside>
+        {adds && <aside className="rail" aria-label="Add drawings"><div className="block"><h2>Add drawings<span>{adding.here ? 'no AI' : 'read by AI'}</span></h2><AddDrawings {...adding} /></div></aside>}
       </main>
     </div>
   );

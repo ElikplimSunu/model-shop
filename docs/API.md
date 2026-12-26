@@ -76,4 +76,4 @@ The tools are `send_drawing`, `drawing_progress`, `read_floors`, `get_building`,
 
 ## Before you open it to a network
 
-The app listens only to its own computer. Its pages have no sign-in, and the page's own addresses ask for no key. So when you put a proxy in front, let through `/api/v1/` alone, over https, and set `MODEL_SHOP_HOSTS` to its name. Everything else needs your own sign-in.
+The app listens only to its own computer. Unless [sign-in is set up](../README.md#letting-a-team-in), its pages and their own addresses let anyone in. So when you put a proxy in front without that, let through `/api/v1/` alone, over https, and set `MODEL_SHOP_HOSTS` to its name. With sign-in set up, the whole app can go behind an https proxy, and `/api/v1/` still asks for a key.
