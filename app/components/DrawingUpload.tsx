@@ -79,7 +79,7 @@ function KeptDrawings({ changed, shown, onOpen, onDeleted }: { changed: string; 
           <li key={d.id}>
             <span style={{ overflowWrap: 'anywhere' }}>{d.name}</span>
             <span className="num">{new Date(d.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} · {size(d.bytes)}</span>
-            <small>{UNREAD.includes(d.state) ? `Not read yet: ${d.state === 'waiting' ? turn(d.place) : DOING[d.state]}.` : `${d.state === 'failed' ? 'It could not be read. ' : ''}${wasSent(d)}`}</small>
+            <small>{d.by && `Sent in by ${d.by}. `}{UNREAD.includes(d.state) ? `Not read yet: ${d.state === 'waiting' ? turn(d.place) : DOING[d.state]}.` : `${d.state === 'failed' ? 'It could not be read. ' : ''}${wasSent(d)}`}</small>
             {asking === d.id ? (
               <small role="alert" style={{ color: 'var(--ink)' }}>
                 This deletes the drawing file, its check pictures and its building from this computer. It cannot be undone.{!d.lines && (!d.sent || Object.keys(d.sent).length > 0) && ' It does not reach what was already sent: Anthropic keeps that for up to 30 days, and another model server by its own rules.'}{' '}
