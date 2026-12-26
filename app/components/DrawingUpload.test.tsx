@@ -86,7 +86,7 @@ test('a reading that failed or lost a floor can be carried on with, and one that
     if (init?.method === 'POST') { asked.push(url); s = { ...s, done: false, error: null, stage: 'queued', place: 1 }; return Response.json({ ok: true }); }
     return Response.json(url.includes('kept') ? { where: '/x', days: null, drawings: [] } : url.includes('id=') ? s : { readers: ['Claude'] });
   }));
-  localStorage.setItem('drawing-job', 'a');
+  vi.stubGlobal('localStorage', { getItem: () => 'a', setItem: () => {}, removeItem: () => {} }); // newer versions of Node have an empty one of their own, which hides jsdom's
   const { unmount } = render(<DrawingUpload onBuilding={() => {}} onDeleted={() => {}} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Carry on reading' }));
   await screen.findByText(/^Waiting: next in line/);
@@ -102,5 +102,4 @@ test('a reading that failed or lost a floor can be carried on with, and one that
   render(<DrawingUpload onBuilding={() => {}} onDeleted={() => {}} />);
   await screen.findByText('not read');
   expect(screen.queryByRole('button', { name: /again|Carry on/ })).toBeNull();
-  localStorage.clear();
 });
