@@ -85,8 +85,10 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light' } = {
   if (!name.includes(ONLY)) return;
   const [width, height] = SIZES[size];
   const w = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce', hasTouch: size === 'phone', acceptDownloads: true });
+  // 3D without a graphics card is slow, so the page draws five times a second here, not sixty
+  await w.addInitScript(() => { const draw = requestAnimationFrame.bind(window); window.requestAnimationFrame = (f) => setTimeout(() => draw(f), 200); window.cancelAnimationFrame = clearTimeout; });
   const p = await w.newPage(), errors = [];
-  p.setDefaultTimeout(30_000);
+  p.setDefaultTimeout(90_000);
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   p.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
@@ -124,7 +126,7 @@ const looks = Object.keys(SIZES).flatMap((size) => ['light', 'dark'].map((colorS
   await button('Plan').click();
   await p.locator('.plan [data-room]').first().waitFor();
   await tidy('the plan');
-  for (const tab of ['Rooms', 'Check', 'Numbers']) { await p.getByRole('tab', { name: tab }).click(); await tidy(tab); }
+  for (const tab of ['Rooms', 'Check', 'Changes', 'Numbers']) { await p.getByRole('tab', { name: tab }).click(); await tidy(tab); }
   await button('Drawing').click();
   await p.locator('.sheet image').waitFor();
   await tidy('the drawing');
@@ -179,6 +181,21 @@ const checks = [
     for (const [kind, f] of Object.entries(got)) { assert.ok(f.name.endsWith(`.${kind}`), f.name); assert.match(f.data.toString('latin1'), starts[kind], f.name); }
   }),
 
+  () => check('two issues of a drawing are compared, and the list is downloaded', async (p, { button, tidy, download }) => {
+    await p.goto(`${at}/buildings/`);
+    await button('Try the sample drawing').click();
+    await button('See what a second issue of this drawing changed').click();
+    await p.getByText(/^3 changes/).waitFor();
+    assert.equal(await p.locator('.plan .change').count(), 2); // on the ground floor; the third is above
+    await button(/moved 0.60 m up/).click();
+    assert.equal(await p.locator('.plan .change[data-on]').count(), 1);
+    await tidy('the changes');
+    assert.match((await download('Download the list (.xlsx)')).data.toString('latin1'), /^PK/);
+    await button('Compare with another issue').click(); // and with a saved reading
+    await p.locator('.filebutton input').setInputFiles(path.join(ROOT, 'public/samples/clinic-drawing/building.json'));
+    await p.getByText(/^3 changes/).waitFor();
+  }, { size: 'phone' }),
+
   () => check('Objects: the sample mug opens', async (p, { button, tidy }) => {
     await p.goto(`${at}/`);
     await button('Open the sample mug').click();
@@ -192,6 +209,7 @@ const checks = [
     await p.goto(`${at}/buildings/`);
     await p.locator('.assistant > summary').click();
     await p.getByRole('region', { name: 'Ask Model Shop' }).waitFor();
+    await p.getByText('What is an API key').waitFor(); // it has loaded
     await tidy('the assistant', '.assistant');
     await p.locator('.assistant > summary').click();
     await p.getByRole('region', { name: 'Ask Model Shop' }).waitFor({ state: 'hidden' });

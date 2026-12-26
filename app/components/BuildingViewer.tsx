@@ -5,6 +5,7 @@ import { Grid, Html, OrbitControls } from '@react-three/drei';
 import { ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
+import type { Change } from '@/lib/compare';
 import FloorPlan, { keyOf, titleOf, type Picked } from './FloorPlan';
 import { Studio, useDark } from './ModelViewer';
 import SheetView, { nextAfter, type Tool } from './SheetView';
@@ -190,7 +191,7 @@ function Metres({ label, value, onSet }: { label: string; value: number; onSet: 
 
 const TOOLS = { wall: 'Drag from one end of the wall to the other. It jumps to walls close by.', door: 'Click on a wall where the door is.', window: 'Click on a wall where the window is.' };
 
-export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, onNorth }: { b: Building; reading: Reading | null; onNorth: (degrees: number) => void } & Look & Above) {
+export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, comparing, onNorth }: { b: Building; reading: Reading | null; comparing?: { changes: Change[]; on?: Change } | null; onNorth: (degrees: number) => void } & Look & Above) {
   const [tool, setTool] = useState<Tool>(null);
   const part = reading && exists(b, reading.part) ? reading.part : null, sheet = reading && plan !== null ? b.levels[plan].sheet : undefined;
   const onSheet = !!sheet && reading!.onSheet, anySheet = !!reading && b.levels.some((lv) => lv.sheet);
@@ -271,7 +272,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
     <section className="view" aria-label={plan === null ? '3D view of the building' : 'Floor plan'}>
       <div className="stage">
       {onSheet ? <SheetView key={plan} b={b} level={plan!} src={reading!.src(sheet.picture)} zoom={zoom} part={part} setPart={reading!.setPart} tool={tool} setTool={setTool} onEdit={reading!.onEdit} />
-        : plan !== null && <FloorPlan b={b} level={plan} rule={rule} picked={picked} onPick={setPicked} zoom={zoom} part={part} onPart={reading?.setPart} />}
+        : plan !== null && <FloorPlan b={b} level={plan} rule={rule} picked={picked} onPick={setPicked} zoom={zoom} part={part} onPart={reading?.setPart} changes={comparing?.changes} change={comparing?.on} />}
       <div className="solid" inert={plan !== null}>{/* kept under the plan, at rest, so the camera stays where it was */}
       <Canvas frameloop={plan === null ? 'always' : 'never'} dpr={[1, 2]} shadows camera={{ fov: 35, position: [20, 15, 20] }}
         onCreated={({ gl, scene: sc }) => { gl.toneMapping = THREE.NeutralToneMapping; scene.current = sc; }}>
@@ -313,7 +314,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
       ) : room ? (
         <p className="sizes" role="status"><b>{titleOf(room)}, <span className="num">{room.area.toFixed(1)} m²</span></b> on {b.levels[plan!].name}{doubt && <>. <mark>To check</mark> {doubt}</>}</p>
       ) : plan !== null ? (
-        <p className="sizes"><b>{b.levels[plan].name}</b>, to scale. Pick a room here or in the list.</p>
+        <p className="sizes"><b>{b.levels[plan].name}</b>{comparing ? <>, and what changed. <span className="key"><i data-kind="was" />before <i data-kind="now" />now</span></> : ', to scale. Pick a room here or in the list.'}</p>
       ) : <p className="sizes"><b className="num">{e.width.toFixed(2)} × {e.depth.toFixed(2)} m</b> outside, <b className="num">{(e.height - e.ground).toFixed(2)} m</b> from ground to roof top{under > 0 && `, lowest floor ${under.toFixed(2)} m below ground`}</p>}
 
       {(here || onSheet) && (

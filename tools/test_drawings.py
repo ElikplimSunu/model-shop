@@ -138,6 +138,29 @@ with tempfile.TemporaryDirectory() as d:
         assert alike(l0, l1, 0.005) and all(alike(o0[k], o1[k], 0.005) for k in o0), 'the saved sample is out of date: run this with --save'
     print("ok  the page's saved sample is the same reading")
 
+    # a second issue of the set for the page's comparison: two inside walls moved by 0.60 m and one outside door gone (lib/compare.test.ts finds just those)
+    later = json.loads(json.dumps(b))
+    one, two = later['levels']
+    one['walls'][7][0][0] = one['walls'][7][1][0] = 13.4
+    two['walls'][6][0][1] = two['walls'][6][1][1] = 7.6
+    one['openings'] = [o for o in one['openings'] if not (o.get('tag') == 'D2' and o['wall'] < len(one['outline']))]
+    assert len(one['openings']) == len(b['levels'][0]['openings']) - 1
+    again = Path(d) / 'later'; again.mkdir()
+    draw_building.draw(later, again / 'input.pdf')
+    second = rd.Job(again, cap=0)
+    rd.run(second, argparse.Namespace(boxes=None, only=None, stop_after=None, yes=True, cap=0, lines=True))
+    saved = ROOT / 'public/samples/clinic-drawing-2'
+    if '--save' in sys.argv:
+        saved.mkdir(exist_ok=True)
+        for f in ('input.pdf', 'building.json', 'sheet-0.jpg', 'sheet-1.jpg'):
+            shutil.copy(again / f, saved / f)
+    new, old = (json.loads((p / 'building.json').read_text()) for p in (again, saved))
+    for lv, back, want in zip(old['levels'], new['levels'], later['levels'], strict=True):
+        (l0, o0), (l1, o1), (l2, o2) = parts(lv), parts(back), parts(want)
+        assert alike(l0, l1, 0.005) and all(alike(o0[k], o1[k], 0.005) for k in o0), 'the saved second issue is out of date: run this with --save'
+        assert alike(l2, l1, 0.15) and all(alike(o2[k], o1[k], 0.06) for k in o2), want['name']
+    print('ok  the second issue is read as it was drawn, and the page has that same reading')
+
     # ten walls picked at random, each followed back to the sheet it came from: on the paper the place it gives
     # lies between the wall's two drawn faces, and on the page's picture of the sheet those faces are the dark pixels beside it
     import random
