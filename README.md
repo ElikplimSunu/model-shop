@@ -64,7 +64,7 @@ The app has three pages, linked from the header. Switching pages never drops a m
 
 ### How it works (`/how-it-works`)
 
-A notes sheet, drawn on screen by animated cursors, that explains in four steps how a photo becomes a model, and compares the three 3D models.
+Explains in plain words how a drawing becomes a building and a photo becomes a model, what is measured and what AI does, with every score we have, the poor ones included. A test keeps its numbers the same as this file's.
 
 ## How it works
 
@@ -454,6 +454,7 @@ app/
   buildings/page.test.tsx       Tests the page object the assistant works through
   buildings/layout.tsx          The Buildings tab title
   how-it-works/page.tsx         How it works page
+  how-it-works/measured.ts      Its scores and times, which a test compares with this file
   api/generate-image/route.ts   Description to picture (Z-Image Turbo or FLUX.1 [dev])
   api/generate-model/route.ts   Picture to GLB (Modal, or the Hugging Face Space fallback)
   api/read-drawing/route.ts     Upload a PDF, start the reader, report progress, serve check pictures, list and delete drawings
@@ -465,7 +466,6 @@ app/
   components/SampleDrawing.tsx  The Sample drawing button: a saved reading of the demo clinic's drawings
   components/FloorPlan.tsx      One floor from above, to scale, with its rooms to pick
   components/DrawingUpload.tsx  The Open a drawing panel: upload, choose floors, progress, check pictures
-  components/Notes.tsx          The How it works sheet
   icon.svg, apple-icon.png      Browser tab and home screen icons
   globals.css                   All styles
 lib/
@@ -479,7 +479,6 @@ lib/
   drawings.ts                   The drawings kept on disk: their state, stopping a reader, deleting, the time limit
   drawings.test.ts              Tests for deleting and the time limit, in a temporary folder
   site.ts                       Full app or static copy: the base path, and the note where a server is needed
-  cursor-swarm.js               Animation library that draws the How it works sheet (vendored: copied in, not installed)
 instrumentation.ts              Runs when the server starts: deletes drawings past the time limit, if one is set
 types/3d-model.ts               Request types, and the lists of 3D models and picture models
 tools/read_drawing.py           The drawing reader (Python, run with uv)
@@ -551,6 +550,14 @@ All figures were measured on this project, with one or a few runs each; the sing
 | Claude reading a drawing | About $0.50 a floor |
 | A whole 12-floor drawing set | 11 minutes, $5.91 (one run) |
 
+The three 3D models on the same three photos, in seconds of GPU work once the model is loaded (seed 42, one run each, 16 Nov 2026):
+
+| Model | Cut-out | Chair | Mug |
+|---|---|---|---|
+| TRELLIS.2 | 133 s | 48 s | 91 s |
+| TRELLIS v1 | 52 s | 26 s | 24 s |
+| Hunyuan3D-2.1 | 104 s | 90 s | 80 s |
+
 **How good the drawing readings are.** The test drawing set was a 12-floor office building drawing set (third-party, not in the repository). On two of its floors, the app's readings scored 0.95 against readings checked by hand. The score runs from 0 (nothing matches) to 1 (every wall, door, window and piece of furniture matches).
 
 **Why Claude reads the drawings.** In a separate test on the same two floors, with the same instructions and pictures, Claude Opus 5.5 scored 0.97, against 0.33 for Qwen3-VL-32B and 0.16 for Qwen3-VL-8B, two open vision models run on Modal. One run each, with the open models untuned.
@@ -613,8 +620,6 @@ All figures were measured on this project, with one or a few runs each; the sing
 
 **Assistant runtime**: the browser runtime and the network format from Cognizant AI Lab's [agentic-web](https://github.com/cognizant-ai-labs/agentic-web) repository (agentify-website skill, copied at commit f8a4713), under the Apache License 2.0, kept with its licence in `public/runtime/LICENSE.txt`. `public/site.js` and the assistant's styles start from the same skill's templates.
 
-**Animation**: [cursor-swarm.js](https://github.com/ZhengLinLei/cursor-swarm.js) by ZhengLinLei, vendored in `lib/cursor-swarm.js` with its licence notice at the top of the file.
-
 **Fonts**: Archivo and IBM Plex Mono, through Google Fonts.
 
 **Photos**
@@ -626,4 +631,4 @@ All figures were measured on this project, with one or a few runs each; the sing
 
 ## Licence
 
-Model Shop's own code is under the [MIT licence](LICENSE). The AI models it calls, the vendored `lib/cursor-swarm.js`, the assistant runtime in `public/runtime/` (Apache 2.0) and the photos above keep their own licences (see [The models](#the-models) and [Credits](#credits)).
+Model Shop's own code is under the [MIT licence](LICENSE). The AI models it calls, the assistant runtime in `public/runtime/` (Apache 2.0) and the photos above keep their own licences (see [The models](#the-models) and [Credits](#credits)).
