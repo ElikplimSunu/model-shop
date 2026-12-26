@@ -5,7 +5,7 @@
 """Checks tools/to_ifc.py on the app's three samples, the demo clinic, the clinic as read back from its drawing, and three harder buildings (mixed wall thickness, grids,
 a basement below ground, a room inside a room). Free, no network once uv has the packages. From the project folder:
 
-    uv run --quiet tools/check_ifc.py [building.json ...]   # no files: the built-in eight
+    uv run --quiet tools/check_ifc.py [building.json ...]   # no files: the built-in nine
 
 Each file must pass IfcOpenShell's validator with the IFC2X3 rules (pytest runs them), and read back as 3D:
 the outside size and height match the numbers, each storey's walls stand on its floor, each wall has its own
@@ -58,14 +58,64 @@ def box(el):
     return v.min(0), v.max(0)
 
 
+CLASS = {'stair': 'IfcStairFlight', 'landing': 'IfcSlab', 'wc': 'IfcFlowTerminal', 'basin': 'IfcFlowTerminal', 'sink': 'IfcFlowTerminal'}  # everything else is furniture
+EXTRA = ('IfcStair', 'IfcStairFlight', 'IfcFlowTerminal', 'IfcFurnishingElement', 'IfcRailing', 'IfcSurfaceStyle')
+
+
+def given(b, without=()):
+    return node(f"import {{ forIfc }} from './lib/ifc.ts'; import {{ readFileSync }} from 'node:fs'; console.log(JSON.stringify(forIfc(JSON.parse(readFileSync(0, 'utf8')), {json.dumps(list(without))})))", b)
+
+
+def extras(b, f):
+    """Stairs, furniture, parapet, ground and colours: how many, of which class, and each one's place and size, worked out here from the numbers."""
+    floor, n = b.get('base', 0), 0
+    for storey, lv in zip(f.by_type('IfcBuildingStorey'), b['levels']):
+        for i, t in enumerate(lv['things']):
+            c, s = math.cos(math.radians(t['rot'])), math.sin(math.radians(t['rot']))
+            pts = np.array([(t['at'][0] + x * c - y * s, t['at'][1] + x * s + y * c, floor + z) for x0, x1, y0, y1, z0, z1, _ in t['parts'] for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)])
+            name = f"{'WC' if t['kind'] == 'wc' else t['kind'].capitalize()} {i + 1}"
+            el, = [e for e in ue.get_decomposition(storey) if e.is_a(CLASS.get(t['kind'], 'IfcFurnishingElement')) and e.Name.split(',')[0] == name]
+            a, z = box(el)
+            assert np.allclose(a, pts.min(0), atol=1e-6) and np.allclose(z, pts.max(0), atol=1e-6), (el.Name, a, z, pts.min(0), pts.max(0))
+            assert ue.get_materials(el), el.Name
+            if t['kind'] == 'stair':
+                assert el.NumberOfRiser == len(t['parts']) and el.Decomposes[0].RelatingObject.is_a('IfcStair') and abs(el.RiserHeight * el.NumberOfRiser - (pts[:, 2].max() - pts[:, 2].min())) < 1e-6, el
+            n += 1
+        floor += lv['height'] + b.get('slab', 0.2)
+    round_roof = [w for w in f.by_type('IfcWall') if w.Name.startswith('Parapet')]
+    assert len(round_roof) == (len(b['levels'][-1]['outline']) if b['parapet'] else 0)
+    for w in round_roof:
+        a, z = box(w)
+        assert abs(a[2] - floor) < 1e-6 and abs(z[2] - floor - b['parapet']) < 1e-6 and w.ContainedInStructure[0].RelatingStructure.Name == b['levels'][-1]['name'], w
+    assert len(f.by_type('IfcRailing')) == (len(round_roof) if b.get('balustrade') else 0)
+    site = f.by_type('IfcSite')[0]
+    assert bool(site.Representation) == bool(b['ground'])
+    if b['ground']:
+        a, z = box(site)
+        ys = [g['y'] for g in b['ground']]
+        assert abs(a[2] - min(ys) + 0.1) < 1e-6 and abs(z[2] - max(ys)) < 1e-6, (a, z, ys)
+        plan = lambda pts: abs(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]))) / 2
+        want = sum(plan(g['outline']) - sum(plan(h) for h in g['holes']) for g in b['ground'])
+        got = ifcopenshell.util.shape.get_volume(ifcopenshell.geom.create_shape(settings, site).geometry) / 0.1
+        assert abs(got - want) < 1e-3 * want, (got, want)
+    if b['look']:
+        shown = lambda el: {tuple(round(v, 4) for v in (m.diffuse.r(), m.diffuse.g(), m.diffuse.b())) for m in ifcopenshell.geom.create_shape(settings, el).geometry.materials}
+        for el, names in [(f.by_type('IfcWallStandardCase')[0], ['outside'])] + [(w, ['frame', 'glass']) for w in f.by_type('IfcWindow')[:1]] + [(d, ['wood']) for d in f.by_type('IfcDoor')[:1]]:
+            assert shown(el) == {tuple(b['look'][k]) for k in names}, (el.Name, shown(el), names)
+    else:
+        assert not f.by_type('IfcStyledItem')
+    return n + len(round_roof)
+
+
 def check(b):
-    b = node("import { withRooms } from './lib/rooms.ts'; import { readFileSync } from 'node:fs'; console.log(JSON.stringify(withRooms(JSON.parse(readFileSync(0, 'utf8')))))", b)
+    b = given(b)
     with tempfile.TemporaryDirectory() as d:
         path = Path(d) / 'b.ifc'
         to_ifc.build(b).write(str(path))
         rules = subprocess.run([sys.executable, '-m', 'ifcopenshell.validate', '--rules', str(path)], capture_output=True, text=True)
         assert '0 error(s) found' in rules.stdout + rules.stderr, rules.stdout + rules.stderr
         f = ifcopenshell.open(str(path))
+    more = extras(b, f)
 
     t0, slab, base = b['wallThickness'], b.get('slab', 0.2), b.get('base', 0)
     # outside size and height, from every wall and slab
@@ -84,7 +134,7 @@ def check(b):
     for storey, lv in zip(f.by_type('IfcBuildingStorey'), b['levels']):
         assert storey.Name == lv['name'] and abs(storey.Elevation - floor) < 1e-9
         own = sorted((el for el in ue.get_decomposition(storey) if el.is_a('IfcWallStandardCase')), key=lambda el: int(el.Name.split()[-1]))  # wall N is the spec's wall N - 1
-        thick = [t0] * len(lv['outline']) + [w[2] if len(w) > 2 else t0 for w in lv.get('walls') or []]
+        thick = (lv.get('sides') or [t0] * len(lv['outline'])) + [w[2] if len(w) > 2 else t0 for w in lv.get('walls') or []]
         assert len(own) == len(thick)
         for el, t in zip(own, thick):
             a, z = box(el)
@@ -186,9 +236,34 @@ def check(b):
             assert all(abs(e[axis] - g['x' if axis == 0 else 'y']) < 1e-6 for e in ends), (a.AxisTag, ends)
     else:
         assert not f.by_type('IfcGridAxis')
-    print(f"ok  {b['name']}: {len(b['levels'])} storey(s), {walls} walls in {len(f.by_type('IfcWallType'))} type(s), {len(fills)} doors and windows, {rooms} room(s), {len(tags)} grid lines, "
+    print(f"ok  {b['name']}: {len(b['levels'])} storey(s), {walls} walls in {len(f.by_type('IfcWallType'))} type(s), {len(fills)} doors and windows, {rooms} room(s), {len(tags)} grid lines, {more} stairs, fittings and parapets, "
           f"{(hi - lo)[0]:.2f} x {(hi - lo)[1]:.2f} m, {lo[2]:+.2f} to {hi[2]:+.2f} m")
 
 
-for b in [json.load(open(p)) for p in sys.argv[1:]] or samples + [mixed, basement, ring, json.loads((ROOT / 'public/samples/clinic.json').read_text()), json.loads((ROOT / 'public/samples/clinic-drawing/building.json').read_text())]:  # or the buildings named on the command line
+# a building with everything, and each kind of part left out in turn: it goes, the rest stays, and the walls, doors and windows do not change
+full = {**house, 'name': 'House with everything', 'parapet': 0.6, 'balustrade': 0.5, 'site': [{'level': 0}, {'level': -1.2, 'outline': [[10, 0], [14, 0], [14, 4], [10, 4]]}], 'colors': {'outside': 'rgb(200, 100, 50)'},
+        'levels': [{**house['levels'][0], 'fixtures': [{'kind': 'stair', 'at': [4, 3], 'size': [1, 3], 'rot': 90, 'to': 1.5}, {'kind': 'landing', 'at': [2, 3], 'size': [1, 1], 'h': 1.5}, {'kind': 'desk', 'at': [7, 5], 'size': [1.4, 0.7], 'rot': 30},
+                                                       {'kind': 'wc', 'at': [1, 1], 'size': [0.4, 0.7]}, {'kind': 'planter', 'at': [8, 1], 'size': [0.5, 0.5]}]}] + house['levels'][1:]}
+
+
+def count(f):
+    return {c: len(f.by_type(c)) for c in (*EXTRA, 'IfcSlab')} | {'parapet': sum(w.Name.startswith('Parapet') for w in f.by_type('IfcWall')), 'ground': int(bool(f.by_type('IfcSite')[0].Representation))}
+
+
+def kept(f):  # what a Revit user builds on: each wall, door and window by its place and size
+    return sorted((el.is_a(), el.Name, *np.round(np.concatenate(box(el)), 6)) for c in ('IfcWallStandardCase', 'IfcDoor', 'IfcWindow') for el in f.by_type(c))
+
+
+if not sys.argv[1:]:
+    everything = to_ifc.build(given(full))
+    whole, frame = count(everything), kept(everything)
+    assert all(whole.values()), whole
+    for part, gone in {'stairs': ('IfcStair', 'IfcStairFlight'), 'furniture': ('IfcFlowTerminal', 'IfcFurnishingElement'), 'parapet': ('IfcRailing', 'parapet'), 'site': ('ground',), 'colours': ('IfcSurfaceStyle',)}.items():
+        f = to_ifc.build(given(full, [part]))
+        got = count(f)
+        assert got.pop('IfcSlab') == whole['IfcSlab'] - (part == 'stairs') and got == {k: v for k, v in {**whole, **dict.fromkeys(gone, 0), **({'IfcSurfaceStyle': got['IfcSurfaceStyle']} if part != 'colours' else {})}.items() if k != 'IfcSlab'}, (part, got)
+        assert kept(f) == frame, part
+    print(f'ok  stairs, furniture, parapet, ground and colours can each be left out ({whole}); walls, doors and windows stay the same to the micrometre')
+
+for b in [json.load(open(p)) for p in sys.argv[1:]] or samples + [mixed, basement, ring, full, json.loads((ROOT / 'public/samples/clinic.json').read_text()), json.loads((ROOT / 'public/samples/clinic-drawing/building.json').read_text())]:  # or the buildings named on the command line
     check(b)

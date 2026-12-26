@@ -35,6 +35,19 @@ describe('building from numbers', () => {
     near(lo[1], 0);
   });
 
+  it('gives each outside wall its own thickness, with the corners closed', () => {
+    const sides = [0.2, 0.4, 0.2, 0.1], uneven = { ...studio, levels: [{ ...studio.levels[0], sides }] };
+    expect(problems(uneven)).toEqual([]);
+    const { lo, size } = bounds(pieces(uneven).filter((p): p is Box => p.kind === 'wall'));
+    near(size[0], 6 + 0.2 + 0.05); // half of the 0.4 wall on the right, half of the 0.1 wall on the left
+    near(size[2], 4 + 0.2);
+    near(lo[0], -0.05);
+    expect(wallsOf(uneven.levels[0]).map((w) => w.thickness)).toEqual(sides);
+    const e = extents(uneven);
+    near(e.left, -0.05); near(e.width, 6.25);
+    expect(problems({ ...studio, levels: [{ ...studio.levels[0], sides: [0.2, 0.2] }] })[0]).toMatch(/sides needs a thickness for each of its 4/);
+  });
+
   it('leaves the door hole exactly where and as big as the spec says', () => {
     // wall 0 runs along plan y = 0 (z = 0), from x = 0 to 6; the door is 0.9 wide at 1.0 m, 2.1 high
     const onWall0 = pieces(studio).filter((p): p is Box => p.kind === 'wall' && Math.abs(p.center[2]) < 1e-9);

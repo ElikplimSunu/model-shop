@@ -36,7 +36,7 @@ export default function FloorPlan({ b, level, rule, picked, onPick, zoom, part, 
   const rooms = useMemo(() => roomsOf(b, lv, rule), [b, lv, rule]);
   const plan = useMemo(() => planOf(b, lv), [b, lv]);
   const e = useMemo(() => extents({ ...b, levels: [lv] }), [b, lv]);
-  const x0 = e.minX - b.wallThickness / 2, y1 = e.maxY + b.wallThickness / 2;
+  const x0 = e.left, y1 = e.high;
   const k = Math.max(1, Math.min((size.w - 2 * PAD) / e.width, (size.h - 2 * PAD - FOOT) / e.depth) * zoom); // px to a metre
   const W = Math.max(size.w, e.width * k + 2 * PAD), H = Math.max(size.h, e.depth * k + 2 * PAD + FOOT);
   const ox = (W - e.width * k) / 2, oy = (H - FOOT - e.depth * k) / 2;
