@@ -11,13 +11,15 @@ Written for the person who has to approve this app for a company's drawings. It 
 | Not sent | The drawing file and its name | Everything stays |
 | Cost | A few cents to sort the pages, about $0.50 a floor | Free |
 | Result | Walls, doors, windows, furniture | Walls, doors and windows, with more to correct ([scores](README.md#reading-a-floor-with-no-ai)) |
-| Works on | DXF files, and CAD PDFs with their dimensions as text | Only those whose floor plan titles, and grid bubbles if they have a grid, are text too: two of the seven real sets we tried. On the others it stops and says so |
+| Works on | DXF files, and PDFs exported from CAD | Those too, when each plan has a title such as First floor plan. Not scans |
 
 **How long Anthropic keeps it.** Up to 30 days for an ordinary API account, and up to 2 years for content flagged as breaking its usage policy ([its retention policy](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data)). It says it does not train models on it without your express permission, and that keeping nothing at all is a separate arrangement to ask for ([its API page](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention)). Its own API offers processing in the US or worldwide, not in the EU or the UK only ([data residency](https://platform.claude.com/docs/en/manage-claude/data-residency)). Those are Anthropic's terms, read in December 2026: check them, and your contract, before you rely on them.
 
 **What stays on the computer that runs the app.** The drawing file, the check pictures and the building, in a folder per drawing under `.drawings/`. The page lists them, with what was sent to whom. They stay until you delete them there, or for the number of days in `DRAWINGS_KEEP_DAYS` if you set it. Deleting removes the whole folder, not to the bin. It does not reach what was already sent to a model, files you downloaded, or backups of the computer (Time Machine, for example). The files are not encrypted by the app.
 
 **Drawings sent in by another program** ([the API](docs/API.md)) are read without AI, unless that program names an amount to spend and its key allows it. The page lists them with the others, under the name of the key.
+
+**Words that are shapes** are recognised by a small model that comes with the reader and runs on this computer. Its engine, onnxruntime, is kept at version 1.28.0, because later ones report their use to Microsoft unless told not to.
 
 **How the no-AI way is kept honest.** The reader is started without a model and without a key. A test on every pull request reads a two-storey set with the network shut and fails if anything tries to connect. The first run on a new computer does download the Python packages the reader is made of; nothing about a drawing is in those requests.
 
