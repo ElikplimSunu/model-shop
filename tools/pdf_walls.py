@@ -23,12 +23,12 @@ def dark(c):
     return (1 - c[3]) * (1 - max(c[:3])) < 0.3 if len(c) == 4 else max(c) <= 0.3  # CMYK: little light left
 
 
-def strokes(page, box, X0, Y0, ppm, min_w=0.0):
-    """Straight pieces of dark stroked paths inside box, in metres, at least 2 cm long."""
+def strokes(page, box, X0, Y0, ppm, min_w=0.0, colours=dark):
+    """Straight pieces of stroked paths inside box, in metres, at least 2 cm long: the dark ones, or those `colours` accepts."""
     out = []
     M = lambda p: ((p[0] - X0) / ppm, (Y0 - p[1]) / ppm)
     for oid, o in enumerate(page.crop(box).objects.get('line', []) + page.crop(box).objects.get('curve', []) + page.crop(box).objects.get('rect', [])):
-        if not o.get('stroke') or (o.get('linewidth') or 0) < min_w or not dark(o.get('stroking_color')):
+        if not o.get('stroke') or (o.get('linewidth') or 0) < min_w or not colours(o.get('stroking_color')):
             continue
         if o['object_type'] == 'rect':
             q = [(o['x0'], o['top']), (o['x1'], o['top']), (o['x1'], o['bottom']), (o['x0'], o['bottom'])]

@@ -314,6 +314,25 @@ uv run tools/read_drawing.py <job folder>
 
 It needs `ANTHROPIC_API_KEY` in the environment and writes `status.json`, `building.json` and `check-<n>.jpg` into the job folder. Development flags: `--stop-after sort` or `--stop-after find` stops early, `--yes` reads every floor found without waiting, `--only <names>` reads only the named plans, `--cap <dollars>` changes the spending cap (15 dollars unless you set it), and `--boxes <json>` skips step 1 with plan positions you already know.
 
+### Reading a floor with no AI
+
+`--lines` builds each floor from the drawing's own lines (`tools/read_lines.py`): walls are pairs of parallel lines, doors come from their swings, windows from the glass drawn in the outside walls. It needs no key, costs nothing and takes about two seconds a floor. It reads no furniture, and it needs `--boxes`, because sorting the pages still takes Claude.
+
+```bash
+uv run --quiet tools/draw_building.py public/samples/clinic.json <job folder>/input.pdf
+uv run tools/read_drawing.py <job folder> --boxes <job folder>/input.boxes.json --lines --yes
+```
+
+What it could not place is listed as doubtful, never guessed. How good it is, as the mean F1 score of inside walls, doors and windows (1 is perfect):
+
+| Drawings | No AI | Claude pipeline |
+|---|---|---|
+| The demo clinic, 2 floors, drawn by our own script | 1.00 | not run |
+| A real office set, the 2 floors its rules were tuned on | 0.76 | 0.95 |
+| The same set, 10 floors it had never seen, scored once | 0.61 | not run |
+
+On real plans it finds most walls, but also takes some desks, stairs and wall finishes for walls. Use it for clean drawings or as a first draft, and check it. The answers it is scored against were checked by hand, but first drafted with Claude's help.
+
 ### Drawing a building as a CAD PDF
 
 The reader's job backwards: this draws any building's numbers as an A2 drawing set, one sheet a level, with walls, door swings, windows, furniture, grid lines, dimensions in millimetres and level marks.
@@ -426,9 +445,10 @@ lib/
   cursor-swarm.js               Animation library that draws the How it works sheet (vendored: copied in, not installed)
 types/3d-model.ts               Request types, and the lists of 3D models and picture models
 tools/read_drawing.py           The drawing reader (Python, run with uv)
+tools/read_lines.py             Reads a floor from the drawing's own lines, with no AI
 tools/pdf_walls.py              Walls measured from the drawing's own lines, with a self-check
 tools/draw_building.py          A building to a CAD-style PDF drawing set, with exact answers
-tools/test_drawings.py          Checks the reader's free steps on the demo clinic's drawings
+tools/test_drawings.py          Checks the reader's free steps and the no-AI reading on the demo clinic's drawings
 tools/test_text_check.py        Checks the stop for PDFs whose numbers are not text
 tools/to_ifc.py                 A building to IFC2X3 for Revit (IfcOpenShell, run with uv)
 tools/check_ifc.py              Checks to_ifc.py on five buildings: validator rules, sizes, walls, holes, grids

@@ -6,7 +6,8 @@
 
 Draws the demo clinic (public/samples/clinic.json) as a CAD PDF with draw_building.py, then checks that the reader finds
 its grid lines, scale and levels, and that the walls measured from the drawing's own lines have the right place and
-thickness. No API key and no cost: it stops where Claude would start.
+thickness. Then the whole building is read from its lines alone (--lines) and must come back as it went in: outline,
+walls, doors and windows. No API key and no cost.
 """
 import argparse, json, math, tempfile
 from pathlib import Path
@@ -22,7 +23,7 @@ b = json.loads((ROOT / 'public/samples/clinic.json').read_text())
 with tempfile.TemporaryDirectory() as d:
     job = rd.Job(Path(d), cap=0)  # a cap of nothing: any paid call would stop the test
     boxes = draw_building.draw(b, job.dir / 'input.pdf')
-    rd.run(job, argparse.Namespace(boxes=job.dir / 'input.boxes.json', only=None, stop_after='find', yes=False, cap=0))
+    rd.run(job, argparse.Namespace(boxes=job.dir / 'input.boxes.json', only=None, stop_after='find', yes=False, cap=0, lines=False))
     assert job.s['cost'] == 0 and not job.s.get('warning') and not job.s.get('left_out'), job.s
     assert len(job.s['found']) == len(b['levels'])
 
@@ -46,3 +47,25 @@ with tempfile.TemporaryDirectory() as d:
             hit = [any(pdf_walls.seg_dist(p, w[0], w[1]) < 0.02 and abs(w[2] - t) < 0.005 for w in found) for p in at]
             assert sum(hit) / len(hit) > 0.9, (f['name'], a, z, t, sum(hit) / len(hit))
         print(f"ok  {f['name']}: grid, scale ({ppm:.2f} pt per metre) and level right, {len(lv['walls'])} inside walls measured")
+
+    # the whole building from the lines alone: every wall, door and window of the clinic, and nothing else
+    job = rd.Job(Path(d), cap=0)
+    rd.run(job, argparse.Namespace(boxes=job.dir / 'input.boxes.json', only=None, stop_after=None, yes=True, cap=0, lines=True))
+    assert job.s['cost'] == 0 and all(f['state'] == 'done' and not f['doubts'] for f in job.s['floors']), job.s['floors']
+    got = json.loads((job.dir / 'building.json').read_text())
+
+    def parts(lv):  # each opening by its two ends, so neither the walls' order nor their direction matters
+        o = lv['outline']
+        lines = [(o[i], o[(i + 1) % len(o)]) for i in range(len(o))] + [w[:2] for w in lv['walls']]
+        def ends(q):
+            a, z = lines[q['wall']]
+            return [tuple(a[k] + (z[k] - a[k]) * s / math.dist(a, z) for k in (0, 1)) for s in (q['at'], q['at'] + q['width'])]
+        return lines, {kind: [ends(q) for q in lv['openings'] if q['kind'] == kind] for kind in ('door', 'window')}
+
+    def same(p, q, tol):
+        return min(max(math.dist(p[0], q[0]), math.dist(p[1], q[1])), max(math.dist(p[0], q[1]), math.dist(p[1], q[0]))) < tol
+    for lv, back in zip(b['levels'], got['levels'], strict=True):
+        (want_lines, want), (lines, read) = parts(lv), parts(back)
+        for what, w, r, tol in (('walls', want_lines, lines, 0.15), ('doors', want['door'], read['door'], 0.06), ('windows', want['window'], read['window'], 0.06)):
+            assert len(w) == len(r) and all(any(same(p, q, tol) for q in r) for p in w), (lv['name'], what, w, r)
+        print(f"ok  {lv['name']} from its lines alone: {len(lines)} walls, {len(read['door'])} doors, {len(read['window'])} windows, none missing or extra")
