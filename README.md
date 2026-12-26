@@ -61,6 +61,8 @@ The app has three pages, linked from the header. Switching pages never drops a m
 - **For Revit.** The `.ifc` download is IFC2X3, the open building-model format Revit links and opens. It carries what a Revit user sets out from: storeys at their levels, walls along their centrelines with a wall type per thickness, doors and windows sitting in holes in their walls (with the drawing's tag, and for a door its hinge side and swing), floor slabs, the flat roof, the rooms (number, name and area) and the grid lines. It leaves out furniture, stairs, the parapet, the site and colours. `tools/to_ifc.py` writes it with IfcOpenShell, on this machine, for free. Tested in Revit 2026.5 on 21 and 22 Nov 2026 with four buildings, up to twelve storeys: each opens as real Revit walls with their doors and windows in them and levels at the right heights. With the current grid, the house over a basement and the twelve-storey building each show one grid per line through every floor, and the house, linked into another project, gives its levels and grids to Copy/Monitor, which keeps watching them. Not yet tried in anyone else's Revit.
 - **A sample drawing, in one click.** No drawing set to hand? This opens our own made-up clinic, read from its PDF drawings with no AI and no key, with its check pictures beside it. It works in the static copy too.
 - **From a drawing.** Upload a CAD drawing set as a PDF (up to 200 MB). Claude Opus 5.5 reads it floor by floor into the same numbers, and the building appears in the viewer. You choose which floors to read, with a price shown before anything costly starts. Each floor gets a check picture: the reading drawn in colour over the original plan (blue walls, orange doors, purple windows, red furniture), so you can see at a glance what was read right and what was missed.
+- **Check it on the drawing.** Every wall, door and window that was read says where it came from and whether a second sign in the drawing confirms it. **Check** lists the ones to look at, floor by floor, the longest walls first. Pick one and it is marked on the drawing itself, on the plan and in 3D.
+- **Correct it there too.** Press **Drawing** to see the reading lying over the sheet it came from. Click a wall, door or window to keep it, move it, resize it or delete it; draw a missing one; bring back a pair of lines the reader left out. Undo goes back step by step, and you can always return to what was first read. Corrections are saved with the drawing on your computer, and download as a checked reading (`.json`: the same numbers as everywhere here, with what a person looked at). The keyboard works as well: arrows to go from part to part, Enter to keep, Delete to remove.
 
 ### How it works (`/how-it-works`)
 
@@ -462,11 +464,13 @@ app/
   how-it-works/measured.ts      Its scores and times, which a test compares with this file
   api/generate-image/route.ts   Description to picture (Z-Image Turbo or FLUX.1 [dev])
   api/generate-model/route.ts   Picture to GLB (Modal, or the Hugging Face Space fallback)
-  api/read-drawing/route.ts     Upload a PDF, start the reader, report progress, serve check pictures, list and delete drawings
+  api/read-drawing/route.ts     Upload a PDF, start the reader, report progress, serve its pictures, save corrections, list and delete drawings
   api/building-ifc/route.ts     Building numbers to an .ifc file, with tools/to_ifc.py
   components/InputHandler.tsx   Photo or description input, picture model, 3D model, Draft or High
   components/ModelViewer.tsx    3D view for objects (React Three Fiber)
   components/BuildingViewer.tsx 3D view for buildings: true scale, labels, sun, GLB and IFC downloads
+  components/SheetView.tsx      The drawing a floor was read from, with the reading over it, to correct
+  components/CheckList.tsx      What to check first, and the checked reading as a file
   components/FloorRooms.tsx     A floor's room list, what to check, and the outline downloads
   components/SampleDrawing.tsx  The Sample drawing button: a saved reading of the demo clinic's drawings
   components/FloorPlan.tsx      One floor from above, to scale, with its rooms to pick
@@ -477,6 +481,7 @@ lib/
   building.ts                   A building as numbers, turned into exact 3D pieces; plain-word checks
   building.test.ts              Tests for building.ts
   rooms.ts                      The rooms: what is left of a floor once its walls are cut away, with names and areas
+  edit.ts                       Correcting a reading: keep, move, delete and draw walls, doors and windows
   outlines.ts                   Room outlines as DXF and GeoJSON, and the list of rooms to check
   rooms.test.ts                 Tests for rooms.ts and outlines.ts, against areas worked out by hand
   plan.ts                       A floor from above as flat shapes: walls cut at their openings
