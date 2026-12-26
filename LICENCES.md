@@ -1,6 +1,6 @@
 # What Model Shop is built on, and what each licence allows
 
-Model Shop's own code is under the [MIT licence](LICENSE). It calls and includes work by others, and some of that is not free to use in a business. Read this before you sell something made with it. It was put together by Claude, an AI, on 26 December 2026. No person has gone through it yet, and no lawyer. Check the parts that matter to you.
+Model Shop's own code is under the [MIT licence](LICENSE). It calls and includes work by others, and some of that is not free to use in a business. Read this before you sell something made with it. It was put together on 26 December 2026. No person has gone through it yet, and no lawyer. Check the parts that matter to you.
 
 How each was looked up:
 
