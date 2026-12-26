@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { free, placeOf } from '../lib/walk.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), STATIC = process.argv[2] === 'static', ONLY = process.argv[STATIC ? 3 : 2] ?? '';
 const read = (f) => readFileSync(path.join(ROOT, f));
@@ -81,10 +82,10 @@ const SIZES = { desktop: [1440, 900], laptop: [1100, 800], phone: [390, 844] };
 let failed = 0;
 
 /** One check in a browser window of its own. Any error the page reports fails it too. */
-async function check(name, work, { size = 'desktop', colorScheme = 'light' } = {}) {
+async function check(name, work, { size = 'desktop', colorScheme = 'light', still = true } = {}) {
   if (!name.includes(ONLY)) return;
   const [width, height] = SIZES[size];
-  const w = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce', hasTouch: size === 'phone', acceptDownloads: true });
+  const w = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: still ? 'reduce' : 'no-preference', hasTouch: size === 'phone', acceptDownloads: true });
   // 3D without a graphics card is slow, so the page draws five times a second here, not sixty
   await w.addInitScript(() => { const draw = requestAnimationFrame.bind(window); window.requestAnimationFrame = (f) => setTimeout(() => draw(f), 200); window.cancelAnimationFrame = clearTimeout; });
   const p = await w.newPage(), errors = [];
@@ -133,6 +134,62 @@ const looks = Object.keys(SIZES).flatMap((size) => ['light', 'dark'].map((colorS
 }, { size, colorScheme })));
 
 const checks = [
+  // the route: from the waiting room by the corridor and the stairs to the office above
+  () => check('a walk through the clinic with the keys, in by a door and up the stairs, crosses no wall', async (p, { button, tidy }) => {
+    await p.goto(`${at}/buildings/`);
+    await p.getByRole('tab', { name: 'Numbers' }).click();
+    await numbers(p).fill(String(read('public/samples/clinic.json')));
+    await button('Walk').click();
+    await p.getByText('Walk with the arrow keys').waitFor();
+    await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: 'G01 Waiting room' });
+    const view = p.locator('.view canvas'), box = await view.boundingBox(), mid = [box.x + box.width / 2, box.y + box.height / 2];
+    const spot = async () => { const [x, y, feet] = (await p.locator('[data-spot]').getAttribute('data-spot')).split(',').map(Number); return { at: [x, y], feet }; };
+    const look = async () => Number(await view.getAttribute('data-look'));
+    const been = [];
+    for (const [x, y] of [[5, 5.2], [7.5, 5.2], [7.5, 6.75], [6.9, 7.1], [6.9, 11], [8.15, 11], [8.15, 7.1], [7.5, 6.8], [7.5, 5.2], [5, 5.2]]) {
+      for (let i = 0; ; i++) {
+        const s = await spot(), far = Math.hypot(x - s.at[0], y - s.at[1]);
+        been.push(s);
+        if (far < 0.3) break;
+        assert.ok(i < 60, `stuck at ${s.at}, ${s.feet} up, on the way to ${x}, ${y}`);
+        const turn = Math.atan2(y - s.at[1], x - s.at[0]) - await look(), by = Math.atan2(Math.sin(turn), Math.cos(turn)) * box.height / 2.4;
+        for (let left = by; Math.abs(left) > 1;) { const d = Math.sign(left) * Math.min(Math.abs(left), 300); await p.mouse.move(...mid); await p.mouse.down(); await p.mouse.move(mid[0] + d, mid[1]); await p.mouse.up(); left -= d; }
+        await p.keyboard.down('ArrowUp'); await p.waitForTimeout(Math.min(1500, far / 1.6 * 700)); await p.keyboard.up('ArrowUp'); await p.waitForTimeout(250);
+      }
+    }
+    assert.ok(Math.abs(been.at(-1).feet - 3.2) < 0.01, `the walk ended ${been.at(-1).feet} m up`);
+    await p.getByRole('status').filter({ hasText: '201 Open office, First floor' }).waitFor();
+    const clinic = placeOf(JSON.parse(read('public/samples/clinic.json')));
+    for (const s of been) assert.ok(free(clinic, s), `${s.at}, ${s.feet} up, is in a wall`);
+    await tidy('walking');
+    await button('3D').click();
+    await p.getByText('Grid: 1 m squares').waitFor();
+  }, { still: false }),
+
+  () => check('a walk by hand on a phone, and still views for those who ask for less motion', async (p, { button, tidy }) => {
+    await p.goto(`${at}/buildings/`);
+    await button('Walk').click();
+    const spot = () => p.locator('[data-spot]').getAttribute('data-spot'), look = async () => Number(await p.locator('.view canvas').getAttribute('data-look'));
+    await p.getByText('Pick a room').waitFor();
+    assert.equal(await button('Walk forward').count(), 0);
+    await p.locator('.view canvas[data-look]').waitFor();
+    const from = await look();
+    await button('Turn left').click();
+    await p.waitForFunction((a) => Math.abs(document.querySelector('.view canvas').dataset.look - a - Math.PI / 2) < 0.01, from);
+    await tidy('still views');
+    await p.emulateMedia({ reducedMotion: 'no-preference' });
+    const was = await spot(), b = await button('Walk forward').boundingBox();
+    const touch = await p.context().newCDPSession(p), points = [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }];
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points });
+    await p.waitForFunction((w) => document.querySelector('[data-spot]').dataset.spot !== w, was);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await p.waitForTimeout(500);
+    const stopped = await spot();
+    await p.waitForTimeout(700);
+    assert.equal(await spot(), stopped, 'the walk stops when the finger is lifted');
+    await tidy('walking on a phone');
+  }, { size: 'phone' }),
+
   () => check('the four examples stand in the viewer, and changed numbers change the building', async (p, { button }) => {
     await p.goto(`${at}/buildings/`);
     const list = p.locator('aside.left [aria-pressed]').filter({ hasNotText: 'sample drawing' }), n = await list.count(), seen = new Set();

@@ -8,6 +8,8 @@ import math
 import re
 from collections import Counter
 
+import scale
+
 TAG = {'door': re.compile(r'(?:[EFI]?D|DR)[-.]?\d{1,3}[A-Z]?'), 'window': re.compile(r'(?:[EFI]?W|WD|WN)[-.]?\d{1,3}[A-Z]?')}
 HEADS = {'tag': r'(?:door|window|type)?\s*(?:mark|tag|ref|reference|code|no|number|id|type)\.?', 'width': r'(?:clear |overall |structural )?(?:width|w)\b.*', 'height': r'(?:clear |overall |structural )?(?:height|ht|h)\b.*',
          'how': r'(?:operation|opening|action|description|door type|type|leaf|leaves).*', 'sill': r'(?:sill|cill)\b.*', 'size': r'.*(?:size|dimensions|w\s*x\s*h)\b.*'}
@@ -15,10 +17,11 @@ REACH = 1.3  # metres from the middle of an opening to its tag
 
 
 def metres(text):
-    """A written size in metres: 900, 2,100, 0.90 or 900 mm. None when it is not one a door or a window could have."""
+    """A written size in metres: 900, 2,100, 0.90, 900 mm or 3'-0". None when it is not one a door or a window could have."""
     m = re.fullmatch(r'(\d[\d,]*(?:\.\d+)?)\s*(mm|m)?', (text or '').strip().lower())
     if not m:
-        return None
+        v = scale.feet(text or '')
+        return round(v, 3) if v is not None and v <= 6 else None
     v = float(m[1].replace(',', ''))
     v = v / 1000 if m[2] == 'mm' or not m[2] and v >= 100 else v
     return round(v, 3) if 0 <= v <= 6 else None
