@@ -23,8 +23,9 @@ export const levelFacts = (b: Building) => b.levels.map((lv) => {
 /** What the assistant reads about the Buildings page: the numbers it may change and the facts the page shows. */
 export function describe(b: Building, view: { roof: boolean; floors: number }, page: { sample: string | null; fromDrawing: boolean; issues: string[] }) {
   const e = extents(b);
+  const { accepted: _, ...building } = b; // eslint-disable-line @typescript-eslint/no-unused-vars -- a person's name is no business of the assistant's model
   return {
-    building: b,
+    building,
     levels: levelFacts(b),
     rooms_measured: RULES.faces, // the page can also show them to the middle of the walls
     rooms_to_check: b.levels.flatMap((lv) => roomDoubts(b, lv).map((d) => `${lv.name}: ${d}`)),

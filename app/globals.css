@@ -284,6 +284,13 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .metres { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-2); }
 .metres input { width: 68px; min-height: 34px; padding: 0 8px; border: 1px solid var(--edge); border-radius: var(--r); background: var(--sheet); color: var(--ink); font-variant-numeric: tabular-nums; }
 .hint.first { margin-top: 0; }
+.accept form { display: flex; gap: 8px; margin: 8px 0; }
+.accept input { flex: 1; min-width: 0; min-height: 36px; padding: 0 10px; border: 1px solid var(--edge); border-radius: var(--r); background: var(--well); }
+.accept form button { min-height: 36px; padding: 0 14px; border: 1px solid var(--accent); border-radius: var(--r); background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.accept form button:disabled { background: var(--well); border-color: var(--rule); color: var(--ink-3); }
+.accept mark { padding: 1px 5px; border-radius: 2px; background: var(--mark); color: var(--on-mark); }
+.accept .linkish { min-height: 32px; font-size: 14px; }
+@media (max-width: 899px) { .accept input, .accept form button, .accept .linkish { min-height: 44px; } .accept input { font-size: 16px; } }
 .checks { margin: 4px -10px 0; padding: 0; list-style: none; }
 .checks button { display: flex; justify-content: space-between; gap: 12px; width: 100%; min-height: 34px; align-items: center; padding: 4px 10px; background: none; border: 0; border-radius: var(--r); text-align: left; font-size: 14px; }
 .checks button:hover { background: var(--well); }

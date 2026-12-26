@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ENGINES, type GenerateModelRequest, type GenerateModelResponse } from '@/types/3d-model';
 import { Client } from "@gradio/client";
+import { own } from '@/lib/guard';
 
 // Disable caching for this dynamic route
 export const dynamic = 'force-dynamic';
@@ -12,7 +13,7 @@ export const dynamic = 'force-dynamic';
  * Hugging Face's microsoft/TRELLIS.2 Space when it has no Modal endpoint. Descriptions reach this route as
  * photos: the pages make the picture first (app/api/generate-image), so a 'text' request is refused.
  */
-export async function POST(request: NextRequest) {
+export const POST = own(async (request: NextRequest) => {
   try {
     // Parse and validate request body
     let body: GenerateModelRequest;
@@ -210,4 +211,4 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
-}
+});
