@@ -656,10 +656,10 @@ def main():
 def run(job, a):
     import pdfplumber
     pdf = pdfplumber.open(job.dir / 'input.pdf')
+    job.s['lines'] = a.lines  # no AI: the page says so from the start, and nothing below makes a client or picks a model
     job.log('Checking that the numbers are text (free)', stage='check')
     text_check(job.dir / 'input.pdf')
     client = None
-    job.s['lines'] = a.lines  # no AI: the page says so, and nothing below makes a client or picks a model
     job.models = {} if a.lines else models()
     for what, url in job.models.items():
         job.log(f"The {what} job goes to the model at {url.partition('#')[0]}, not to Claude")

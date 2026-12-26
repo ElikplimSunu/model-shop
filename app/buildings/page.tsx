@@ -69,6 +69,7 @@ export default function Buildings() {
           return last ? state(set(last)) : { ok: false, reason: 'There is no change of the assistant\'s left to undo.' };
         },
         setView: ({ roof: on, floors }: { roof?: boolean; floors?: number }) => {
+          if (now.current.view.startsWith('drawing-lines-')) return state(); // even a refusal would tell how many floors there are
           const n = now.current.good.levels.length;
           if (floors !== undefined && !(Number.isInteger(floors) && floors >= 1 && floors <= n)) return { ok: false, reason: `floors must be a whole number from 1 to ${n}, the floors this building has.` };
           return state(set({ ...(on !== undefined && { roof: on }), ...(floors !== undefined && { hidden: n - floors }) }));

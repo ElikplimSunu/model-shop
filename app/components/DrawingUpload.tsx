@@ -99,7 +99,7 @@ export default function DrawingUpload({ onBuilding }: { onBuilding: (b: Building
             <small>CAD drawings with their text, not scans</small>
           </label>
           {here ? (
-            <p className="hint" style={{ color: 'var(--ink-2)' }}>Nothing is sent anywhere, and it is free. Walls, doors and windows are measured from the drawing&apos;s own lines, with no AI. Expect more to correct: on real plans it misses about half the doors, takes some desks and stairs for walls, and reads no furniture.</p>
+            <p className="hint" style={{ color: 'var(--ink-2)' }}>Nothing is sent anywhere, and it is free. Walls, doors and windows are measured from the drawing&apos;s own lines, with no AI. It works only on drawings whose grid bubbles (A, B, C and 1, 2, 3) and floor plan titles are stored as text; most of the sets we tried are not, and it then stops and says so. Expect more to correct: on real plans it misses about half the doors, takes some desks and stairs for walls, and reads no furniture.</p>
           ) : (
             <>
               <p className="hint" style={{ color: 'var(--ink-2)' }}><b>What is sent:</b> a picture of every page, then a larger one of each floor you choose, with words from the drawing. <b>To:</b> {readers?.join(', and ') ?? 'the AI model this app is set up with'}.{(!readers || readers.some((r) => r.includes('Anthropic'))) && ' Anthropic keeps what it is sent for up to 30 days.'} <b>What stays here:</b> the PDF itself and the finished building.</p>

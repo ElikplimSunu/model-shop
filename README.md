@@ -318,7 +318,7 @@ It needs `ANTHROPIC_API_KEY` in the environment and writes `status.json`, `build
 
 ### Reading a floor with no AI
 
-`--lines` builds each floor from the drawing's own lines (`tools/read_lines.py`): walls are pairs of parallel lines, doors come from their swings, windows from the glass drawn in the outside walls. It needs no key, costs nothing and takes about two seconds a floor. It reads no furniture. It finds the plans by itself: a floor plan has grid bubbles along two sides and a title that names a storey, while a section or an elevation has bubbles along one. On the office set below that gives the same 12 floors Claude found, and none besides.
+`--lines` builds each floor from the drawing's own lines (`tools/read_lines.py`): walls are pairs of parallel lines, doors come from their swings, windows from the glass drawn in the outside walls. It needs no key, costs nothing and takes about two seconds a floor. It reads no furniture. It finds the plans by itself: a floor plan has grid bubbles along two sides and a title that names a storey, while a section or an elevation has bubbles along one. On the office set below, which the rule was written on, that gives the same 12 floors Claude found, and none besides. Of six other real sets we tried it finds plans in only one, and two sheets there: their bubbles or titles are not stored as plain text. It then stops and says so.
 
 In the app this is the box **This drawing must not leave this computer**. Nothing is then sent to any AI, and the assistant cannot see the building either.
 
