@@ -3,14 +3,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import BuildingViewer from '../components/BuildingViewer';
 import DrawingUpload from '../components/DrawingUpload';
+import CheckList, { openCount } from '../components/CheckList';
 import { type Picked } from '../components/FloorPlan';
 import FloorRooms from '../components/FloorRooms';
 import SampleDrawing from '../components/SampleDrawing';
 import { pretty, problems, SAMPLES, type Building } from '@/lib/building';
 import { describe, levelFacts, read } from '@/lib/agent';
+import { exists, type Part } from '@/lib/edit';
 import { RULES } from '@/lib/outlines';
 import type { Rule } from '@/lib/rooms';
-import { OFFLINE, STATIC } from '@/lib/site';
+import { BASE, OFFLINE, STATIC } from '@/lib/site';
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 type Shown = { pick: number; view: string; text: string; good: Building; roof: boolean; hidden: number };
@@ -25,7 +27,11 @@ export default function Buildings() {
   const [rule, setRule] = useState<Rule>('faces'); // how rooms are measured
   const [plan, setPlan] = useState<number | null>(null); // the floor shown from above; null: the 3D view
   const [picked, setPicked] = useState<Picked>(null); // the room marked on the plan and in the list
-  const [side, setSide] = useState<'rooms' | 'numbers'>('rooms'); // which panel is open beside the view
+  const [side, setSide] = useState<'rooms' | 'check' | 'numbers'>('rooms'); // which panel is open beside the view
+  const [onSheet, setOnSheet] = useState(false); // from above: the drawing itself rather than the plan
+  const [part, setPart] = useState<Part | null>(null); // the wall, door or window that is picked
+  const [past, setPast] = useState<{ text: string; good: Building }[]>([]); // before each correction, newest last
+  const [saved, setSaved] = useState('');
   const floor = plan === null ? null : Math.min(plan, good.levels.length - 1);
   const pickRow = (p: Picked) => { // picked in the list: show it on its floor's plan, which on a phone is further up
     setPicked(p);
@@ -37,12 +43,38 @@ export default function Buildings() {
   const sampled = view === 'drawing-sample';
   const kept = view.startsWith('drawing-lines-'); // read with no AI because it must not leave this computer
 
-  const choose = (i: number) => { setPick(i); setView(String(i)); setText(pretty(SAMPLES[i])); setGood(SAMPLES[i]); setRoof(true); setHidden(0); };
+  const fresh = () => { setPart(null); setPast([]); setSaved(''); setOnSheet(false); setPicked(null); };
+  const choose = (i: number) => { fresh(); if (side === 'check') setSide('rooms'); setPick(i); setView(String(i)); setText(pretty(SAMPLES[i])); setGood(SAMPLES[i]); setRoof(true); setHidden(0); };
   const fromDrawing = useCallback((b: Building, id: string) => {
+    setPart(null); setPast([]); setSaved(''); setPicked(null); setPlan(null);
     setPick(-1); setView(`drawing-${id}`); setText(pretty(b)); setRoof(true); setHidden(0);
+    if (b.levels?.some((lv) => lv?.sheet)) setSide('check');
     if (!problems(b).length) setGood(b);
   }, []);
-  const edit = (t: string) => { setText(t); const r = read(t); if (r.b) setGood(r.b); };
+  const edit = (t: string) => { setText(t); const r = read(t); if (r.b) { setGood(r.b); clearTimeout(typing.current); if (job) typing.current = window.setTimeout(keep, 800, r.b); } };
+
+  // Corrections on the drawing. A reading's own folder keeps the corrected building beside what was read; the sample has no folder.
+  const job = drawn && !sampled ? view.replace(/^drawing-(lines-)?/, '') : '', typing = useRef(0), queue = useRef(Promise.resolve());
+  const keep = (b: Building) => { // one after another, so an older one can never land on top of a newer one
+    clearTimeout(typing.current);
+    if (!job) { setSaved('Your corrections last until you leave this page.'); return; }
+    queue.current = queue.current.then(async () => {
+      const r = await fetch(`/api/read-drawing?id=${job}&action=save`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).catch(() => null);
+      setSaved(r?.ok ? 'Your corrections are saved with the drawing on this computer.' : (await r?.json().catch(() => null))?.error ?? 'Not saved: the app did not answer. Download the reading to keep your corrections.');
+    });
+  };
+  const fix = (b: Building) => { setPast((p) => [...p, { text, good }]); setText(pretty(b)); setGood(b); keep(b); };
+  const undoFix = () => { const last = past.at(-1)!; setPast(past.slice(0, -1)); setText(last.text); setGood(last.good); keep(last.good); };
+  const startAgain = async () => { // an ordinary correction, so Undo brings the corrected one back
+    const b = await fetch(sampled ? `${BASE}/samples/clinic-drawing/building.json` : `/api/read-drawing?id=${job}&file=read`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() as Promise<Building> : null)).catch(() => null);
+    if (b) { setPart(null); fix(b); } else setSaved('The first reading could not be opened.');
+  };
+  const pickPart = (p: Part) => {
+    setPart(p); setPlan(p.level); setOnSheet(true); setPicked(null);
+    if (matchMedia('(max-width: 899px)').matches) document.querySelector('.view')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
+  const checks = drawn && good.levels.some((lv) => lv.sheet), open = checks ? openCount(good) : 0;
+  const tabs = { rooms: 'Rooms', ...(checks && { check: open ? `Check, ${open} left` : 'Check' }), numbers: issues.length ? `Numbers, ${issues.length} to fix` : 'Numbers' };
 
   // The assistant (public/site-actions.js) works the page through the object below, with the page's own rules.
   // A model can send several calls in one reply, run with no redraw between them, so the object keeps what is
@@ -97,7 +129,6 @@ export default function Buildings() {
     return () => { delete w.ModelShop; };
   }, []);
 
-  const numbers = issues.length ? `Numbers, ${issues.length} to fix` : 'Numbers';
   return (
     <div className="shop">
       <main className="bench builds">
@@ -115,15 +146,19 @@ export default function Buildings() {
         </aside>
 
         <BuildingViewer key={view} b={good} roof={roof} setRoof={setRoof} hidden={hidden} setHidden={setHidden}
-          rule={rule} plan={floor} setPlan={(n) => { setPlan(n); if (n !== picked?.level) setPicked(null); }} picked={picked} setPicked={setPicked} />
+          rule={rule} plan={floor} setPlan={(n) => { setPlan(n); if (n !== picked?.level) setPicked(null); }} picked={picked} setPicked={(p) => { setPicked(p); if (p) setPart(null); }}
+          reading={!checks ? null : {
+            src: (n) => (sampled ? `${BASE}/samples/clinic-drawing/sheet-${n}.jpg` : `/api/read-drawing?id=${job}&file=sheet-${n}.jpg`),
+            onSheet, setOnSheet, part: exists(good, part) ? part : null, setPart: (p) => { setPart(p); if (p) setPicked(null); }, onEdit: fix, undo: past.length ? undoFix : null,
+          }} />
 
         <aside className="rail right" aria-label="What was measured">
           <div className="block head">
             <h1>{good.name}</h1>
             <p>{sampled || kept ? 'Read from a drawing\'s lines · no AI · check it' : drawn ? 'Read from a drawing by AI · check it' : 'Built from measurements · no AI'}</p>
             <div className="tabs" role="tablist">
-              {(['rooms', 'numbers'] as const).map((t) => (
-                <button key={t} type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`} aria-selected={side === t} onClick={() => setSide(t)}>{t === 'rooms' ? 'Rooms' : numbers}</button>
+              {(Object.keys(tabs) as (keyof typeof tabs)[]).map((t) => (
+                <button key={t} type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`} aria-selected={side === t} onClick={() => setSide(t)}>{tabs[t]}</button>
               ))}
             </div>
           </div>
@@ -147,6 +182,12 @@ export default function Buildings() {
               <p>The .dxf and .geojson files hold one floor&apos;s room outlines, in metres from the building&apos;s own corner. The .ifc file is for Revit: storeys, walls with their thickness, doors, windows, floors, roof, rooms (to the wall faces) and grid lines (both ways). It leaves out furniture, stairs, the parapet, the site and colours.</p>
             </details>
           </div>
+
+          {checks && (
+            <div className="block" role="tabpanel" id="panel-check" aria-labelledby="tab-check" hidden={side !== 'check'}>
+              <CheckList b={good} part={part} onPick={pickPart} saved={saved} onStartAgain={startAgain} />
+            </div>
+          )}
 
           <div className="block grow" role="tabpanel" id="panel-numbers" aria-labelledby="tab-numbers" hidden={side !== 'numbers'}>
             <p className="hint">Everything on this page comes from these numbers, in metres. Change one and the building follows.</p>

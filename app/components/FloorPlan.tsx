@@ -1,7 +1,8 @@
 'use client';
 
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { extents, type Building, type Point } from '@/lib/building';
+import { extents, wallsOf, type Building, type Point } from '@/lib/building';
+import { ends, same, type Part } from '@/lib/edit';
 import { doubtOf } from '@/lib/outlines';
 import { footprint, planOf } from '@/lib/plan';
 import { clear, roomsOf, type Room, type Rule } from '@/lib/rooms';
@@ -19,7 +20,7 @@ const wide = (text: string, px: number) => text.length * px * 0.56; // near enou
  * One floor from above, to scale, drawn from the same numbers as the 3D view. A door is
  * drawn with its swing when the numbers say how it opens, and as a gap when they do not. One room at a time is in the tab order; the arrow keys go through them in the list's order.
  */
-export default function FloorPlan({ b, level, rule, picked, onPick, zoom }: { b: Building; level: number; rule: Rule; picked: Picked; onPick: (p: Picked) => void; zoom: number }) {
+export default function FloorPlan({ b, level, rule, picked, onPick, zoom, part, onPart }: { b: Building; level: number; rule: Rule; picked: Picked; onPick: (p: Picked) => void; zoom: number; part?: Part | null; onPart?: (p: Part) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 640, h: 480 });
   useLayoutEffect(() => {
@@ -111,6 +112,11 @@ export default function FloorPlan({ b, level, rule, picked, onPick, zoom }: { b:
             return lines.map((t, n) => <text key={`${keyOf(r)} ${n}`} data-doubt={!!doubtOf(b, lv, r) || undefined} data-on={keyOf(r) === picked?.at || undefined} x={X(free.at[0])} y={Y(free.at[1]) + (n - (lines.length - 1) / 2) * 16} className={t === area ? 'num' : r.number && t.startsWith(r.number) ? 'no num' : ''}>{t}</text>);
           })}
         </g>
+        {onPart && [...wallsOf(lv).map((_, i): Part => ({ level, kind: 'wall', i })), ...(lv.openings ?? []).map((_, i): Part => ({ level, kind: 'opening', i }))].map((p) => { // on a reading, walls and openings can be picked here too
+          const { from, to } = ends(lv, p), w = p.kind === 'wall' ? p.i : lv.openings![p.i].wall;
+          return <line key={`${p.kind}${p.i}`} className="part" data-on={same(p, part ?? null) || undefined} x1={X(from[0])} y1={Y(from[1])} x2={X(to[0])} y2={Y(to[1])} strokeWidth={Math.max(6, (wallsOf(lv)[w].thickness ?? b.wallThickness) * k)}
+            onClick={(ev) => { ev.stopPropagation(); onPick(null); onPart(p); }} />;
+        })}
         {on >= 0 && <path className="ring" d={[rooms[on].outline, ...rooms[on].holes].map(ring).join('')} />}
         <g className="size num">
           <path d={`M${left} ${bottom + 20}H${right}M${left} ${bottom + 15}v10M${right} ${bottom + 15}v10M${left - 20} ${top}V${bottom}M${left - 25} ${top}h10M${left - 25} ${bottom}h10`} />

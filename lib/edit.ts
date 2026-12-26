@@ -1,0 +1,163 @@
+// Correcting a reading: each function takes a building and gives back a changed copy, never touching the first.
+import { wallsOf, type Building, type Level, type Mark, type Opening, type Point, type Wall } from './building.ts';
+
+/** One wall, door or window of a floor; a wall is numbered as openings number it. `maybe`: a pair of lines the reader left out. */
+export type Part = { level: number; kind: 'wall' | 'opening' | 'maybe'; i: number };
+
+const YOU: Mark = { from: 'you', sure: true, checked: true };
+const round = (v: number) => +v.toFixed(3);
+const near = ([x, y]: Point): Point => [round(x), round(y)];
+const dist = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+const on = (w: { from: Point; to: Point }, s: number): Point => { const L = dist(w.from, w.to) || 1; return [w.from[0] + ((w.to[0] - w.from[0]) * s) / L, w.from[1] + ((w.to[1] - w.from[1]) * s) / L]; };
+
+/** A point's place along a wall and its distance from the wall's line. */
+export function along(w: { from: Point; to: Point }, [x, y]: Point) {
+  const L = dist(w.from, w.to) || 1, u = [(w.to[0] - w.from[0]) / L, (w.to[1] - w.from[1]) / L], d = [x - w.from[0], y - w.from[1]];
+  return { s: d[0] * u[0] + d[1] * u[1], off: Math.abs(d[0] * u[1] - d[1] * u[0]), L };
+}
+/** The point of a wall nearest to p, and how far that is. */
+export const nearest = (w: { from: Point; to: Point }, p: Point) => { const { s, L } = along(w, p), at = on(w, Math.max(0, Math.min(L, s))); return { at, gap: dist(at, p) }; };
+
+export const ends = (lv: Level, part: Part): { from: Point; to: Point } => {
+  if (part.kind === 'maybe') { const [from, to] = lv.maybe![part.i]; return { from, to }; }
+  const walls = wallsOf(lv);
+  if (part.kind === 'wall') return walls[part.i];
+  const o = lv.openings![part.i], w = walls[o.wall];
+  return { from: on(w, o.at), to: on(w, o.at + o.width) };
+};
+export const markOf = (lv: Level, part: Part): Partial<Mark> | undefined => part.kind === 'opening' ? lv.openings?.[part.i] : part.kind === 'wall' ? wallsOf(lv)[part.i]?.mark : undefined;
+const open = (m?: Partial<Mark>) => m?.sure === false && !m.checked;
+
+/** What to check on a floor, first what changes the rooms most: walls, the longest first, then doors, then windows. */
+export function toCheck(lv: Level, level: number): Part[] {
+  const walls = wallsOf(lv).map((w, i) => ({ w, i })).filter(({ w }) => open(w.mark)).sort((a, z) => z.w.length - a.w.length).map(({ i }): Part => ({ level, kind: 'wall', i }));
+  const holes = (lv.openings ?? []).map((o, i) => ({ o, i })).filter(({ o }) => open(o)).sort((a, z) => Number(a.o.kind === 'window') - Number(z.o.kind === 'window')).map(({ i }): Part => ({ level, kind: 'opening', i }));
+  return [...walls, ...holes];
+}
+
+export const nameOf = (lv: Level, part: Part) => {
+  if (part.kind === 'maybe') return 'Lines left out';
+  if (part.kind === 'wall') return part.i < lv.outline.length ? 'Outside wall' : 'Inside wall';
+  const o = lv.openings![part.i];
+  return `${o.kind === 'window' ? 'Window' : 'Door'}${o.tag ? ` ${o.tag}` : ''}`;
+};
+/** Why a part is sure or not, in words. */
+export function why(lv: Level, part: Part): string {
+  if (part.kind === 'maybe') return 'Two lines side by side, taken for furniture or a stair, so not built.';
+  const m = markOf(lv, part);
+  if (!m?.from) return '';
+  if (m.from === 'you') return 'You put it here.';
+  if (m.checked) return 'You checked it.';
+  if (m.from === 'tag') return 'Placed from its tag alone: no glass was found drawn there.';
+  const o = part.kind === 'opening' ? lv.openings![part.i] : null;
+  if (m.sure) return m.from === 'ai' ? 'Read by the AI model, and the drawing confirms it.' : 'Measured from the drawing, with a second sign that it is there.';
+  return m.from === 'ai' ? 'Read by the AI model. Nothing in the drawing\'s own lines confirms it.' : o?.kind === 'window' ? 'Thin lines across a wall, with no window tag beside them.' : o ? 'A gap in a wall, with no door swing drawn in it.' : 'Two lines side by side, and little else to say that it is there.';
+}
+
+const change = (b: Building, level: number, f: (lv: Level) => Partial<Level>): Building => ({ ...b, levels: b.levels.map((lv, i) => (i === level ? { ...lv, ...f(lv) } : lv)) });
+
+/** Openings keep their place in the building when their walls move. One that no longer fits its wall goes. */
+function settle(before: Wall[], after: Wall[], openings: Opening[]): Opening[] {
+  return openings.flatMap((o) => {
+    const [w, v] = [before[o.wall], after[o.wall]];
+    if (w.from.join() === v.from.join() && w.to.join() === v.to.join()) return [o];
+    const s = along(v, on(w, o.at + o.width / 2)).s - o.width / 2;
+    return o.width > v.length + 1e-6 ? [] : [{ ...o, at: round(Math.max(0, Math.min(v.length - o.width, s))) }];
+  });
+}
+
+/** Take a part away. An outside wall stays: without it the floor has no outline. */
+export function remove(b: Building, { level, kind, i }: Part): Building {
+  return change(b, level, (lv) => {
+    if (kind === 'maybe') return { maybe: lv.maybe!.filter((_, j) => j !== i) };
+    if (kind === 'opening') return { openings: lv.openings!.filter((_, j) => j !== i) };
+    const n = lv.outline.length;
+    if (i < n) return {};
+    return { walls: lv.walls!.filter((_, j) => j !== i - n), openings: (lv.openings ?? []).filter((o) => o.wall !== i).map((o) => (o.wall > i ? { ...o, wall: o.wall - 1 } : o)) };
+  });
+}
+
+/** Say a part is right: it stays as it is and leaves the list of what to check. A pair of lines that was left out becomes a wall. */
+export function accept(b: Building, { level, kind, i }: Part): Building {
+  return change(b, level, (lv) => {
+    if (kind === 'maybe') { const [a, z, t] = lv.maybe![i]; return { maybe: lv.maybe!.filter((_, j) => j !== i), walls: [...(lv.walls ?? []), [a, z, t, { from: 'lines', sure: true, checked: true }]] }; }
+    if (kind === 'opening') return { openings: lv.openings!.map((o, j) => (j === i ? { ...o, from: o.from ?? 'you', sure: true, checked: true as const } : o)) };
+    const n = lv.outline.length;
+    if (i < n) return lv.sheet ? { sheet: { ...lv.sheet, outline: { ...lv.sheet.outline, sure: true, checked: true } } } : {};
+    return { walls: lv.walls!.map((w, j) => (j === i - n ? [w[0], w[1], w[2] ?? b.wallThickness, { from: w[3]?.from ?? 'you', sure: true, checked: true }] : w)) };
+  });
+}
+
+/** Put an inside wall's ends elsewhere, or push an outside wall in or out (its two corners go with it). Walls that met it still do. */
+export function moveWall(b: Building, { level, i }: Part, from: Point, to: Point): Building {
+  return change(b, level, (lv) => {
+    const before = wallsOf(lv), old = before[i], n = lv.outline.length, t = old.thickness ?? b.wallThickness;
+    if (dist(from, to) < 0.1) return {};
+    const outline = i < n ? lv.outline.map((p, j) => (j === i ? near(from) : j === (i + 1) % n ? near(to) : p)) : lv.outline;
+    const shift = [from[0] - old.from[0], from[1] - old.from[1]], slid = dist([to[0] - shift[0], to[1] - shift[1]], old.to) < 1e-6; // moved as a whole, not by one end
+    const follow = (p: Point, a: Point, z: Point): Point => { // an end that stood on this wall goes with it, along its own wall
+      if (!slid || nearest(old, p).gap > t / 2 + 0.12) return p;
+      const L = dist(a, z) || 1, u = [(z[0] - a[0]) / L, (z[1] - a[1]) / L], d = shift[0] * u[0] + shift[1] * u[1];
+      return near([p[0] + u[0] * d, p[1] + u[1] * d]);
+    };
+    const walls = (lv.walls ?? []).map((w, j): NonNullable<Level['walls']>[number] => j === i - n ? [near(from), near(to), w[2] ?? b.wallThickness, YOU] : [follow(w[0], w[0], w[1]), follow(w[1], w[0], w[1]), ...(w.slice(2) as [number?, Mark?])]);
+    const next = { ...lv, outline, walls };
+    return { outline, walls, openings: settle(before, wallsOf(next), lv.openings ?? []), ...(i < n && lv.sheet && { sheet: { ...lv.sheet, outline: YOU } }) };
+  });
+}
+
+export const setThickness = (b: Building, { level, i }: Part, t: number): Building => change(b, level, (lv) => (i < lv.outline.length || !(t >= 0.03 && t <= 1.5) ? {} : { walls: lv.walls!.map((w, j) => (j === i - lv.outline.length ? [w[0], w[1], round(t), YOU] : w)) }));
+
+/** Move an opening along its wall or change its width, keeping it on the wall. */
+export function setOpening(b: Building, { level, i }: Part, next: { at?: number; width?: number }): Building {
+  return change(b, level, (lv) => ({ openings: lv.openings!.map((o, j) => {
+    if (j !== i) return o;
+    const L = wallsOf(lv)[o.wall].length, width = Math.min(L, Math.max(0.3, next.width ?? o.width)), at = next.at ?? o.at + (o.width - width) / 2;
+    return { ...o, ...YOU, width: round(width), at: round(Math.max(0, Math.min(L - width, at))) };
+  }) }));
+}
+
+export const addWall = (b: Building, level: number, from: Point, to: Point, t = 0.12): Building => (dist(from, to) < 0.2 ? b : change(b, level, (lv) => ({ walls: [...(lv.walls ?? []), [near(from), near(to), t, YOU]] })));
+
+/** A door or window of the usual size on the wall nearest to p, within half a metre of it; the same building when there is none. */
+export function addOpening(b: Building, level: number, kind: 'door' | 'window', p: Point): Building {
+  const lv = b.levels[level], best = wallsOf(lv).map((w, wall) => ({ wall, w, gap: nearest(w, p).gap })).filter(({ w }) => w.length > 0.4).sort((a, z) => a.gap - z.gap)[0];
+  if (!best || best.gap > 0.5) return b;
+  const like = (lv.openings ?? []).filter((o) => o.kind === kind).map((o) => o.width).sort((a, z) => a - z), usual = like[like.length >> 1] ?? (kind === 'door' ? 0.9 : 1.2);
+  const width = Math.min(usual, best.w.length), at = round(Math.max(0, Math.min(best.w.length - width, along(best.w, p).s - width / 2)));
+  return change(b, level, () => ({ openings: [...(lv.openings ?? []), { wall: best.wall, at, width: round(width), height: kind === 'door' ? Math.min(2.1, lv.height) : Math.min(1.5, lv.height - 0.9), ...(kind === 'window' && { sill: 0.9 }), kind, ...YOU }] }));
+}
+
+/** A drawn end jumps onto a wall that is close by, and a nearly square line becomes square. */
+export function snap(lv: Level, p: Point, from?: Point, skip = -1, reach = 0.2): Point {
+  let q = p;
+  if (from) { const [dx, dy] = [Math.abs(p[0] - from[0]), Math.abs(p[1] - from[1])]; if (dy < 0.14 * dx) q = [p[0], from[1]]; else if (dx < 0.14 * dy) q = [from[0], p[1]]; }
+  const hit = wallsOf(lv).map((w, i) => ({ w, i, ...nearest(w, q) })).filter(({ i, gap }) => i !== skip && gap < reach).sort((a, z) => a.gap - z.gap)[0];
+  if (!hit) return near(q);
+  if (!from) return near(hit.at);
+  // keep the drawn line's direction: meet the wall where that line crosses it
+  const u = [q[0] - from[0], q[1] - from[1]], v = [hit.w.to[0] - hit.w.from[0], hit.w.to[1] - hit.w.from[1]], cross = u[0] * v[1] - u[1] * v[0];
+  if (Math.abs(cross) < 0.3 * Math.hypot(...u) * Math.hypot(...v)) return near(q);
+  const s = ((hit.w.from[0] - from[0]) * v[1] - (hit.w.from[1] - from[1]) * v[0]) / cross;
+  return near([from[0] + u[0] * s, from[1] + u[1] * s]);
+}
+
+/** The height of each level's floor, metres from the ground, as the 3D view stacks them. */
+export function floorsOf(b: Building): number[] {
+  let z = b.base ?? 0;
+  return b.levels.map((lv) => { const at = z; z += lv.height + (b.slab ?? 0.2); return at; });
+}
+
+/** The wall, door or window at a point in space: plan x and y, and a height. */
+export function partAt(b: Building, p: Point, z: number): Part | null {
+  const level = floorsOf(b).findLastIndex((f) => z >= f - 0.01), lv = b.levels[level];
+  if (!lv || z > floorsOf(b)[level] + lv.height + 0.01) return null;
+  const up = z - floorsOf(b)[level], walls = wallsOf(lv), reach = (w: Wall) => (w.thickness ?? b.wallThickness) / 2 + 0.06;
+  const hole = (lv.openings ?? []).findIndex((o) => { const { s, off } = along(walls[o.wall], p); return off < reach(walls[o.wall]) && s >= o.at && s <= o.at + o.width && up >= (o.sill ?? 0) && up <= (o.sill ?? 0) + o.height; });
+  if (hole >= 0) return { level, kind: 'opening', i: hole };
+  const hit = walls.map((w, i) => ({ i, gap: nearest(w, p).gap - reach(w) })).sort((a, z) => a.gap - z.gap)[0];
+  return hit && hit.gap <= 0 ? { level, kind: 'wall', i: hit.i } : null;
+}
+export const same = (a: Part | null, z: Part | null) => !!a && !!z && a.level === z.level && a.kind === z.kind && a.i === z.i;
+/** Whether a part is really there: after an undo, a picked one may be gone. */
+export const exists = (b: Building, p: Part | null): p is Part => !!p && !!b.levels[p.level] && p.i < (p.kind === 'wall' ? wallsOf(b.levels[p.level]) : (p.kind === 'opening' ? b.levels[p.level].openings : b.levels[p.level].maybe) ?? []).length;
