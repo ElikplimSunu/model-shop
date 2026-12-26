@@ -276,6 +276,7 @@ Create a file named `.env.local` in the project folder. Next.js reads it when th
 | `MODAL_TRELLIS1_URL` | TRELLIS v1 (optional) | The `generate_image` address of `trellis1_modal.py`. |
 | `MODAL_HUNYUAN_URL` | Hunyuan3D-2.1 (optional) | The `generate` address of `hunyuan3d_modal.py`. |
 | `DRAWING_MODELS` | Optional | Gives some of the drawing reader's jobs to a model server of your own (see Using another model for the drawing reader). |
+| `DRAWINGS_AT_ONCE` | Optional | How many uploaded drawings are read at the same time; the others wait in line. Not set: one. |
 | `DRAWINGS_KEEP_DAYS` | Optional | Deletes each uploaded drawing, and everything made from it, this many days after its upload. Not set: drawings stay until you delete them. |
 | `ANTHROPIC_API_KEY` | Reading drawings | Your Anthropic API key. The server passes it on to the reader script. |
 | `HF_TOKEN` | Optional | A Hugging Face read token, used only by the Hugging Face Space fallback. |
@@ -654,7 +655,7 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 - Inside-wall thickness is read wall by wall. On the scored set (three walls checked by eye per floor) it was right on one floor and 5 cm too thin on the other. Outside walls share one thickness.
 - A building read from drawings is plainer than a hand-typed one: no site, colours or facade (outside face) details. A floor that fails keeps its place, with its neighbour's outline and no inside walls.
 - Accuracy has been scored on two floors of one drawing set. The hand-checked readings were first drafted with Claude's help, which may favour Claude in the comparison with the open models.
-- One reading at a time. If no floors are chosen within 30 minutes, the reading stops.
+- If no floors are chosen within 4 hours, the reading stops.
 
 **Running it**
 

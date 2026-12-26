@@ -207,6 +207,10 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .floors li[data-state="done"] .num { color: var(--ok); }
 .floors li[data-state="failed"] .num { color: var(--bad); }
 .floors li:is([data-state="walls"], [data-state="furniture"]) .num { color: var(--ink); font-weight: 600; }
+.line { margin-top: 18px; }
+.line h3 { font-size: 14px; font-weight: 650; }
+.line .floors { margin-top: 6px; }
+.floors .linkish { overflow-wrap: anywhere; }
 .floors a { text-decoration: underline; text-underline-offset: 3px; }
 .floors small { width: 100%; font-size: 13px; color: var(--ink-3); }
 .hint ul { margin: 4px 0 0; padding-left: 18px; list-style: disc; }
