@@ -45,12 +45,13 @@ test('each act leaves exactly one line, with who, when and which version, and no
   expect((await all()).length).toBe(quiet);
   expect((await once('accepted', () => save(accept(b, 'Ama', '1')))).line).toMatchObject({ version: 3 });
   expect((await once('downloaded', () => log.POST(post('log', JSON.stringify({ drawing: id, file: 'ifc' }))))).line).toMatchObject({ version: 3, file: 'ifc' });
+  expect((await once('downloaded', () => log.POST(post('log', JSON.stringify({ drawing: id, file: 'as-built.xlsx' }))))).line.file).toBe('as-built.xlsx');
   expect((await once('downloaded', () => drawings.GET(new Request(`${URL_}/read-drawing?id=${id}&file=drawing`)))).line.file).toBe('drawing');
   await once('renamed', () => projects.POST(post('projects', JSON.stringify({ project: id, name: 'Harbour' }))));
   mkdirSync(path.join(root, '.drawings', id.replace(/.{8}$/, '00000000')), { recursive: true });
   await once('moved', () => projects.POST(post('projects', JSON.stringify({ drawing: id, project: id.replace(/.{8}$/, '00000000') }))));
   await once('deleted', () => drawings.DELETE(new Request(`${URL_}/read-drawing?id=${id}`, { method: 'DELETE' })));
-  expect(seen).toHaveLength(8);
+  expect(seen).toHaveLength(9);
   expect(readFileSync(FILE, 'utf8')).not.toMatch(/SECRET|Client name|Harbour|W3|outline/);
   expect((await log.POST(post('log', JSON.stringify({ drawing: id, file: 'ifc' })))).status).toBe(400);
 });

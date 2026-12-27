@@ -5,7 +5,7 @@ import type { Building } from '@/lib/building';
 import { doubtOf, roomDoubts, toDxf, toGeoJson } from '@/lib/outlines';
 import { roomsOf, type Rule } from '@/lib/rooms';
 import { keyOf, titleOf, type Picked } from './FloorPlan';
-import { download, slug } from '@/lib/save';
+import { download, type FileKind, slug } from '@/lib/save';
 
 
 /** One floor's rooms: the list with areas, what to check first, and the outlines as files. All of it is worked out in the browser. */
@@ -17,7 +17,7 @@ export default function FloorRooms({ b, level, rule, open, picked, onPick }: { b
   }, [here]);
   const rooms = roomsOf(b, lv, rule), doubts = roomDoubts(b, lv);
   if (!rooms.length) return null;
-  const save = (text: string, ext: string) => download(text, `${slug(b.name)}-${slug(lv.name, 'floor')}-rooms`, ext);
+  const save = (text: string, ext: FileKind) => download(text, `${slug(b.name)}-${slug(lv.name, 'floor')}-rooms`, ext);
   return (
     <details ref={list} open={open || !!here}>
       <summary>{rooms.length} room{rooms.length === 1 ? '' : 's'}, {rooms.reduce((s, r) => s + r.area, 0).toFixed(1)} m²{doubts.length > 0 && <>, <b>{doubts.length} to check</b></>}</summary>
