@@ -191,7 +191,7 @@ function Sizes({ labels, edge, top }: { labels: { pos: [number, number, number];
       const t = (px * sy - py * sx) / den, u = (px * dy - py * dx) / den; // how far along that line, and along this wall, they cross
       return t > 0 && t < 1 && u >= 0 && u <= 1 && y + t * (eye.y - y) < top;
     });
-    if (spans.current[i]) spans.current[i]!.style.visibility = behind ? 'hidden' : 'visible';
+    if (spans.current[i]) spans.current[i]!.style.visibility = behind ? 'hidden' : ''; // not 'visible', which would show it through the plan as well
   }));
   return labels.map((l, i) => <Html key={i} position={l.pos} center zIndexRange={[10, 0]}><span ref={(el) => { spans.current[i] = el; }} className="dim-label num">{l.text}</span></Html>);
 }
