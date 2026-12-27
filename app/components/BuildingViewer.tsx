@@ -419,6 +419,8 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
               {ifc === 'busy' ? 'Making .ifc…' : <>Revit <small>.ifc</small></>}
             </button>
           )}
+          <button type="button" onClick={() => save(JSON.stringify(b, null, 1), 'json')}
+            title="The numbers themselves, for the Model Shop add-in: it builds them in your own Revit project as native walls, doors, windows, floors and rooms.">Revit add-in <small>.json</small></button>
           <button type="button" onClick={() => save([workbook(tablesOf(b))], 'xlsx')}
             title="Quantities for a spreadsheet: floors, rooms, walls by type, doors and windows, each with its measuring rule and where it was drawn.">Excel <small>.xlsx</small></button>
           <button type="button" onClick={() => { save(toGbXml(b), 'gbxml'); const { doubts } = energyOf(b); setIfc(doubts.length ? `Check in the .gbxml file. ${doubts.join('. ')}.` : null); }}

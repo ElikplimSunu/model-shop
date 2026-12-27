@@ -2,6 +2,7 @@
 
 Two ways, each on its own: a number centred between two neighbouring grid lines, and a number on a dimension line, whose two
 ends say what it measures, be it walls, openings or grid lines. Numbers are read in millimetres, centimetres, metres, or feet and inches.
+Where a plan has neither, there is the scale written under it, which is right only as long as the sheet was never printed at another size.
 """
 import re
 import statistics
@@ -194,6 +195,41 @@ def by_sums(page, box, words):
                     return (ppm, n, 'feet and inches' if said else {1000: 'mm', 100: 'cm', 1: 'm'}[unit]), sums
                 break
     return None
+
+
+RATIO = re.compile(r'(?<!\d)(?<!\d[:.])1\s?:\s?(10|20|25|30|40|50|60|75|80|100|120|125|150|175|200|250|300|400|500|750|1000)(?![\d:.])')
+FADED = re.compile(r'(\bscales?\W{0,3}1)[\s.;,-]{1,3}(20|25|50|75|100|125|150|200|250|500)(?![\d:./"\'])', re.I)  # the two dots are the first thing a scan loses
+INCHES = re.compile(r"""(?<![\d/])(?:(\d{1,2})[ -])?(\d{1,2})(?:/(\d{1,2}))?\s?"\s?=\s?(\d{1,3})\s?'(?:\s?-?\s?0\s?")?""")  # 1/8" = 1'-0", 1 1/2" = 1'-0", 1" = 20'
+SHEETS = {'A0': 1189, 'A1': 841, 'A2': 594, 'A3': 420, 'A4': 297}  # the long side, mm
+
+
+def written(page, lines, near):
+    """The scale that words state for a plan: (points per metre, how it is written), or None. `lines`: the page's lines of words; `near`: the plan's title.
+    A ratio counts where the word scale stands in its line, or the line is nothing else and stands by the title: a ramp is 1:12 and a roof falls 1:80.
+    Where the sheet states several, the plan's own is the one by its title, and without one there none is taken."""
+    found = []
+    for t in lines:
+        text = re.sub(r"''|[\u2033\u201d\u201c\u02ba]", '"', re.sub(r'[\u2032\u2019\u2018\u02b9\u00b4`]', "'", t['text']))
+        text = FADED.sub(r'\1:\2', text)
+        gap = max(near['x0'] - t['x1'], t['x0'] - near['x1'], 0) + max(near['top'] - t['bottom'], t['top'] - near['bottom'], 0)
+        by = gap < 4 * max(near['size'], t['size'])
+        m, inch = RATIO.search(text), INCHES.search(text)
+        if not (m or inch) or not (re.search('scale', text, re.I) or by and re.fullmatch(r'[\s@().,-]*((at|A[0-4])[\s@().,-]*)*', text.replace((m or inch).group(0), ' '), re.I)):
+            continue
+        if m:
+            ppm = 72 / 0.0254 / int(m.group(1))
+        else:
+            whole, a, b, feet_ = (int(g) if g else None for g in inch.groups())
+            if b == 0 or whole and not b or not feet_:
+                continue
+            ppm = 72 * ((whole or 0) + a / (b or 1)) / (feet_ * 0.3048)
+        if m and (size := re.search(r'\bA([0-4])\b', text)):  # 1:100 at A1, on a PDF of another size
+            ppm *= max(page.width, page.height) / 72 * 25.4 / SHEETS[f'A{size.group(1)}']
+        found.append((by, ppm, (m or inch).group(0)))
+    own = [f for f in found if f[0]] or found
+    if not own or max(f[1] for f in own) > SAME * min(f[1] for f in own):
+        return None
+    return own[0][1:]
 
 
 def adds_up(page, box, words, gx, ppm):

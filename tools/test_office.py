@@ -5,7 +5,7 @@
 """Drawings with a working office's habits:  uv run --quiet tools/test_office.py
 
 A door schedule in pictures, windows of one width that are not of one height, toilet cubicles of thin panels, a screen of glass that is one
-line, an outside wall in grey, and a door that stands in no wall at all. Made-up floors, no API key and no cost.
+line, an outside wall in grey, outside walls drawn in their layers, and a door that stands in no wall at all. Made-up floors, no API key and no cost.
 """
 import argparse, contextlib, io, json, math, sys, tempfile
 from pathlib import Path
@@ -68,6 +68,38 @@ for x, y, o in spots(got['levels'][0], 'window'):
     true = min(glass, key=lambda p: math.dist((x, y), p[:2]))[2]
     assert abs(o['height'] - true['height']) < 0.03 and abs(o['sill'] - true['sill']) < 0.03 and not o.get('assumed'), (o, true)
 print(f'ok  {len(glass)} windows, some of one width and not of one height, each with the height the elevations show at its place')
+
+# brick, block and plaster, each with its line and no hatching: between two windows that looks like more glass
+clinic = json.loads((Path(__file__).resolve().parent.parent / 'public/samples/clinic.json').read_text())
+for how in ({'skins': [0.03, 0.09]}, {'skins': [0.03], 'glass': 3}):
+    for lv, back in zip(clinic['levels'], read(clinic, how)[1]['levels'], strict=True):
+        there = [(x, y, o['width']) for x, y, o in spots({**lv, 'openings': [{**o, 'kind': 'window' if 'sill' in o else 'door'} for o in lv['openings']]}, 'window')]
+        found = [(x, y, o['width']) for x, y, o in spots(back, 'window')]
+        assert len(there) == len(found) and all(any(math.dist(p, q) < 0.05 for q in found) for p in there), (lv['name'], how, len(there), len(found))
+print('ok  outside walls drawn in their layers: every window of the clinic is found, and none between them')
+
+# the same with pens, as on a sheet of a public clinic (WBDG's sample): walls cut with a heavy pen, their layers with a hair, and windows in between.
+# Three windows stand side by side, each with a frame and two panes of its own
+import read_lines
+OUT, BLOCK, STUD, IN = 0.12, 0.07, 0.019, -0.134
+panes, four = [(2.5, 3.95), (3.98, 4.95), (4.98, 6.45), (9.0, 10.0)], []
+for y in range(4):  # a wall for each side of a building, far apart
+    along = lambda lo, hi, d, pen: four.append(((lo, 50 * y + d), (hi, 50 * y + d), pen, len(four)))
+    across = lambda s, lo, hi, pen: four.append(((s, 50 * y + lo), (s, 50 * y + hi), pen, len(four)))
+    for lo, hi in ((0, 2.5), (6.45, 9.0), (10.0, 12.0)):
+        [along(lo, hi, d, pen) for d, pen in ((OUT, 0.79), (BLOCK, 0.29), (STUD, 0.29), (IN, 0.79))]
+        [across(s, IN, OUT, 0.79) for s in (lo, hi)]
+    for lo, hi in ((2.5, 6.45), (9.0, 10.0)):
+        along(lo, hi, IN, 0.36)
+    for lo, hi in panes:
+        [along(lo, hi, d, 0.36) for d in (OUT, STUD)] + [along(lo + 0.05, hi - 0.05, d, 0.36) for d in (BLOCK, 0.095)]
+        [across(s, STUD, BLOCK, 0.36) or across(s, 0.095, OUT, 0.36) for s in (lo, hi)] + [across(s, BLOCK, 0.095, 0.36) for s in (lo + 0.05, hi - 0.05)]
+walls = [((0, 50 * y), (12, 50 * y), 0.254) for y in range(4)]
+four = read_lines.Lines(four)
+for wall, solid in zip(walls, read_lines.layers(walls, four, 1)):
+    seen = [(lo, hi) for lo, hi, _ in read_lines.glazing(*wall, four, solid=solid)]
+    assert len(seen) == len(panes) and all(max(abs(p[k] - q[k]) for k in (0, 1)) < 0.08 for p, q in zip(seen, panes)), seen
+print('ok  a wall whose layers, faces and windows are drawn with three pens: three windows side by side and one alone, each with its width')
 
 # a swing with no wall round it: it isn't built, and it isn't lost either
 alone = json.loads(json.dumps(b))

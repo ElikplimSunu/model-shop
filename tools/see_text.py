@@ -77,6 +77,23 @@ def apart(cut, up):
     return [(int(on[a]) + off, int(on[b]) + off + 1) for a, b in zip([0, *(ends + 1)], [*ends, len(on) - 1])]
 
 
+def bubbles(ink, k):
+    """The insides of the drawn circles that hold a letter or a number, 5 to 20 mm across at DPI: (left, top, right, bottom). What finds writing often
+    passes over a single letter, and those in bubbles name the grid. The paper inside a circle is a patch of its own, round and as wide as it is high."""
+    import cv2
+    _, of, stats, middle = cv2.connectedComponentsWithStats((~ink).astype(np.uint8), connectivity=4)
+    out, mm = [], DPI / 25.4 * k
+    for i, (x, y, w, h, area) in enumerate(stats):
+        if not 5 * mm <= max(w, h) + 2 <= 20 * mm or min(w, h) < 0.93 * max(w, h) or not 0.45 < area / (w * h) < 0.82:  # a full circle has 0.785, and the letter takes some
+            continue
+        r, (yy, xx) = max(w, h) / 2, np.nonzero(of[y:y + h, x:x + w] == i)
+        far = np.hypot(xx + 0.5 - w / 2, yy + 0.5 - h / 2)
+        turns = np.unique(np.floor(np.arctan2(yy + 0.5 - h / 2, xx + 0.5 - w / 2)[far > r - 2.5] * 8 / np.pi))
+        if far.max() < r + 1.5 and len(turns) >= 15:
+            out.append((x, y, x + w, y + h))
+    return out
+
+
 def look(im, k=1):
     """Every piece of writing on a picture, found on it at 1/k of its size: (text, left, top, right, bottom of its ink in pixels, whether it runs up the sheet)."""
     from rapidocr.ch_ppocr_rec import TextRecInput
@@ -107,17 +124,38 @@ def look(im, k=1):
         for up in ([False, True] if d - b > 1.3 * (c - a) else [False]):
             crops.append(np.rot90(cut, 3).copy() if up else cut.copy())
             of.append(((a, b, c, d), up))
-    if not crops:
+    held = [tuple(int(v * k) for v in b) for b in bubbles(ink, 1)]
+    if not crops and not held:
         return []
 
-    def told(crops, of):
+    def told(crops, of, least=SURE):
         said, best = read(TextRecInput(img=crops, return_word_box=False)), {}
         for (box, up), text, score in zip(of, said.txts, said.scores):
             text = text.strip()
-            if text and score >= SURE and (box not in best or score > best[box][1]):
+            if text and score >= least and (box not in best or score > best[box][1]):
                 best[box] = text, score, up
         return best
-    best, crops, of = told(crops, of), [], []
+    best, crops, of = told(crops, of) if crops else {}, [], []
+    for a, b, c, d in held:
+        x, y, r = (a + c) / 2, (b + d) / 2, (c - a) / 2
+        if any(abs((o[0] + o[2]) / 2 - x) < 0.6 * r and abs((o[1] + o[3]) / 2 - y) < 0.6 * r for o in best):
+            continue
+        cut = full[b:d, a:c].copy()
+        yy, xx = np.ogrid[:cut.shape[0], :cut.shape[1]]
+        cut[np.hypot(xx - (c - a) / 2, yy - (d - b) / 2) > 0.9 * r] = 255  # without the circle itself
+        box = ink_of(cut.min(axis=2) < 140)
+        if not box or box[3] - box[1] < 0.3 * r or box[2] - box[0] > 1.7 * r:
+            continue
+        pad = max(4, (box[3] - box[1]) // 4)
+        l, t, u, v = max(0, box[0] - pad), max(0, box[1] - pad), min(c - a, box[2] + pad), min(d - b, box[3] + pad)
+        one = cut[t:v, l:u, ::-1]
+        crops.append(np.concatenate([one] * 3, axis=1)); of.append(((a + l, b + t, a + u, b + v), False))  # what reads lines of writing is surer of FFF than of F
+    if crops:
+        for box, (text, score, up) in told(crops, of, 0.5).items():  # saying it three times is a check of its own
+            text = unicodedata.normalize('NFKC', text).replace(' ', '')
+            if re.fullmatch(r"([A-Z]{1,2}\.?\d?|\d{1,2}(\.\d)?)\1\1", text):
+                best[box] = text[:len(text) // 3], score, up
+    crops, of = [], []
     for box, (text, _, up) in list(best.items()):
         if re.fullmatch(r'[\d., ]{5,}', text):  # one long number may be a row of them
             a, b, c, d = box

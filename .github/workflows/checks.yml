@@ -58,7 +58,7 @@ jobs:
         with: { node-version-file: .nvmrc, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: python3 tools/pdf_walls.py
+      - run: uv run --quiet tools/pdf_walls.py
       - run: uv run --quiet tools/test_text_check.py
       - run: uv run --quiet tools/test_drawings.py
       - run: uv run --quiet tools/test_grids.py # odd grid names, a grid at an angle, and none
@@ -84,6 +84,17 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv run --quiet tools/test_scans.py # scanned drawings, scored against exact answers
       - run: uv run --quiet tools/test_seen.py # words that are shapes and not text
+
+  revit: # the add-in is only compiled here: Revit itself runs on a person's Windows machine
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: dotnet build revit -c Release -o add-in/Revit-2026
+      - run: dotnet build revit -c Release -p:Revit=2025 -o add-in/Revit-2025
+      - run: dotnet build revit -c Release -p:Check=true -o add-in/check # the same, and it measures what it built when Revit starts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: revit-add-in, path: add-in/, if-no-files-found: error }
 
   mac: # the reader is shut in by other means on a Mac
     runs-on: macos-latest

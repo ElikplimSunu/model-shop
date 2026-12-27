@@ -116,7 +116,7 @@ def in_pens(c, pens):
 
 
 def draw_level(c, b, lv, level, sheet, scale, how={}):
-    # how: another office's habits (tools/benchmark.py): hatch, fill, weight, finish, swings, tags, every, columns, units (mm, cm, ft, ft spaced, ft signs), dims (walls: from wall to wall, not grid to grid; both), inner_dims, crowd, outlined, pens (a colour for each layer), views (elevations and a section), marks (False: no level mark on the plans), turn (degrees the plan stands at on its sheet, its words level unless words is 'along'), glass (3: a window is three lines), posts (metres: two posts in every wide window), tags 'along' (turned to run along their wall), panels (walls of 6 cm or less stand as closed panels between their doors, those of 3 cm or less as one line), pale (the outside walls drawn in grey), beams, bands (a floor pattern in the first room), pictured (the door schedule drawn, not a table)
+    # how: another office's habits (tools/benchmark.py): hatch, fill, weight, finish, swings, tags, every, columns, units (mm, cm, ft, ft spaced, ft signs), dims (walls: from wall to wall, not grid to grid; both), inner_dims, crowd, outlined, pens (a colour for each layer), views (elevations and a section), marks (False: no level mark on the plans), turn (degrees the plan stands at on its sheet, its words level unless words is 'along'), glass (3: a window is three lines), posts (metres: two posts in every wide window), tags 'along' (turned to run along their wall), panels (walls of 6 cm or less stand as closed panels between their doors, those of 3 cm or less as one line), pale (the outside walls drawn in grey), beams, bands (a floor pattern in the first room), pictured (the door schedule drawn, not a table), stated (no grid and no dimensions, only words that give the scale), frame (millimetres: the sheet's frame is two lines, so far apart), skins (metres in from the outer face: the lines between the layers of the outside walls), scale (100 for 1:100, when it is not to be the largest that fits), zones (letters and numbers along the sheet's border)
     heavy = how.get('weight', WALL)
     if how.get('pens') and type(c) is Canvas:
         in_pens(c, how['pens'])
@@ -253,6 +253,11 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
     if how.get('finish'):  # plaster or tiles: a thin line beside every wall face, stopping at the openings
         lines_in(cut.buffer(how['finish'], join_style='mitre').boundary.difference(unary_union(holes).buffer(how['finish'] + 0.02) if holes else Polygon()), THIN)
 
+    if how.get('skins'):  # the outside walls in their layers: each line so far in from the outer face, all the way round but for the doors and windows
+        shell = unary_union([strip(a, *along(a, z)[:2], -t / 2, along(a, z)[2] + t / 2, t / 2) for a, z, t in walls[:len(lv['outline'])]])
+        for deep in how['skins']:
+            lines_in(LineString(Polygon(shell.exterior).buffer(-deep, join_style='mitre').exterior.coords).difference(unary_union(holes)), THIN)
+
     c.layer = 'A-FURN'
     for f in lv.get('fixtures') or []:
         (w, d), F, ring = f['size'], turned(f), corners(f)
@@ -311,8 +316,9 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
 
     c.layer = 'A-GRID'
     # grid lines in their bubbles, and the dimensions between them
-    ups = sorted((g for g in b.get('grids') or [] if g.get('x') is not None), key=lambda g: g['x'])
-    across = sorted((g for g in b.get('grids') or [] if g.get('y') is not None), key=lambda g: g['y'])
+    grids = [] if how.get('stated') else b.get('grids') or []
+    ups = sorted((g for g in grids if g.get('x') is not None), key=lambda g: g['x'])
+    across = sorted((g for g in grids if g.get('y') is not None), key=lambda g: g['y'])
     bx, by = LEFT, H - TOP
     c.setStrokeGray(0.4)
     for g in ups:
@@ -383,11 +389,20 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
         foot = min(y for _, y in at) - 6 * mm
         box = [min(x for x, _ in at), foot - 6 * mm, max(x for x, _ in at), max(y for _, y in at)]
     text(stand[0] if how.get('turn') else middle[0], foot, f"{lv['name'].upper()} PLAN", 12, font='Helvetica-Bold')
+    if how.get('stated'):  # no grid and no dimensions: only words say how large it is
+        text(stand[0] if how.get('turn') else middle[0], foot - 5 * mm, f'SCALE 1:{scale}', 8)
     if how.get('marks', True):
         text(stand[0] - 60 * mm if how.get('turn') else P(x0 + 1.5, 0)[0], foot, '\u00b10.00' if abs(level) < 1e-9 else ('+' if level > 0 else '-') + written(abs(level), how) if str(how.get('units')).startswith('ft') else f'{level:+.2f}', 9)
+    if how.get('zones'):  # A to D down the sheet and 6 to 1 along it, as on many American sheets
+        for i in range(6):
+            text(10 * mm + (i + 0.5) * (W - 20 * mm) / 6, H - 5 * mm, str(6 - i), 9)
+        for i in range(4):
+            text(5 * mm, H - 10 * mm - (i + 0.5) * (H - 20 * mm) / 4, 'DCBA'[i], 9)
     # title block
     tx = W - 95 * mm
     c.setLineWidth(WALL); c.rect(10 * mm, 10 * mm, W - 20 * mm, H - 20 * mm); c.line(tx, 10 * mm, tx, H - 10 * mm)
+    if how.get('frame'):  # its two lines stand as far apart as those of a wall
+        c.setLineWidth(1.2 * WALL); c.rect(*(v * mm for v in (10 - how['frame'], 10 - how['frame'])), W - (20 - 2 * how['frame']) * mm, H - (20 - 2 * how['frame']) * mm)
     for i, (label, value) in enumerate((('PROJECT', b['name']), ('DRAWING', f"{lv['name']} plan"), ('SCALE', f'1:{scale} at A2'), ('SHEET', f'A-{101 + sheet}'),
                                         ('NOTE', 'A made-up building, drawn by Model Shop'), ('UNITS', f"Dimensions in {how.get('units', 'mm')}, levels in {'feet' if str(how.get('units')).startswith('ft') else 'm'}"))):
         y = H - 25 * mm - i * 16 * mm
@@ -640,7 +655,7 @@ def draw(b, out: Path, schedules=None, how={}):
     wide, deep = (max(p[i] for p in pts) - min(p[i] for p in pts) for i in (0, 1))
     if how.get('turn'):
         wide = deep = math.hypot(wide, deep)
-    scale = next((s for s in (50, 100, 200) if wide * 1000 / s * mm <= W - LEFT - AWAY - 110 * mm and deep * 1000 / s * mm <= H - TOP - AWAY - 40 * mm), None)
+    scale = how.get('scale') or next((s for s in (50, 100, 200) if wide * 1000 / s * mm <= W - LEFT - AWAY - 110 * mm and deep * 1000 / s * mm <= H - TOP - AWAY - 40 * mm), None)
     if not scale:
         raise SystemExit(f'{wide:.0f} by {deep:.0f} m is too big for an A2 sheet at 1:200')
     c = DxfCanvas(out, scale, how.get('layers', {})) if out.suffix == '.dxf' else Canvas(str(out), pagesize=(W, H), invariant=1)  # invariant: no dates inside, so the same numbers give the same file

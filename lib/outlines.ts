@@ -42,7 +42,7 @@ const n = (v: number) => String(+v.toFixed(6)); // a thousandth of a millimetre
  * Layers: ROOM-OUTLINE (closed lines), ROOM-HOLE (what stands inside a room and is not part of it), ROOM-NUMBER, ROOM-NAME, ROOM-AREA (text).
  */
 export function toDxf(b: Building, lv: Level, rule: Rule) {
-  const LAYERS = ['ROOM-OUTLINE', 'ROOM-HOLE', 'ROOM-NUMBER', 'ROOM-NAME', 'ROOM-AREA'];
+  const LAYERS = { 'ROOM-OUTLINE': 7, 'ROOM-HOLE': 30, 'ROOM-NUMBER': 92, 'ROOM-NAME': 7, 'ROOM-AREA': 150 }; // each with a colour of AutoCAD's list that can be read on black and on white
   // R12 text is plain ASCII: other letters go in as \U+00E9; a line break inside a name would end the text and break the file
   const ascii = (s: string) => s.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/[^\x20-\x7e]/g, (c) => `\\U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
   const ring = (layer: string, pts: Point[]) => [0, 'POLYLINE', 8, layer, 66, 1, 70, 1, 10, 0, 20, 0, 30, 0, ...pts.flatMap(([x, y]) => [0, 'VERTEX', 8, layer, 10, n(x), 20, n(y), 30, 0]), 0, 'SEQEND', 8, layer];
@@ -50,8 +50,8 @@ export function toDxf(b: Building, lv: Level, rule: Rule) {
   const rooms = roomsOf(b, lv, rule);
   return [
     999, ascii(`${b.name}, ${lv.name}. Units: metres. Rooms measured ${RULES[rule]}.`),
-    0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 0, 'ENDSEC',
-    0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, LAYERS.length, ...LAYERS.flatMap((l, i) => [0, 'LAYER', 2, l, 70, 0, 62, i === 0 ? 7 : i + 1, 6, 'CONTINUOUS']), 0, 'ENDTAB', 0, 'ENDSEC',
+    0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSUNITS', 70, 6, 0, 'ENDSEC', // 6: metres. The variable is younger than R12, but without it Revit takes the numbers for inches
+    0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, Object.keys(LAYERS).length, ...Object.entries(LAYERS).flatMap(([l, colour]) => [0, 'LAYER', 2, l, 70, 0, 62, colour, 6, 'CONTINUOUS']), 0, 'ENDTAB', 0, 'ENDSEC',
     0, 'SECTION', 2, 'ENTITIES',
     ...rooms.flatMap((r) => [...ring('ROOM-OUTLINE', r.outline), ...r.holes.flatMap((h) => ring('ROOM-HOLE', h)),
       ...text('ROOM-NAME', r.at, 0.3, r.name), ...text('ROOM-NUMBER', r.at, 0, r.number), ...text('ROOM-AREA', r.at, -0.3, `${r.area.toFixed(2)} m2`)]),

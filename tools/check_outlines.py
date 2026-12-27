@@ -49,6 +49,7 @@ for f in json.loads(made.stdout):
     doc = ezdxf.read(io.StringIO(f['dxf']))
     audit = doc.audit()
     assert not audit.errors and not audit.fixes, (where, audit.errors, audit.fixes)
+    assert doc.units == ezdxf.units.M, 'Revit takes a drawing without a unit for inches'
     space = doc.modelspace()
     rings = lambda layer: [Polygon([v.dxf.location.vec2 for v in e.vertices]) for e in space.query(f'POLYLINE[layer=="{layer}"]') if e.is_closed]
     texts = lambda layer: [decode_dxf_unicode(e.dxf.text) for e in space.query(f'TEXT[layer=="{layer}"]')]

@@ -254,7 +254,18 @@ def sort_pages(job, pdf, only):
 
 
 SHORT = r'\b(?:GF|[LU]GF|[1-9]\d?F|B[1-9]F?)(?=\b|plan)'  # GF PLAN, 1F PLAN, B1 PLAN, and 1FPLAN as it is read from shapes
-STOREY = re.compile(rf'(?=.*(?:\b|\dF|GF|B\d)plans?\b)(?=.*(?:\b(?:floor|level|storey|story|basement|ground|mezzanine|attic|penthouse)\b|{SHORT}))(?!.*\b(roof|ceiling|site|key|finish|finishes|foundation|framing|part|enlarged|detail|details)\b)', re.I)
+STOREY = re.compile(rf'^(?=.*(?:\b|\dF|GF|B\d)plans?\b)(?=.*(?:\b(?:floor|level|storey|story|basement|ground|mezzanine|attic|penthouse)\b|{SHORT}))(?!.*\b((roof|site)(?!\s*(and|&|/|\+))|ceiling|key|finish|finishes|foundation|framing|part|enlarged|detail|details)\b)', re.I)
+
+
+def same_storey(a, b, names):
+    """Whether two plans' names are for one storey: both name it, or one says no more than floor plan in a set where every other names the same one."""
+    from levels import storey
+    bare = lambda n: not re.sub(r"\b(overall|general|floor|plans?|proposed|existing|new|the|page|\d+)\b|[^a-z]", '', n, flags=re.I)
+    x, y = storey(a), storey(b)
+    if x is not None and y is not None:
+        return x == y
+    said = {storey(n) for n in names if not bare(n)}
+    return x is not y and bare(a if x is None else b) and len(said) == 1 and None not in said
 
 
 def in_order(label):
@@ -287,11 +298,40 @@ def runs(words, along, across):
     return out
 
 
+def paper(page):
+    """The part of a sheet that is drawn on: inside its printed frame, whose two lines pass for a wall round everything. A frame runs along
+    at least three sides of the sheet, near its edge and nearly as long as it, with next to no words beyond it: a building has its title there."""
+    size, whole = (page.width, page.height), [0, 0, page.width, page.height]
+    lines = [(a[0], -a[1], b[0], -b[1]) for a, b, *_ in pdf_walls.strokes(page, whole, 0, 0, 1, colours=lambda c: True)]
+    out, sides = list(whole), 0
+    for side in range(4):  # left, top, right, bottom
+        k, far = side % 2, side > 1
+        off = lambda v: size[k] - v if far else v  # how far in from this edge
+        said = sorted(off((c['x0'] + c['x1']) / 2 if k == 0 else (c['top'] + c['bottom']) / 2) for c in page.chars)
+        rows = {}
+        for l in lines:
+            if abs(l[k] - l[k + 2]) < 0.004 * size[1 - k] and off(l[k]) < 0.1 * size[k]:
+                rows.setdefault(round(off(l[k]) / 3), []).append(l)
+        edge = None
+        for at in sorted(rows):
+            near = sorted(sorted((l[1 - k], l[3 - k])) for d in (0, 1) for l in rows.get(at + d, ()))
+            long, end = 0, 0
+            for a, z in near:
+                long, end = long + max(0, z - max(a, end)), max(end, z)
+            deep = max(off(l[j]) for l in rows[at] for j in (k, k + 2)) + 2
+            if long > 0.8 * size[1 - k] and (edge is None or deep - edge < 0.03 * size[k]) and sum(v < deep for v in said) <= 0.02 * len(said):
+                edge = deep
+        if edge:
+            sides += 1
+            out[side] = size[k] - edge if far else edge
+    return out if sides >= 3 else whole
+
+
 def beside(here, page):
     """The box of each plan on a page: what `here` says of it, and a margin for what is drawn past that, but not into the plan beside it."""
-    out = []
+    out, whole = [], paper(page) if here else None
     for h in here:
-        box, pad = [0, 0, page.width, page.height], 0.15 * max(h[2] - h[0], h[3] - h[1])
+        box, pad = list(whole), 0.15 * max(h[2] - h[0], h[3] - h[1])
         for k in range(4):
             far = h[k] - pad if k < 2 else h[k] + pad
             for o in here:
@@ -309,6 +349,13 @@ def gap(h, t):
     return max(h[0] - t['x1'], t['x0'] - h[2], 0) + max(h[1] - t['bottom'], t['top'] - h[3], 0)
 
 
+def on_the_edge(row, k, page):
+    """Whether a row of labels is the sheet's own: letters and numbers evenly along its border, by which people say where on the paper to look."""
+    size, at, spots = (page.width, page.height), centre(row[0])[1 - k], [centre(w)[k] for w in row]
+    steps = [b - a for a, b in zip(spots, spots[1:])]
+    return min(at, size[1 - k] - at) < 0.04 * min(size) and spots[-1] - spots[0] > 0.45 * size[k] and max(steps) < 1.05 * min(steps)
+
+
 def plans_on(page, words, titles):
     """The plans whose grid bubbles stand along two sides of them, each as the box of its bubbles."""
     here = []
@@ -318,13 +365,13 @@ def plans_on(page, words, titles):
         for row in runs(same, 0, 1):
             xs, y = [centre(w)[0] for w in row], centre(row[0])[1]
             span = xs[-1] - xs[0]
-            if span < 0.08 * page.width:
+            if span < 0.08 * page.width or on_the_edge(row, 0, page):
                 continue  # a little table of letters
             best = None
             for col in runs(same, 1, 0):
                 ys, x = [centre(w)[1] for w in col], centre(col[0])[0]
                 off = max(xs[0] - x, x - xs[-1])  # how far beside the row's ends, and the row above or below the column's
-                if in_order(row[0]['text'])[0] == in_order(col[0]['text'])[0] or ys[-1] - ys[0] < 0.08 * page.height or not 0 <= off < 0.6 * span or not -0.6 < (ys[0] - y) / (ys[-1] - ys[0]) < 1.6:
+                if in_order(row[0]['text'])[0] == in_order(col[0]['text'])[0] or ys[-1] - ys[0] < 0.08 * page.height or on_the_edge(col, 1, page) or not 0 <= off < 0.6 * span or not -0.6 < (ys[0] - y) / (ys[-1] - ys[0]) < 1.6:
                     continue
                 if best is None or off < best[0]:
                     best = off, [min(xs[0], x), min(ys[0], y), max(xs[-1], x), max(ys[-1], y)]
@@ -343,17 +390,24 @@ def plans_on(page, words, titles):
 def bare_plans_on(page, words, titles):
     """The plans of a page with no grid: where pairs of lines make walls that hang together, each under the title nearest to it."""
     import read_lines
-    whole = [0, 0, page.width, page.height]
+    whole = paper(page)
     size = scale.by_lines(page, whole, words) or (scale.by_sums(page, whole, words) or [None])[0]
+    if not size:
+        lines = lines_of(page)
+        size = next((w for t in titles for w in [scale.written(page, lines, t)] if w), None)
     if not size:
         return []
     k = size[0]
     here = [[x0 * k, -y1 * k, x1 * k, -y0 * k] for x0, y0, x1, y1 in read_lines.clusters(page, whole, k)]
+    large = lambda h: (h[2] - h[0]) * (h[3] - h[1])
     boxes, out = beside(here, page), []
+    big = [h for h in here if large(h) > 0.05 * max(map(large, here))]  # letters drawn as lines, in a title block, hang together like walls
     for t in titles:
-        near = min((h for h in here if gap(h, t) < 0.6 * (h[3] - h[1])), key=lambda h: gap(h, t), default=None)
+        near = min((h for h in big if gap(h, t) < 0.6 * (h[3] - h[1])), key=lambda h: gap(h, t), default=None)
         if near and not any(near is h for _, h in out):
             out.append((t, near))
+    if not out and titles and all(same_storey(t['text'], titles[0]['text'], []) for t in titles):  # its name stands only in the title block, far from the plan
+        out = [(max(titles, key=lambda t: t['size']), max(big, key=large))] if big else []
     return [(t, boxes[here.index(h)]) for t, h in out]
 
 
@@ -436,8 +490,10 @@ def find_plans(pdf, path):
     plans, titled = [], []
 
     def add(n, found, **how):
+        lines = lines_of(pdf.pages[n - 1]) if found and not how.get('turn') else []
         for t, box in found:
-            plans.append({'page': n, 'name': re.sub(r'\s+', ' ', t['text']).strip()[:80], 'level': None, 'box': box, 'title': t['size'], **how})
+            says = scale.written(pdf.pages[n - 1], lines, t)
+            plans.append({'page': n, 'name': re.sub(r'\s+', ' ', t['text']).strip()[:80], 'level': None, 'box': box, 'title': t['size'], **({'says': says} if says else {}), **how})
 
     for i in say:
         page = pdf.pages[i]
@@ -448,14 +504,18 @@ def find_plans(pdf, path):
         words = page.extract_words(extra_attrs=['size', 'upright'])
         found = plans_on(page, words, titles)
         add(page.page_number, found)
+        if found:
+            titled.pop()
         for turn in [] if found else angles(page, words):
             there = turned(pdf, page.page_number, turn)
             found = plans_on(there, turned_words(page, there, turn), [moved([w], page, there, turn)[0] for w in titles])
             add(page.page_number, found, turn=turn)
             if found:
+                titled.pop()
                 break
-    if not plans:
-        for page, titles in titled:
+    names = [p['name'] for p in plans]
+    for page, titles in titled:  # with a grid on other sheets, only for a storey that none of them shows
+        if titles := [t for t in titles if not any(same_storey(t['text'], n, [t['text'], *names]) for n in names)]:
             add(page.page_number, bare_plans_on(page, page.extract_words(extra_attrs=['size', 'upright']), titles), bare=True)
     for i, p in enumerate(plans):  # two plans with one name would be read, listed and picked as one
         if p['name'] in [q['name'] for q in plans[:i]]:
@@ -823,8 +883,11 @@ def find_floor(pdf, plan, own=None):
     sums = None
     if not grid and not lines:
         lines, sums = scale.by_sums(page, box, said) or (None, None)
-    # none of these: the grid is there, and the scale may still come from the other floors of the set
+    # none of these: the scale may still come from the other floors of the set, and before that is known, from the words under the plan
     ppm, votes, unit = grid or lines or ((own, 1, "the file's own unit") if own else (None, 0, why))
+    told = plan.get('says') if not ppm else None
+    if told:
+        ppm, votes, unit = told[0], 1, 'metres'
     ways = [w for w in (('the numbers between the grid lines', grid and grid[0]), ('the numbers on the dimension lines', lines and lines[0]), ("the file's own unit", own)) if w[1]]
     first, other = ways[0] if ways else None, next((w for w in ways[1:] if abs(ways[0][1] / w[1] - 1) > 0.01), None)
     outside = None
@@ -837,14 +900,17 @@ def find_floor(pdf, plan, own=None):
             raise Stop('no grid, and no outside walls found to place it by')
         outside = face.bounds[0] * ppm, -face.bounds[1] * ppm  # the outer faces of its left and its bottom wall
     seen = Path(pdf.path).name == 'seen.pdf'
-    if seen and ppm and not sums:  # numbers recognised from their shapes: believed only when a row of them adds up
+    if seen and ppm and not sums and not told:  # numbers recognised from their shapes: believed only when a row of them adds up, or they give the scale that is written
+        by_words, measured_ = plan.get('says'), ppm
         sums, ppm = scale.adds_up(page, box, said, gx, ppm)
+        if not sums and by_words and abs(measured_ / by_words[0] - 1) < 0.01:
+            sums, ppm = f'they give the scale that is written on the sheet, {by_words[1]}', measured_
         if not sums:
             raise Stop(f'its numbers are not text and were read from their shapes, and {ppm}')
     mark = level_mark(words)
     level = mark if mark is not None else plan['level']
     return {**plan, 'level': level, 'level_from': 'mark' if mark is not None else ('Claude' if level is not None else None),
-            'gx': gx, 'gy': gy, 'ppm': ppm, 'votes': votes, 'unit': unit, 'words': words, 'way': 'the grid' if grid else 'the dimension lines' if lines else 'the file' if own else None,
+            'gx': gx, 'gy': gy, 'ppm': ppm, 'votes': votes, 'unit': unit, 'words': words, 'way': 'the grid' if grid else 'the dimension lines' if lines else 'the file' if own else None, **({'told': told[1]} if told else {}),
             'ways': (first, other) if other else None, **({'corner': outside} if outside else {}), **({'sums': sums} if sums else {}), **({'seen': True} if seen else {})}
 
 
@@ -878,7 +944,7 @@ def frame_text(f, im):
     x0, t0 = f['box'][0], f['box'][1]
     vx = ', '.join(f"{l} at x {(x - x0) * k:.0f} px ({(x - f['X0']) / f['ppm']:.2f} m)" for l, x in sorted(f['gx'].items(), key=lambda i: i[1]))
     hy = ', '.join(f"{l} at y {(y - t0) * k:.0f} px ({(f['Y0'] - y) / f['ppm']:.2f} m)" for l, y in sorted(f['gy'].items(), key=lambda i: i[1]))
-    if f['gx']:
+    if f['gx'] and f['LX']:
         grid = f'Structural grid lines (the dash-dot lines through the lettered and numbered bubbles). Vertical: {vx}. Horizontal: {hy}. Trust the drawn line if it differs by a few px.'
         zero = f"on grid line {f['LX']}", f"on grid line {f['LY']}"
     else:
@@ -1050,8 +1116,9 @@ def from_text(f, lv, rows):
 
 def placed(f):
     """What else about a floor is not sure: words read from their shapes, and a place found without a grid."""
-    return [d for d, so in (('its names and tags: they are not text in this file and were read from their shapes. The dimensions read that way add up', f.get('seen')),
-                            ('its place over the other floors: there is no grid, so their left and bottom walls were put in line', f.get('over'))) if so]
+    return [d for d, so in (('its names and tags: they are not text in this file and were read from their shapes' + ('' if f.get('told') else '. The dimensions read that way add up'), f.get('seen')),
+                            (f"every size: no dimension on this plan could be used, so the scale written on the sheet was, {f.get('told')}. If the sheet was ever printed at another size, all of it is too big or too small. Check one length that you know", f.get('told')),
+                            (f"its place over the other floors: {'another floor has' if f['gx'] else 'there is'} no grid, so their left and bottom walls were put in line", f.get('over'))) if so]
 
 
 def wider(page, f, others, sides):
@@ -1475,13 +1542,18 @@ def run(job, a):
             f = floors[-1]
             job.log(f"{p['name']}: " + (f"no grid, " if 'corner' in f else f"grid {'-'.join(sorted(f['gx'], key=f['gx'].get))} by {'-'.join(sorted(f['gy'], key=f['gy'].get))}, ")
                     + (f"standing at {f['turn']:g} degrees on its sheet and turned straight, " if f.get('turn') else '')
-                    + (f"{f['ppm']:.2f} pt per metre from {f['votes']} dimension(s) in {f['unit']}{ {'the grid': '', 'the dimension lines': ', from the dimension lines' + (': none is written between the grid lines' if f['gx'] else ''), 'the file': ': no dimension could be read'}[f['way']]}" if f['ppm'] else f"scale not measured here: {f['unit']}")
+                    + (f"{f['ppm']:.2f} pt per metre, from the scale written on the sheet, {f['told']}: no dimension could be used" if f.get('told') else f"{f['ppm']:.2f} pt per metre from {f['votes']} dimension(s) in {f['unit']}{ {'the grid': '', 'the dimension lines': ', from the dimension lines' + (': none is written between the grid lines' if f['gx'] else ''), 'the file': ': no dimension could be read'}[f['way']]}" if f['ppm'] else f"scale not measured here: {f['unit']}")
                     + ('; its numbers were read from their shapes' if f.get('seen') else '') + (f"; {f['sums']}" if f.get('sums') else ''))
         except Stop as e:
             left.append((p, e))
     left = []
     for p in plans:
         look(p)
+    if any('corner' in f for f in floors):  # floors with a grid and floors without have only their walls in common
+        import read_lines
+        for f in floors:
+            if 'corner' not in f and f['ppm'] and (face := read_lines.outside(page_of(pdf, f), f['box'], 0, 0, f['ppm'])[-1]) is not None:
+                f['corner'] = face.bounds[0] * f['ppm'], -face.bounds[1] * f['ppm']
     if not floors and any(isinstance(e, NoGrid) for _, e in left):  # not one plan of the set has a grid: it is a building without
         again, left = left, []
         for p, e in again:
@@ -1489,16 +1561,24 @@ def run(job, a):
     for p, e in left:
         job.log(f"{p['name']}: left out, {e}")
         job.s.setdefault('left_out', []).append({'name': p['name'], 'why': str(e)})
+    for f in floors:  # a floor that was measured says more than words, unless this one is drawn larger or smaller than that
+        if f.get('told') and any(abs(g['ppm'] / f['ppm'] - 1) < 0.03 for g in floors if g['ppm'] and not g.get('told')):
+            f['ppm'], f['votes'] = None, 0
+            del f['told']
+    for f in floors:
+        if f.get('told'):
+            f.setdefault('notes', []).append(f"scale as written, {f['told']}")
     measured = [f for f in floors if f['ppm']]
     if not measured:
         raise Stop('no floor could be measured: ' + (floors[0]['unit'] if floors else str(left[0][1])))
-    pooled = statistics.median(g['ppm'] for g in measured)
+    pooled = statistics.median(g['ppm'] for g in [g for g in measured if not g.get('told')] or measured)
     for f in floors:  # a set's plans share one scale: pool the floors' readings, keep a clearly different one, fill a missing one
         if not f['ppm']:
             f['ppm'], f['unit'] = pooled, measured[0]['unit']
             job.log(f"{f['name']}: using the scale measured on the other floors ({pooled:.2f} pt per metre)")
         elif abs(f['ppm'] / pooled - 1) < 0.03:
             f['ppm'] = pooled
+    measured = [f for f in measured if not f.get('told')] or measured
     agree = sum(abs(f['ppm'] / pooled - 1) < 0.03 for f in measured)
     if agree * 2 <= len(measured) and len(measured) > 1:  # most floors disagree: the numbers matched were not grid dimensions
         lo, hi = min(f['ppm'] for f in measured), max(f['ppm'] for f in measured)
@@ -1520,13 +1600,18 @@ def run(job, a):
     for f in odd:
         if 'scale uncertain' not in f.get('notes', []):
             f.setdefault('notes', []).append('scale uncertain')
+    told = [f for f in floors if f.get('told')]
+    if told and 'warning' not in job.s:
+        job.s['warning'] = (f"No dimension could be used on {', '.join(f['name'] for f in told)}, so sizes rest on the scale written on the sheet, {told[0]['told']}. "
+                            'They are wrong if it was ever printed at another size: check a known length first.')
+        job.log(job.s['warning'])
     bare = [f for f in floors if 'corner' in f]
     lx, ly = common_origin(floors)
     if bare:
         for f in bare:
-            f.setdefault('notes', []).append('no grid: placed by its outside walls')
+            f.setdefault('notes', []).append('placed by its outside walls' if f['gx'] else 'no grid: placed by its outside walls')
             f['over'] = len(bare) > 1
-        job.log('No grid: each floor is placed by the outer faces of its left and bottom walls' + (', so check that they stand over each other as they should' if len(bare) > 1 else ''))
+        job.log(('Not every floor has a grid' if any(f['gx'] for f in bare) else 'No grid') + ': each floor is placed by the outer faces of its left and bottom walls' + (', so check that they stand over each other as they should' if len(bare) > 1 else ''))
     elif lx is None or ly is None:
         job.log('The floors share no grid line, so each floor is placed on its own grid and they may not line up')
     for f in floors:
@@ -1541,10 +1626,17 @@ def run(job, a):
     for note in heights.place(floors, said_up):
         job.log(note)
     # levels: the written marks, then the sections; a floor without one is placed between its neighbours in sheet order (a guess, said so)
+    for j, f in enumerate(floors):  # a storey drawn twice is one storey: as it is and as it will be, or whole and in parts
+        twin = next((g for g in floors[:j] + [g for g in floors[j + 1:] if g['level'] is not None] if same_storey(f['name'], g['name'], [h['name'] for h in floors])), None)
+        if twin and f['level'] is None:
+            f['twin'] = twin['name']
     known = [(j, f['level']) for j, f in enumerate(floors) if f['level'] is not None]
     diffs = [(v1 - v0) / (j1 - j0) for (j0, v0), (j1, v1) in zip(known, known[1:])]
     step = statistics.median(diffs) if diffs else 3.0
+    by_name = {f['name']: f for f in floors}
     for j, f in enumerate(floors):
+        if f['level'] is None and 'twin' in f:
+            continue
         if f['level'] is None:
             before = [k for k in known if k[0] < j]
             after = [k for k in known if k[0] > j]
@@ -1559,6 +1651,9 @@ def run(job, a):
             f['level'] = round(f['level'], 2)
             job.log(f"{f['name']}: no level mark found, placed at {f['level']:+.2f} m between its neighbours (a guess)")
             f.setdefault('notes', []).append('level guessed')
+    for f in floors:
+        if f['level'] is None:
+            f['level'] = by_name[f['twin']]['level']
     floors.sort(key=lambda f: f['level'])
     steps = [b['level'] - a_['level'] for a_, b in zip(floors, floors[1:]) if b['level'] > a_['level']]
     for j, f in enumerate(floors):
