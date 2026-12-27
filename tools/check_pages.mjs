@@ -161,6 +161,9 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
 const numbers = (p) => p.getByRole('textbox', { name: 'The building as numbers' });
 const drawn = (p) => p.waitForFunction(() => { const c = document.querySelector('.view canvas'); return c && c.width > 300; });
 
+/** The page of the drawing takes its size from the view a moment after it opens. */
+const settled = async (p) => { const at = async () => JSON.stringify(await p.locator('.sheet image').boundingBox()); for (let was = '', same = 0; same < 3;) { const now = await at(); same = now === was ? same + 1 : 0; was = now; await p.waitForTimeout(150); } };
+
 const looks = Object.keys(SIZES).flatMap((size) => ['light', 'dark'].map((colorScheme) => () => check(`each page fits, ${size}, ${colorScheme}`, async (p, { button, tidy, sample }) => {
   for (const [page, title] of [['/', 'Buildings'], ['/buildings/', 'Buildings'], ['/objects/', 'Objects'], ...(STATIC ? [] : [['/projects/', 'Projects'], ['/projects/history/', 'Projects']]), ['/how-it-works/', 'How it works']]) {
     await p.goto(at + page);
@@ -272,6 +275,7 @@ const checks = [
     await p.goto(`${at}/buildings/`);
     await sample();
     await button('Drawing').click();
+    await settled(p);
     const walls = p.locator('.sheet [data-kind="wall"]'), n = await walls.count();
     assert.ok(n > 10, `${n} walls on the drawing`);
     await walls.nth(n - 1).click({ force: true });
@@ -482,6 +486,7 @@ if (!STATIC) checks.push(
     const walls = p.locator('.sheet [data-kind="wall"]'), n = await walls.count();
     await button('Draw a wall').click();
     await p.locator('.sheet').scrollIntoViewIfNeeded();
+    await settled(p);
     const s = await p.locator('.sheet image').boundingBox(), to = (x, y) => [s.x + s.width * x, s.y + s.height * y];
     await p.mouse.move(...to(.2, .45)); await p.mouse.down(); await p.mouse.move(...to(.3, .45), { steps: 4 }); await p.mouse.up();
     await p.waitForFunction((k) => document.querySelectorAll('.sheet [data-kind="wall"]').length === k, n + 1);
