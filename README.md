@@ -779,6 +779,18 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 | TRELLIS v1 | 52 s | 26 s | 24 s |
 | Hunyuan3D-2.1 | 104 s | 90 s | 80 s |
 
+**One photo against four.** TRELLIS v1 made five objects twice on 27 December 2026, from one picture and from four, each a quarter turn from the last. Four of them have a true 3D model to lay the result on (`tools/measure_objects.py`). The distance is the mean between the two surfaces, as a share of the object's longest side.
+
+| Object | Off, one picture | Off, four pictures | The back |
+|---|---|---|---|
+| Chair | 1.26% | 1.14% | One picture made up a metal plate; four give the leather back it has |
+| Stool | 0.90% | 0.70% | One picture closed the opening under the backrest; four leave it open |
+| Cabinet | 1.99% | 1.49% | One picture lost the top board; four have it. In both the white sides came out black |
+| Sofa | 1.17% | 1.18% | The shape is as good; the colour is more even from four |
+| Binoculars | no true model | no true model | One picture gave a silver body; four give the dark one it has |
+
+So four pictures help little with the shape as a whole and a lot with the sides the first one does not show. Each took 16 to 41 seconds of work on the GPU, about the same for one picture as for four. It is five objects, one run each, and shop pictures on white: the white cabinet was probably cut out of its white background along with it, so give a white object a darker one. The pictures and true models are from [Amazon Berkeley Objects](https://amazon-berkeley-objects.s3.amazonaws.com/index.html) (Amazon.com and its makers, CC BY 4.0) and are not in this repository.
+
 **How good the drawing readings are.** The test drawing set was a 12-floor office building drawing set (third-party, not in the repository). On two of its floors, the app's readings scored 0.95 against readings checked by hand. The score runs from 0 (nothing matches) to 1 (every wall, door, window and piece of furniture matches).
 
 **Why Claude reads the drawings.** In a separate test on the same two floors, with the same instructions and pictures, Claude Opus 5.5 scored 0.97, against 0.33 for Qwen3-VL-32B and 0.16 for Qwen3-VL-8B, two open vision models run on Modal. One run each, with the open models untuned.
