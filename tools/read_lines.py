@@ -7,6 +7,7 @@ glass drawn along it and no hatching. Frame as the reader's: metres, x = (px - X
     uv run --quiet tools/test_drawings.py      # checked on the demo clinic, whose exact numbers are known
 """
 import math
+from functools import cached_property
 
 import numpy as np
 from shapely import unary_union
@@ -309,6 +310,25 @@ def in_curve(w, t, sw, segs, glass, seen, rings, outer):
     return out
 
 
+class Lines(list):
+    """The lines of a drawing, with their ends as one array too: a plan with every tile and letter drawn in lines has tens of thousands."""
+    @cached_property
+    def ends(self):
+        return np.array([(*p, *q) for p, q, *_ in self], float).reshape(-1, 4)
+
+
+def close_to(a, b, lines, off, past=0.6):
+    """Those of the lines that come within `off` of the line from a to b, or cross it, no further than `past` beyond its ends."""
+    lines = lines if isinstance(lines, Lines) else Lines(lines)
+    L = math.dist(a, b)
+    u = np.array([b[0] - a[0], b[1] - a[1]]) / L
+    P = lines.ends.reshape(-1, 2, 2) - a
+    s, d = P @ u, P[:, :, 1] * u[0] - P[:, :, 0] * u[1]
+    off += 1e-6  # it only sorts out what is far off: who asks for them measures each one exactly
+    there = (d.min(1) <= off) & (d.max(1) >= -off) & (s.min(1) <= L + past) & (s.max(1) >= -past)
+    return [lines[k] for k in np.flatnonzero(there)]
+
+
 def is_leaf(a, b, sw):
     """Is the line from a to b an open door's leaf: from a hinge to one end of its swing?"""
     return any(min(math.dist(a, C) + math.dist(b, e), math.dist(b, C) + math.dist(a, e)) < 0.3 * r for C, e1, e2, r in sw for e in (e1, e2))
@@ -330,7 +350,9 @@ def turn(a, b, c, d):
 def shut(swing, segs):
     """Where a swing's door may stand when it is shut: opposite its open leaf, or either way when the lines do not tell which is the leaf."""
     C, e1, e2, r = swing
-    off = [min((min(math.dist(a, C) + math.dist(b, e), math.dist(b, C) + math.dist(a, e)) for a, b, *_ in segs), default=r) for e in (e1, e2)]
+    P = (segs if isinstance(segs, Lines) else Lines(segs)).ends.reshape(-1, 2, 2)
+    far = lambda p: np.hypot(P[:, :, 0] - p[0], P[:, :, 1] - p[1])
+    off = [float((far(C) + far(e)[:, ::-1]).min()) if len(P) else r for e in (e1, e2)]  # one end at the hinge, the other at the end of the swing
     leaf = [d < 0.3 * r and d <= other / 2 for d, other in zip(off, off[::-1])]
     return [(C, e) for e, open_ in zip((e1, e2), leaf) if not open_ or all(leaf)]
 
@@ -395,7 +417,7 @@ def seen_from(a, b, segs, t):
     L = math.dist(a, b)
     u, n = ((b[0] - a[0]) / L, (b[1] - a[1]) / L), (-(b[1] - a[1]) / L, (b[0] - a[0]) / L)
     jambs, faces, between = [], [], []
-    for p, q, *_ in segs:
+    for p, q, *_ in close_to(a, b, segs, t / 2 + 0.04):
         (s0, d0), (s1, d1) = (((v[0] - a[0]) * u[0] + (v[1] - a[1]) * u[1], (v[0] - a[0]) * n[0] + (v[1] - a[1]) * n[1]) for v in (p, q))
         if max(abs(d0), abs(d1)) > t / 2 + 0.04 or max(s0, s1) < -0.1 or min(s0, s1) > L + 0.1:
             continue
@@ -437,7 +459,7 @@ def bridges(walls, doors, segs):
         gap, t = s - L, max(v[2], w[2])
         shut = any(off(d[0]) < 0.35 and off(d[1]) < 0.35 and min(map(along, d[:2])) > L - 0.3 and max(map(along, d[:2])) < s + 0.3 and math.dist(*d[:2]) > 0.4 * gap for d in doors)
         lies = {}  # lines in one line count together: posts may break the glass
-        for p, q, *_ in segs:
+        for p, q, *_ in close_to(v[0], v[1], segs, t / 2 + 0.03, past=s - L):
             if max(off(p), off(q)) <= t / 2 + 0.03 and abs(off(p) - off(q)) < 0.02 and (run := min(max(along(p), along(q)), s) - max(min(along(p), along(q)), L)) > 0:
                 lies[k] = lies.get(k := round(side(p) / 0.02), 0) + run
         drawn = sum(l + lies.get(k + 1, 0) >= 0.8 * gap for k, l in lies.items())
@@ -577,7 +599,7 @@ def filled(w, segs):
     a, b, t = w[:3]
     L = math.dist(a, b)
     u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
-    mid = [((p[0] + q[0]) / 2 - a[0], (p[1] + q[1]) / 2 - a[1]) for p, q, *_ in segs]
+    mid = [((p[0] + q[0]) / 2 - a[0], (p[1] + q[1]) / 2 - a[1]) for p, q, *_ in close_to(a, b, segs, t / 2)]
     return sum(abs(y * u[0] - x * u[1]) < t / 2 - 0.01 and 0 < x * u[0] + y * u[1] < L for x, y in mid) / L
 
 
@@ -587,7 +609,7 @@ def hatched(w, segs):
     L = math.dist(a, b)
     u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
     n = 0
-    for p, q, *_ in segs:
+    for p, q, *_ in close_to(a, b, segs, t / 2 + 0.015):
         (s0, d0), (s1, d1) = (((v[0] - a[0]) * u[0] + (v[1] - a[1]) * u[1], (v[1] - a[1]) * u[0] - (v[0] - a[0]) * u[1]) for v in (p, q))
         n += max(abs(d0), abs(d1)) <= t / 2 + 0.015 and abs(d1 - d0) >= 0.5 * t and 0.05 * t < abs(s1 - s0) < 3 * t and 0 < (s0 + s1) / 2 < L
     return n / L
@@ -609,7 +631,7 @@ def whole(w, segs):
     L = math.dist(a, b)
     u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
     most = 0
-    for p, q, *_ in segs:
+    for p, q, *_ in close_to(a, b, segs, t / 2 + 0.02):
         (s0, d0), (s1, d1) = (((v[0] - a[0]) * u[0] + (v[1] - a[1]) * u[1], (v[1] - a[1]) * u[0] - (v[0] - a[0]) * u[1]) for v in (p, q))
         if abs(d1 - d0) < 0.02 and abs(abs(d0) - t / 2) < 0.02:
             most = max(most, min(L, max(s0, s1)) - max(0, min(s0, s1)))
@@ -624,7 +646,7 @@ def proven(walls, sides, doors, segs, fronts=()):
     Sure means closely hatched, or with a door. Where walls are not hatched, sure means it meets another at both ends or has a door."""
     fill = [filled(w, segs) for w in walls]
     length = [math.dist(*w[:2]) for w in walls]
-    aslant = [h >= 1 and filled(w, [s for s in segs if turn(*s[:2], *w[:2]) < 0.98]) >= 1 for w, h in zip(walls, fill)]  # what stands square across a wall is the end of a door or the side of a column
+    aslant = [h >= 1 and filled(w, [s for s in close_to(*w[:2], segs, w[2] / 2) if turn(*s[:2], *w[:2]) < 0.98]) >= 1 for w, h in zip(walls, fill)]  # what stands square across a wall is the end of a door or the side of a column
     hatches = sum(l for l, h in zip(length, aslant) if h) > 0.25 * sum(length)  # desks can outnumber the walls
     close = [w for w, h, l in zip(walls, fill, length) if h >= 4 and l >= 2 * w[2]] if hatches else []
     out = []
@@ -707,7 +729,7 @@ def fronts(sw, lost, walls, segs):
                 if max(abs(a[1]), abs(b[1])) < 0.1 and abs(a[1] - b[1]) < 0.03:
                     line.append((min(a[0], b[0]), max(a[0], b[0]), (a[1] + b[1]) / 2, t))
             # glass drawn as one line stops at the door; a grid line runs on through it
-            single = [sorted(along(p)[0] for p in (a, b)) for a, b, *_ in segs if turn(C, e, a, b) < 0.01 and max(abs(along(a)[1]), abs(along(b)[1])) < 0.03]
+            single = [sorted(along(p)[0] for p in (a, b)) for a, b, *_ in close_to(C, e, segs, 0.03, past=math.inf) if turn(C, e, a, b) < 0.01 and max(abs(along(a)[1]), abs(along(b)[1])) < 0.03]
             single = [] if any(a < r - 0.1 and b > 0.1 for a, b in single) else [(a, b, 0, 0) for a, b in single if b - a >= 0.3]
             for line in (line, single):
                 lo, hi, off, thick = 0, r, 0, 0
@@ -746,7 +768,7 @@ def glazing(a, b, t, segs, step=0.05):
     u, n = ((b[0] - a[0]) / L, (b[1] - a[1]) / L), (-(b[1] - a[1]) / L, (b[0] - a[0]) / L)
     N = int(L / step)
     glass, hatch, jambs, long, past = np.zeros(N, bool), np.zeros(N, bool), [], [], []
-    for p, q, *_ in segs:
+    for p, q, *_ in close_to(a, b, segs, t / 2 + 0.03):
         (s0, d0), (s1, d1) = (((v[0] - a[0]) * u[0] + (v[1] - a[1]) * u[1], (v[0] - a[0]) * n[0] + (v[1] - a[1]) * n[1]) for v in (p, q))
         if min(s0, s1) < -0.5 or max(s0, s1) > L + 0.5 or min(abs(d0), abs(d1)) > t / 2 + 0.03:
             continue  # off this wall, or running on past its end as a grid line does
@@ -884,7 +906,7 @@ def in_colour(page, box, X0, Y0, ppm, sw, dark):
                 count[c] = count.get(c, 0) + 1
     best = None
     for c in sorted(count, key=lambda c: (-count[c], c))[:16]:
-        segs = [s for s in pdf_walls.strokes(page, box, X0, Y0, ppm, colours=lambda q, c=c: colour(q) == c) if not is_leaf(s[0], s[1], sw)]
+        segs = Lines(s for s in pdf_walls.strokes(page, box, X0, Y0, ppm, colours=lambda q, c=c: colour(q) == c) if not is_leaf(s[0], s[1], sw))
         pairs = [w[:3] for w in pdf_walls.pair_walls(segs, min_w=0)]
         got = weigh(pairs, segs)
         if got[1] >= max(10, 3 * ours[1]) and (best is None or got[1] > best[0]):
@@ -958,10 +980,10 @@ def look_out(face, windows):
 def outside(page, box, X0, Y0, ppm):
     """The first look at a plan: its door swings, its walls' lines, all its lines, the pairs of them that may be walls, the lines that would fill a gap in one, and the building's outer face, or None."""
     sw = swings(page, box, X0, Y0, ppm)
-    segs = [s for s in pdf_walls.strokes(page, box, X0, Y0, ppm) if not is_leaf(s[0], s[1], sw)]
+    segs = Lines(s for s in pdf_walls.strokes(page, box, X0, Y0, ppm) if not is_leaf(s[0], s[1], sw))
     curves, rings = curved(page, box, X0, Y0, ppm, sw)
     round_ = [c for w, t in curves for c in chords(w, t)]
-    glass = pdf_walls.strokes(page, box, X0, Y0, ppm, colours=lambda c: True)  # glass is often drawn in a colour; walls are not
+    glass = Lines(pdf_walls.strokes(page, box, X0, Y0, ppm, colours=lambda c: True))  # glass is often drawn in a colour; walls are not
     for least in (pdf_walls.MIN_W, 0):  # hairlines are left out, unless the whole plan is drawn in them
         pairs = [w[:3] for w in pdf_walls.pair_walls(segs, min_w=least)]
         face = find_outline(pairs + round_ + [b[:3] for b in bridges(pairs, find_doors(sw, pairs, glass)[0], glass)])
@@ -985,7 +1007,8 @@ def outside(page, box, X0, Y0, ppm):
         full = pairs + [b[:3] for b in bridges(pairs, find_doors(sw, pairs, glass)[0], glass)]
         parts = unary_union([LineString(w[:2]).buffer(1.5) for w in full])
         x0, y0, x1, y1 = max(getattr(parts, 'geoms', [parts]), key=lambda g: g.area).buffer(-1.5).bounds
-        thin = [w[:3] for w in pdf_walls.pair_walls([s for s in glass if s not in set(segs)], min_w=0) if w[2] < 0.12 and all(x0 - 1 < p[0] < x1 + 1 and y0 - 1 < p[1] < y1 + 1 for p in w[:2])]
+        ours = set(segs)
+        thin = [w[:3] for w in pdf_walls.pair_walls([s for s in glass if s not in ours], min_w=0) if w[2] < 0.12 and all(x0 - 1 < p[0] < x1 + 1 and y0 - 1 < p[1] < y1 + 1 for p in w[:2])]
         for more, close in ((full, CLOSE), (full, 1), (full + thin, CLOSE), (full + thin, 1), (full + thin, 1.5), (full + thin, 2.5)):  # window frames and glass fronts have colours of their own
             face = find_outline(more + round_, close)
             if face and face.bounds[2] - face.bounds[0] > 0.9 * (x1 - x0) and face.bounds[3] - face.bounds[1] > 0.9 * (y1 - y0):

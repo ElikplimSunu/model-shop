@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["numpy"]
+# ///
 """Walls from a CAD PDF's own lines, for tools/read_drawing.py (free: no Claude call).
 
 A cut wall is drawn as two parallel dark lines its thickness apart. pair_walls finds those pairs; merge_into puts them
@@ -8,10 +12,11 @@ thickness within 2.5 cm on 69 to 78% of wall length (was 22 to 41%); walls found
 barely on the floor kept back; AU unchanged within 0.01 of its score. Frame as the reader's: metres,
 x = (px - X0) / ppm, y = (Y0 - top) / ppm.
 
-    python3 tools/pdf_walls.py      # self-check
+    uv run --quiet tools/pdf_walls.py      # self-check
 """
-import bisect
 import math
+
+import numpy as np
 
 MIN_T, MAX_T, MIN_OVER, ANG, GAP, MIN_W = 0.05, 0.45, 0.25, math.radians(1.5), 1.1, 0.3
 
@@ -89,60 +94,44 @@ def pair_walls(segs, min_len=0.4, min_w=MIN_W):
     (stair treads, a ladder of lines)."""
     L = [(*_line(a, b), oid, w) for a, b, w, oid in segs if w >= min_w]  # hairlines: layer lines inside walls, patterns
     L = [l for l in L if l[5] - l[4] >= 0.1]
+    if not L:
+        return []
+    TH, S0, S1, R, W = (np.array([l[k] for l in L]) for k in (0, 4, 5, 3, 7))
+    U, N, own = np.array([l[1] for l in L]), np.array([l[2] for l in L]), np.array([l[6] for l in L])
+    P0, P1 = U * S0[:, None] + N * R[:, None], U * S1[:, None] + N * R[:, None]  # both ends of each, and its middle
+    mid = U * ((S0 + S1) / 2)[:, None] + N * R[:, None]
     bins = {}
-    for i, l in enumerate(L):
-        bins.setdefault(round(math.degrees(l[0])) % 180, []).append(i)
+    for i, th in enumerate(TH):
+        bins.setdefault(round(math.degrees(th)) % 180, []).append(i)
     # hatching puts thousands of lines in one bin: each bin is also kept in order of offset, so that only the lines close by are looked at.
     # Two lines that are ANG apart at most, seen from each other, differ in offset by their distance and by ANG times how far out they lie
-    lined = {k: sorted((L[i][3], i) for i in b) for k, b in bins.items()}
-    reach = MAX_T + ANG * max((math.hypot(max(abs(l[4]), abs(l[5])), l[3]) for l in L), default=0) + 0.01
+    lined = {k: (np.array(b)[order], R[b][order]) for k, b in bins.items() for order in [np.argsort(R[b], kind='stable')]}
+    reach = MAX_T + ANG * float(np.hypot(np.maximum(abs(S0), abs(S1)), R).max()) + 0.01
 
-    def beside(th, r):
-        k = round(math.degrees(th)) % 180
+    def beside(i):
+        """The lines close by that run the same way, each with how far off its middle is and where its two ends come along line i."""
+        k, r, out = round(math.degrees(TH[i])) % 180, R[i], []
         for q in (k, (k + 1) % 180, (k - 1) % 180):
-            b, found = lined.get(q, []), set()
-            for v in ((r, -r) if min(k, 180 - k) <= 5 else (r,)):  # about level, the offset may be counted from the other side
-                found.update(i for _, i in b[bisect.bisect_left(b, (v - reach,)):bisect.bisect_right(b, (v + reach, len(L)))])
-            yield from sorted(found)
-    cand = []
-    for i, (th, u, n, r, s0, s1, oid, _) in enumerate(L):
-        for j in beside(th, r):
-            if j <= i:
-                continue
-            th2, u2, n2, r2, t0, t1, oid2, _ = L[j]
-            if oid2 == oid or min(abs(th - th2), math.pi - abs(th - th2)) > ANG:  # two sides of one shape: a desk, a tag box
-                continue
-            # the other line's offset (from its middle) and interval, measured in this line's frame
-            mid = ((t0 + t1) / 2) * u2[0] + n2[0] * r2, ((t0 + t1) / 2) * u2[1] + n2[1] * r2
-            d = mid[0] * n[0] + mid[1] * n[1] - r
-            if not MIN_T <= abs(d) <= MAX_T:
-                continue
-            p0 = (u2[0] * t0 + n2[0] * r2, u2[1] * t0 + n2[1] * r2); p1 = (u2[0] * t1 + n2[0] * r2, u2[1] * t1 + n2[1] * r2)
-            q0, q1 = sorted((p0[0] * u[0] + p0[1] * u[1], p1[0] * u[0] + p1[1] * u[1]))
-            lo, hi = max(s0, q0), min(s1, q1)
-            if hi - lo >= MIN_OVER:
-                cand.append((i, j, d, lo, hi))
-    # a third parallel line between the pair, over at least half the overlap, means these two do not face each other
+            if q in lined:
+                which, at = lined[q]
+                near = [which[np.searchsorted(at, v - reach, 'left'):np.searchsorted(at, v + reach, 'right')] for v in ((r, -r) if min(k, 180 - k) <= 5 else (r,))]  # about level, the offset may be counted from the other side
+                out.append(np.unique(np.concatenate(near)))
+        j = np.concatenate(out)
+        turned = abs(TH[i] - TH[j])
+        j = j[(np.minimum(turned, math.pi - turned) <= ANG) & (j != i)]
+        t0, t1 = P0[j] @ U[i], P1[j] @ U[i]
+        return j, mid[j] @ N[i] - r, np.minimum(t0, t1), np.maximum(t0, t1)
     keep = []
-    for i, j, d, lo, hi in cand:
-        th, u, n, r, s0, s1, _, _ = L[i]
-        blocked = False
-        for k in beside(th, r):
-            if k in (i, j):
-                continue
-            th3, u3, n3, r3, t0, t1, _, _ = L[k]
-            if min(abs(th - th3), math.pi - abs(th - th3)) > ANG:
-                continue
-            mid = ((t0 + t1) / 2) * u3[0] + n3[0] * r3, ((t0 + t1) / 2) * u3[1] + n3[1] * r3
-            e = mid[0] * n[0] + mid[1] * n[1] - r
-            if not (0.01 < e / d < 0.99 and abs(e) > 0.01 and abs(d - e) > 0.01):
-                continue
-            p0 = (u3[0] * t0 + n3[0] * r3, u3[1] * t0 + n3[1] * r3); p1 = (u3[0] * t1 + n3[0] * r3, u3[1] * t1 + n3[1] * r3)
-            q0, q1 = sorted((p0[0] * u[0] + p0[1] * u[1], p1[0] * u[0] + p1[1] * u[1]))
-            if min(hi, q1) - max(lo, q0) >= 0.5 * (hi - lo):
-                blocked = True; break
-        if not blocked:
-            keep.append((i, j, d, lo, hi))
+    for i in range(len(L)):
+        J, D, Q0, Q1 = beside(i)
+        lo, hi = np.maximum(S0[i], Q0), np.minimum(S1[i], Q1)
+        # two sides of one shape are no wall: a desk, a tag box
+        for c in np.flatnonzero((J > i) & (own[J] != own[i]) & (MIN_T <= abs(D)) & (abs(D) <= MAX_T) & (hi - lo >= MIN_OVER)):
+            # a third parallel line between the pair, over at least half the overlap, means these two do not face each other
+            d = D[c]
+            between = (0.01 < D / d) & (D / d < 0.99) & (abs(D) > 0.01) & (abs(d - D) > 0.01) & (np.minimum(hi[c], Q1) - np.maximum(lo[c], Q0) >= 0.5 * (hi[c] - lo[c]))
+            if not between.any():
+                keep.append((i, int(J[c]), float(d), float(lo[c]), float(hi[c])))
     # ladders: a line with partners on both sides at the same spacing.
     sides = {}
     for i, j, d, lo, hi in keep:
@@ -158,9 +147,11 @@ def pair_walls(segs, min_len=0.4, min_w=MIN_W):
     merged = True
     while merged:
         merged = False
-        out = []
+        out, near = [], {}  # near: those already out, by where their middle lies
         for b in sorted(bands, key=lambda b: (round(b[0], 2), b[5], b[3])):
-            for m in out:
+            at = round((b[5] + b[6]) / 0.1)
+            for m in sorted({k for c in (at - 1, at, at + 1) for k in near.get(c, ())}):
+                m = out[m]
                 if min(abs(m[0] - b[0]), math.pi - abs(m[0] - b[0])) > ANG or (m[1][0] * b[1][0] + m[1][1] * b[1][1]) < 0:
                     continue
                 # the same wall carried on: same middle and thickness, at most a door-wide break (1.1 m) along it.
@@ -168,12 +159,14 @@ def pair_walls(segs, min_len=0.4, min_w=MIN_W):
                 if abs((b[5] + b[6]) - (m[5] + m[6])) / 2 <= 0.025 and abs((b[6] - b[5]) - (m[6] - m[5])) < 0.03 and b[3] <= m[4] + GAP and m[3] <= b[4] + GAP:
                     m[3], m[4], m[5], m[6] = min(m[3], b[3]), max(m[4], b[4]), min(m[5], b[5]), max(m[6], b[6])
                     m[7] = m[7] | b[7]
+                    near.setdefault(round((m[5] + m[6]) / 0.1), []).append(m[8])
                     merged = True; break
             else:
-                out.append(list(b))
+                out.append([*b[:8], len(out)])
+                near.setdefault(at, []).append(len(out) - 1)
         bands = out
     walls = []
-    for th, u, n, lo, hi, a, z, wts in bands:
+    for th, u, n, lo, hi, a, z, wts, *_ in bands:
         if hi - lo < min_len or not MIN_T <= z - a <= MAX_T + 0.05:
             continue
         c = (a + z) / 2
@@ -195,8 +188,11 @@ def _samples(a, b, step=0.1):
 
 
 def _cover(a, b, segs, near):
-    s = _samples(a, b)
-    return sum(any(seg_dist(p, *q) <= near for q in segs) for p in s) / len(s)
+    p, q = np.array(_samples(a, b)), np.array([(*v[0], *v[1]) for v in segs], float).reshape(-1, 4)
+    way = q[:, 2:] - q[:, :2]
+    long2 = (way ** 2).sum(1)
+    along = np.clip(((p[:, None] - q[:, :2]) * way).sum(2) / np.where(long2 == 0, 1, long2), 0, 1)
+    return float((np.hypot(*np.moveaxis(p[:, None] - q[:, :2] - along[:, :, None] * way, 2, 0)) <= near).any(1).mean())
 
 
 def wall_weights(segs, fixtures, share=0.1):

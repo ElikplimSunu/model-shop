@@ -521,7 +521,7 @@ uv run --quiet tools/check_licences.py
 This opens the `.dxf` and `.geojson` files of the samples and the demo clinic with programs that are not ours (ezdxf and Shapely) and checks that they need no repair and give back every room's name, number, outline and area, by both ways of measuring. Give it building files to check those instead.
 
 ```bash
-python3 tools/pdf_walls.py
+uv run --quiet tools/pdf_walls.py
 uv run --quiet tools/test_text_check.py
 uv run --quiet tools/test_drawings.py
 uv run --quiet tools/test_grids.py
