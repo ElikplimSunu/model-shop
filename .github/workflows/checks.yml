@@ -109,8 +109,15 @@ jobs:
       - run: uv run --quiet tools/test_hostile.py
       - run: uv run --quiet tools/test_dxf.py
       - run: uv run --quiet tools/test_drawings.py
-      - run: uv run --quiet tools/test_scans.py # an ARM chip: OpenCV has counted wrongly on one
       - run: uv run --quiet tools/benchmark.py ours --check # the same score on another computer
+
+  mac-scans: # an ARM chip: OpenCV has counted wrongly on one
+    runs-on: macos-latest
+    timeout-minutes: 30 # these machines have three cores, and the scans need every one they get
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv run --quiet tools/test_scans.py
 
   container: # one image, tried with its network shut off
     runs-on: ubuntu-latest
