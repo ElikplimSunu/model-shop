@@ -6,7 +6,7 @@ import ModelViewer from '../components/ModelViewer';
 import { ENGINES } from '@/types/3d-model';
 import { clock, halves, mb, useShop, WINDOW, type Job } from '../workshop';
 
-/** Its own component, so the one-second tick never re-renders the 3D view. */
+/** How long this has taken and what is usual, in the middle of the page while there is no model to look at, and else under the button. Its own component, so the one-second tick never re-renders the 3D view. */
 function JobPanel({ job }: { job: Job }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
@@ -57,7 +57,7 @@ export default function Objects() {
           <h1 className="sr-only">Objects</h1>
           <aside className="rail left" aria-label="Make an object">
             <InputHandler onSubmit={submit} isLoading={!!job} />
-            {job && <JobPanel job={job} />}
+            {job && active && <JobPanel job={job} />}
             {error && !job && (
               <div className="block">
                 <div className="err" role="alert">
@@ -74,6 +74,7 @@ export default function Objects() {
             bytes={active?.bytes}
             reference={active?.ref}
             busy={!!job}
+            waiting={job && !active && <JobPanel job={job} />}
             metres={active?.metres}
             onMetres={(m) => { if (active) setMetres(active.id, m); }}
             onOpenSample={openSample}

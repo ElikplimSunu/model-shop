@@ -23,7 +23,7 @@ await api.Init();
 function look(bytes) {
   const m = api.OpenModel(bytes), seen = {}, volume = {}, box = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
   api.StreamAllMeshes(m, (mesh) => {
-    const line = api.GetLine(m, mesh.expressID), kind = api.GetNameFromTypeCode(line.type).replace('StandardCase', '').replace('IfcFurnishingElement', 'IfcFurniture').replace('IfcFlowTerminal', 'IfcSanitaryTerminal');
+    const line = api.GetLine(m, mesh.expressID), kind = api.GetNameFromTypeCode(line.type).replace('StandardCase', '').replace('IfcFurnishingElement', 'IfcFurniture').replace('IfcFlowTerminal', 'IfcSanitaryTerminal').replace('IfcGeographicElement', 'IfcSite'); // the newer kind has names of its own for some parts
     seen[kind] = (seen[kind] ?? 0) + 1;
     for (let i = 0; i < mesh.geometries.size(); i++) {
       const part = mesh.geometries.get(i), g = api.GetGeometry(m, part.geometryExpressID), T = part.flatTransformation;

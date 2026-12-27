@@ -141,6 +141,8 @@ export interface ViewerProps {
   bytes?: number;
   reference?: string;
   busy: boolean;
+  /** The clock of the job at work, shown where its model will be. */
+  waiting?: ReactNode;
   /** How many metres one unit of the file is, once a person has given a measurement. */
   metres?: number;
   onMetres: (metres: number) => void;
@@ -148,7 +150,7 @@ export interface ViewerProps {
   onError: (message: string) => void;
 }
 
-export default function ModelViewer({ url, name, bytes, reference, busy, metres, onMetres, onOpenSample, onError }: ViewerProps) {
+export default function ModelViewer({ url, name, bytes, reference, busy, waiting, metres, onMetres, onOpenSample, onError }: ViewerProps) {
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [wire, setWire] = useState(false);
@@ -194,7 +196,7 @@ export default function ModelViewer({ url, name, bytes, reference, busy, metres,
           {busy ? (
             <>
               <h2>Making your model</h2>
-              <p>It appears here when the GPU sends it back.</p>
+              {waiting}
             </>
           ) : (
             <>
@@ -223,7 +225,8 @@ export default function ModelViewer({ url, name, bytes, reference, busy, metres,
             {([['Width', shown.w], ['Depth', shown.d], ['Height', shown.h]] as const).map(([label, n]) => (
               <Side key={url + label} label={label} metres={real === null ? null : n * real} onSet={(v) => onMetres(v / n)} />
             ))}
-            <p>{real === null ? 'cm. Type one real measurement and the other two follow.' : 'cm. The .glb is saved at this size.'}</p>
+            <span>cm</span>
+            <p>{real === null ? 'Type one real measurement and the other two follow.' : 'The .glb is saved at this size.'}</p>
           </div>
           <div className="viewbar">
             <button type="button" aria-pressed={spin} onClick={() => setSpin(!spin)}>Turntable</button>

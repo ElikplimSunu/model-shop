@@ -45,16 +45,16 @@ function holesOn(lv: Level, a: Point, b: Point, z: number): { hole: Hole; of: Op
   const at = (p: Point) => ({ s: (p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1], d: Math.abs((p[1] - a[1]) * u[0] - (p[0] - a[0]) * u[1]) });
   return (lv.openings ?? []).flatMap((o, i) => {
     // a curved wall is many flat ones here, and a window in it is cut into as many
+    const door = o.kind === 'door' || (o.kind === undefined && o.sill === undefined), edge = door ? EDGE : 0;
     let start = 0;
     const part = straights(walls[o.wall], 0).map((w) => { const s0 = start; start += w.length; return { w, s0 }; }).map(({ w, s0 }) => {
       const k = walls[o.wall].length / start, v = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length], bent = !!walls[o.wall].bow;
       const ends = [o.at, o.at + o.width].map((s) => s / k - s0).map((s) => (bent ? Math.max(0, Math.min(w.length, s)) : s)).map((s) => at([w.from[0] + v[0] * s, w.from[1] + v[1] * s]));
-      return { ends, lo: Math.max(EDGE, Math.min(ends[0].s, ends[1].s)), hi: Math.min(L - EDGE, Math.max(ends[0].s, ends[1].s)) };
+      return { ends, lo: Math.max(edge, Math.min(ends[0].s, ends[1].s)), hi: Math.min(L - edge, Math.max(ends[0].s, ends[1].s)) };
     }).find(({ ends, lo, hi }) => Math.max(ends[0].d, ends[1].d) <= 0.01 && hi - lo >= 0.02);
     if (!part) return [];
     const { lo, hi } = part;
     const low = z + (o.sill ?? 0), top = low + o.height, on = (s: number, h: number): P3 => [a[0] + u[0] * s, a[1] + u[1] * s, h];
-    const door = o.kind === 'door' || (o.kind === undefined && o.sill === undefined);
     return [{ of: o, hole: { type: door ? (o.door === 'sliding' ? 'SlidingDoor' as const : 'NonSlidingDoor' as const) : 'FixedWindow' as const, name: `${door ? 'Door' : 'Window'} ${o.tag ?? i + 1}`, points: [on(lo, low), on(hi, low), on(hi, top), on(lo, top)] } }];
   });
 }
@@ -118,7 +118,7 @@ export function energyOf(b: Building): Energy {
       if (j >= 0) used.add(j);
       const outside = j < 0 && outer.some(([a, c]) => (gap(a, p) < SNAP && gap(c, q) < SNAP) || (gap(a, q) < SNAP && gap(c, p) < SNAP));
       const holes = holesOn(lv, p, q, z);
-      holes.forEach(({ of, hole }) => shown.set(of, (shown.get(of) ?? 0) + gap(hole.points[0].slice(0, 2) as Point, hole.points[1].slice(0, 2) as Point)));
+      holes.forEach(({ of, hole }) => shown.set(of, (shown.get(of) ?? 0) + (hole.type === 'FixedWindow' ? 0 : 2 * EDGE) + gap(hole.points[0].slice(0, 2) as Point, hole.points[1].slice(0, 2) as Point)));
       surfaces.push({ // the room is on the left of p-q, so this loop faces away from it
         type: !outside ? 'InteriorWall' : (z + top) / 2 < ground - 0.01 && !holes.length ? 'UndergroundWall' : 'ExteriorWall',
         rooms: j >= 0 ? [id, sides[j].id] : outside ? [id] : [id, id], // a gap between walls: nothing is known behind it, so no heat goes through
