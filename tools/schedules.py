@@ -3,6 +3,7 @@
 A schedule is a ruled table with a column of tags and a width and a height, or a size such as 900 x 2100. Where a tag on
 the plan has a row in it, the row's sizes win over what was measured, because it is what the door is ordered from.
 A schedule may also be a row of pictures, each door or window drawn with its tag over or under it and its size written along it.
+Either may itself be a photo or a scan put on the page: then its lines are traced and its words recognised first.
 """
 import math
 import re
@@ -151,6 +152,50 @@ def schedules(pdf, path):
     return {tag: row for tag, row in out.items() if tag not in twice}
 
 
+PICTURE, FEW, MOST = 0.08, 40, 6  # how much of its page a picture of a schedule takes up; a page with fewer words than this may have its title in the picture; pages looked at
+
+
+def photographed(path, had=()):
+    """The same from schedules that are photos or scans put on a page: the page is traced and its words are recognised as a scanned sheet's are (tools/scans.py).
+    Every row says so with 'picture', since a figure may be misread. had: tags whose sizes are known. A page with nothing on it but one full-size scan is not for here."""
+    import tempfile
+    from pathlib import Path
+
+    import pdfplumber
+    import pypdfium2
+    import scans
+    raw, out, twice = pypdfium2.raw, {}, set()
+    doc = pypdfium2.PdfDocument(path)
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            looked = 0
+            for i in range(len(doc)):
+                page = doc[i]
+                size = page.get_width() * page.get_height()
+                big = max(((r - l) * (t - b) / size for o in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE], max_depth=4) for l, b, r, t in [o.get_bounds()]), default=0)
+                text = page.get_textpage().get_text_range().upper() if big >= PICTURE else ''
+                named = 'SCHEDULE' in text and re.search(r'DOOR|WINDOW', text)
+                if big < PICTURE or not named and len(text.split()) >= FEW or looked == MOST:
+                    continue
+                looked += 1
+                one = pypdfium2.PdfDocument.new()
+                one.import_pages(doc, [i])
+                one.save(Path(d) / 'one.pdf')
+                one.close()
+                scans.redraw(str(Path(d) / 'one.pdf'), str(Path(d) / 'seen.pdf'))
+                with pdfplumber.open(Path(d) / 'seen.pdf') as seen:
+                    said = (seen.pages[0].extract_text() or '').upper()
+                    if not named and not ('SCHEDULE' in said and re.search(r'DOOR|WINDOW', said)):
+                        continue
+                    rows = [r for table in seen.pages[0].extract_tables() for r in rows_of(table).items()] or pictured(seen.pages[0]).items()
+                    for tag, row in rows:
+                        if tag not in had and out.setdefault(tag, row | {'picture': True}) != row | {'picture': True}:
+                            twice.add(tag)
+    finally:
+        doc.close()
+    return {tag: row for tag, row in out.items() if tag not in twice}
+
+
 def tagged(words, openings, lines, rows, which=False):
     """[(opening, tag)]: each tag goes to the nearest door or window of its kind, and each opening takes one at most.
     which: give the tag's place in words instead.
@@ -288,6 +333,8 @@ def apply(lv, words, lines, rows):
             o['sill'] = row['sill']
         if o['kind'] == 'door' and 'door' in row and not o.get('door'):  # what the plan's own swing shows comes first
             o['door'] = row['door']
+    if seen := sorted({tag for _, tag in placed if rows.get(tag, {}).get('picture')}):
+        doubts.append(f"the sizes of {', '.join(seen)}: they were read from a picture of the schedule, so a figure may be wrong")
     doubts += untagged(lv, placed)
     for o in lv['openings']:
         o.pop('framed', None)

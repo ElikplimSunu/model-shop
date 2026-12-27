@@ -151,6 +151,20 @@ def words(page):
     return words_in(page.render(scale=scale).to_pil(), scale), scale
 
 
+def upside_down(im, words):
+    """Whether a picture lies with its foot at the top: its words then read better turned half round. words: what words_in found on it, right or not."""
+    from rapidocr.ch_ppocr_rec import TextRecInput
+    full, crops = np.asarray(im.convert('RGB'))[:, :, ::-1], []
+    for w in sorted(words, key=lambda w: -max(w['r'] - w['l'], w['b'] - w['t']))[:40]:  # the longest say most: a 0 or an 8 is the same both ways
+        cut = full[max(0, int(w['t']) - 3):int(w['b']) + 4, max(0, int(w['l']) - 3):int(w['r']) + 4]
+        crops.append(np.rot90(cut, 3).copy() if w['up'] else cut.copy())
+    if len(crops) < 4:
+        return False
+    said = eyes()[1](TextRecInput(img=crops + [np.rot90(c, 2).copy() for c in crops], return_word_box=False))
+    sure = np.array([score * min(len(text.strip()), 6) for text, score in zip(said.txts, said.scores)]).reshape(2, -1)
+    return bool((sure[1] > 1.1 * sure[0]).sum() > 1.5 * (sure[0] > 1.1 * sure[1]).sum() and sure[1].sum() > 1.1 * sure[0].sum())
+
+
 def words_in(im, scale):
     """The same from a picture of the page, of `scale` dots to a point."""
     out, k = [], 1 / scale

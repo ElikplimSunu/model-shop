@@ -31,25 +31,42 @@ export function shapes(keep: Point[][], cut: Point[][], fill: FillRule, type = c
   return out;
 }
 
+type Piece = Wall & { bent?: Piece[] }; // bent: all the straight pieces of the curved wall it is one of, in order
+
 /** A room's edges moved from the faces of the walls to their middle: each by half the thickness of the wall it lies on. */
-function toCentres(ring: Point[], walls: Wall[], t: number): Point[] {
+function toCentres(ring: Point[], walls: Piece[], t: number): Point[] {
   const lines = ring.map((p, i) => {
     const q = ring[(i + 1) % ring.length], n = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, near = (a: number, b: number) => Math.abs(a - b) < 1e-5;
-    let by = 0;
+    let by = 0, on: Piece | undefined;
     for (const w of walls) {
       const h = (w.thickness ?? t) / 2, [r0, r1] = runOf(w, t), u = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length];
       const [a, z] = [p, q].map(([x, y]) => [(x - w.from[0]) * u[0] + (y - w.from[1]) * u[1], (y - w.from[1]) * u[0] - (x - w.from[0]) * u[1]]); // along the wall, and off its middle
       const m = (a[0] + z[0]) / 2;
-      if (near(Math.abs(a[1]), h) && near(a[1], z[1]) && m > -r0 && m < w.length + r1) { by = h; break; } // its side
+      if (near(Math.abs(a[1]), h) && near(a[1], z[1]) && m > -r0 && m < w.length + r1) { by = h; on = w; break; } // its side
       if ((near(a[0], w.length + r1) && near(z[0], w.length + r1) || near(a[0], -r0) && near(z[0], -r0)) && Math.abs(a[1] + z[1]) / 2 < h) by = h; // its end
     }
     const d = [(q[0] - p[0]) / n, (q[1] - p[1]) / n]; // the wall is on the right of every edge
-    return { p: [p[0] + d[1] * by, p[1] - d[0] * by], q: [q[0] + d[1] * by, q[1] - d[0] * by], d, by };
+    return { p: [p[0] + d[1] * by, p[1] - d[0] * by], q: [q[0] + d[1] * by, q[1] - d[0] * by], d, by, on };
   });
+  type Line = (typeof lines)[number];
+  /** The end of a curved wall may stand wholly inside the wall it runs into, where no room sees it: its middle is followed on until it meets the middle of that wall. */
+  const hidden = (a: Line, b: Line, back: boolean): Point[] => {
+    const all = a.on?.bent;
+    if (!all || !b.by || b.on?.bent === all) return [];
+    const w = a.on!, on = ((w.to[0] - w.from[0]) * a.d[0] + (w.to[1] - w.from[1]) * a.d[1] > 0) !== back, via: Point[] = []; // on: towards the curve's last piece
+    const off = ([x, y]: Point) => (x - b.p[0]) * b.d[1] - (y - b.p[1]) * b.d[0], side = Math.sign(off(on ? w.from : w.to));
+    for (let k = all.indexOf(w); all[k]; k += on ? 1 : -1) {
+      const [p, q] = on ? [all[k].from, all[k].to] : [all[k].to, all[k].from], [u, v] = [off(p), off(q)];
+      if (v * side <= 1e-6) return all[k] === w ? [] : [...via, [p[0] + ((q[0] - p[0]) * u) / (u - v), p[1] + ((q[1] - p[1]) * u) / (u - v)]];
+      via.push(q);
+    }
+    return [];
+  };
   return lines.flatMap((b, i): Point[] => { // each corner is where its two moved edges meet
     const a = lines.at(i - 1)!, cross = a.d[0] * b.d[1] - a.d[1] * b.d[0];
     const s = ((b.p[0] - a.p[0]) * b.d[1] - (b.p[1] - a.p[1]) * b.d[0]) / cross;
-    const c: Point = [a.p[0] + a.d[0] * s, a.p[1] + a.d[1] * s];
+    const c: Point = [a.p[0] + a.d[0] * s, a.p[1] + a.d[1] * s], via = hidden(a, b, false), into = hidden(b, a, true);
+    if (via.length || into.length) return via.length ? via : into.reverse();
     // two edges almost in line meet far away, or never: step from one to the other instead
     return Math.hypot(c[0] - ring[i][0], c[1] - ring[i][1]) <= 4 * Math.max(a.by, b.by) + 1e-6 ? [c] : [a.q as Point, b.p as Point];
   });
@@ -73,7 +90,10 @@ export const holds = (r: { outline: Point[]; holes: Point[][] }, p: Point) => po
   && !r.holes.some((h) => pointInPolygonD(at2(p), path(h), 6) === PointInPolygonResult.IsInside);
 
 export function roomsOf(b: Building, lv: Level, rule: Rule = 'faces'): Room[] {
-  const all = wallsOf(lv).filter((w) => w.length > 0).flatMap((w) => straights(w, b.wallThickness));
+  const all = wallsOf(lv).filter((w) => w.length > 0).flatMap((w): Piece[] => {
+    const parts: Piece[] = straights(w, b.wallThickness);
+    return parts.length > 1 ? parts.map((p, _, own) => Object.assign(p, { bent: own })) : parts;
+  });
   const walls = all.map((w) => { // each wall's body, run on at both ends to close its corners, like the 3D view's
     const h = (w.thickness ?? b.wallThickness) / 2, at = (s: number, d: number) => pointOn(w, s, d), [r0, r1] = runOf(w, b.wallThickness);
     return [at(-r0, -h), at(w.length + r1, -h), at(w.length + r1, h), at(-r0, h)];

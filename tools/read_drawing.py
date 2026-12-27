@@ -1064,16 +1064,16 @@ def wider(page, f, others, sides):
     return new
 
 
-def lines_floor(job, pdf, i, f, rows):
-    """A floor from the drawing's own lines alone; what it could not place is listed, never guessed."""
+def by_lines(job, pdf, f):
+    """What a floor's lines alone say: (level, the outside wall's thickness, what to check). ValueError when they show no walls. The plan's part of the
+    sheet is made wider when its edge cuts the building off, as it does with a round end past the last grid line."""
     import read_lines  # tools/read_lines.py
-    job.floor(i, state='walls')
     X, Y = [(x - f['X0']) / f['ppm'] for x in f['gx'].values()], [(f['Y0'] - y) / f['ppm'] for y in f['gy'].values()]
     page = page_of(pdf, f)
     with PDFIUM:  # one floor at a time: pdfplumber reads the shared file too
         look = lambda box: read_lines.read(page, box, f['X0'], f['Y0'], f['ppm'], (min(X), min(Y), max(X), max(Y)) if X else None)
-        lv, thick, doubts = look(f['box'])
-        if short := next((d for d in doubts if d.startswith(read_lines.SHORT)), None):  # is it cut off by the edge of the plan's part of the sheet, as a round end past the last grid line is?
+        got = look(f['box'])
+        if short := next((d for d in got[2] if d.startswith(read_lines.SHORT)), None):
             others = [p['box'] for p in job.s.get('plans', []) if p['page'] == f['page'] and p['name'] != f['name']]
             box = f['box'] if f.get('turn') and others else wider(page, f, others, [side for side in read_lines.SIDES if side in short])
             try:
@@ -1081,8 +1081,15 @@ def lines_floor(job, pdf, i, f, rows):
             except ValueError:
                 again = None
             if again and not any(d.startswith(read_lines.SHORT) for d in again[2]):
-                (lv, thick, doubts), f['box'] = again, box
+                got, f['box'] = again, box
                 f['words'] = words_in(pdf, page, f, box)
+    return got
+
+
+def lines_floor(job, pdf, i, f, rows):
+    """A floor from the drawing's own lines alone; what it could not place is listed, never guessed."""
+    job.floor(i, state='walls')
+    lv, thick, doubts = by_lines(job, pdf, f)
     im = render(pdf, f)
     frame_text(f, im)
     lv = {**clean_walls({**lv, 'wallThickness': thick}, lambda m: job.log(f"{f['name']}: {m}"))[0], 'fixtures': []}
@@ -1103,6 +1110,10 @@ def lines_floor(job, pdf, i, f, rows):
 
 def read_floor(job, pdf, i, f, legend, rows):
     note = lambda m: job.log(f"{f['name']}: {m}")
+    try:  # before the picture is taken: this may find that it cuts the building off
+        drawn = by_lines(job, pdf, f)[0]
+    except Exception:  # lines that say nothing are no reason not to read the picture
+        drawn = {}
     im = render(pdf, f)
     frame = frame_text(f, im)
     job.floor(i, state='walls')
@@ -1119,6 +1130,7 @@ def read_floor(job, pdf, i, f, legend, rows):
              + FITTINGS.replace('FLOOR_TO_FLOOR', f"{f.get('storey', 3.0):.2f}"))
     items = ask(job, 'furniture', [picture(im), {'type': 'text', 'text': brief}], lambda d: d if isinstance(d, list) else d['items'], 16000)
     lv['fixtures'] = clean_fittings(items if isinstance(items, list) else items['items'], note)
+    doubts = []
     try:  # the drawing's own lines: measured wall positions and thickness, plus walls Claude missed (free)
         import read_lines  # tools/read_lines.py; here because only these two ways of reading need shapely
         there = page_of(pdf, f)
@@ -1126,18 +1138,31 @@ def read_floor(job, pdf, i, f, legend, rows):
             page = there, f['box'], f['X0'], f['Y0'], f['ppm']
             sw = read_lines.swings(*page)
             segs = [s for s in pdf_walls.strokes(*page) if not read_lines.is_leaf(s[0], s[1], sw)]  # an open door's leaf is no wall face
-        merged, n = pdf_walls.merge_into(lv, read_lines.once(pdf_walls.pair_walls(segs)), segs)
+        found, there_, rounds, out = read_lines.once(pdf_walls.pair_walls(segs)), lv, [], []
+        if drawn.get('curves'):  # only the lines say how a wall that is an arc runs, and what stands in it
+            there_, rounds, out = read_lines.curved_too(lv, drawn)
+            deep = (drawn.get('sides') or [thick or 0.2] * len(drawn['outline'])) + [w[2] for w in drawn['walls']]
+            found = [w for w in found if not read_lines.on_curve(w, [(c, deep[k]) for k, c in curves_of(drawn).items()])]
+        merged, n = pdf_walls.merge_into(there_, found, segs, ring=edge_of(there_) if there_.get('curves') else None)
         marked = [[*w[:2], w[2] if len(w) > 2 else thick or 0.2, m] for w, m in zip(merged['walls'], merged['marks'])]
+        for (a, z, t, bow, mark), its in rounds:  # after the straight ones, so that no wall's number changes
+            k = len(merged['outline']) + len(marked)
+            marked.append([a, z, t, mark])
+            merged['curves'] = [*merged.get('curves', []), {'wall': k, 'bow': bow}]
+            merged['openings'] += [{**o, 'wall': k} for o in its]
         lv = {**clean_walls({**merged, 'walls': marked, 'wallThickness': thick}, note)[0], 'fixtures': lv['fixtures']}
-        note(f"{n['pdf_walls']} walls measured from the drawing's lines, {n['claude_walls_kept']} of Claude's kept as read")
-        lines = walls_of(lv)
-        read_lines.hang(lv['openings'], lines, read_lines.find_doors(sw, [(*w, thick or 0.2) for w in lines], segs)[0])
+        note(f"{n['pdf_walls']} walls measured from the drawing's lines, {n['claude_walls_kept']} of Claude's kept as read" + (f"; {len(lv['curves'])} curved, from the lines" if lv.get('curves') else ''))
+        doubts += out
+        round_, lines = curves_of(lv), walls_of(lv)
+        straight = [o for o in lv['openings'] if o['wall'] not in round_]
+        read_lines.hang(straight, lines, read_lines.find_doors(sw, [(*w, thick or 0.2) for k, w in enumerate(lines) if k not in round_], segs)[0])
         for o in lv['openings']:  # a door is sure when its swing is drawn there too; from_text adds what has a tag
-            o.update({'from': 'ai', 'sure': 'door' in o})
+            if o['wall'] not in round_ or 'from' not in o:
+                o.update({'from': 'ai', 'sure': 'door' in o})
     except Exception as e:  # never lose a paid reading to this step
         note(f"walls not measured from the drawing's lines ({type(e).__name__}: {e})")
     lv['sheet'] = sheet(job, pdf, i, f, im, {'from': 'ai', 'sure': True})  # within 1 cm on both hand-checked floors
-    doubts = from_text(f, lv, rows) + placed(f)
+    doubts += from_text(f, lv, rows) + placed(f)
     for d in doubts:
         job.log(f"{f['name']}: doubtful, {d}")
     check(f, im, lv, job.dir / f"check-{i}.jpg")
@@ -1598,6 +1623,15 @@ def run_floors(job, a, pdf, saved):
         legend += (pdf.pages[n - 1].extract_text() or '')[:3000] + '\n'
     import schedules  # tools/schedules.py
     rows = schedules.schedules(pdf, the_pdf(job))
+    if not job.s.get('scan'):  # a scanned sheet has been read this way as a whole
+        try:
+            with PDFIUM:
+                photos = schedules.photographed(str(the_pdf(job)), rows)
+        except ImportError:  # in a browser tab there is nothing to recognise words with
+            photos = {}
+        if photos:
+            job.log(f"A schedule that is a picture: {len(photos)} tag(s) with their sizes, read from its shapes on this computer")
+        rows = photos | rows
     if rows:
         job.log(f"Door and window schedule: {len(rows)} tag(s) with their sizes (no AI)")
     results = {}

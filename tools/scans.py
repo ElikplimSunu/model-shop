@@ -49,14 +49,15 @@ def pale(white, on):
     import cv2
     free = (cv2.GaussianBlur(white, (0, 0), 0.7) >= FAINT * 255).astype(np.float32)
     free = cv2.erode(free, np.ones((9, 9), np.uint8))
-    out, long, aside = np.zeros_like(on), round(3.5 * MM) | 1, 5
+    out, long = np.zeros_like(on), round(3.5 * MM) | 1
     for way in ((long, 1), (1, long)):
         share = cv2.blur(free, way)
         even = cv2.blur(white * free, way) / np.maximum(share, 0.01)
         even[share < 0.35] = 255
-        beside = lambda d: np.minimum(np.roll(even, d, 0 if way[1] == 1 else 1), np.roll(even, -d, 0 if way[1] == 1 else 1)) - even
-        near = beside(aside)
-        line = ((near > PALE) & (beside(12) < 1.5 * near) & (share >= 0.35)).astype(np.uint8)  # what still grows paler further off is a fold
+        off = lambda d: np.roll(even, d, 0 if way[1] == 1 else 1) - even
+        near, far = (off(4) + off(-4)) / 2, (off(12) + off(-12)) / 2
+        near -= np.clip(far - near, 0, None) / 3.3  # what still grows paler further off is a fold, and a line may lie in one
+        line = ((near > PALE) & (np.minimum(off(4), off(-4)) > 0.4 * near) & (share >= 0.35)).astype(np.uint8)
         half = np.ones([max(1, k // 2) for k in way[::-1]], np.uint8)  # a line half as long as that still shows
         beside_ink = cv2.dilate(cv2.morphologyEx(on, cv2.MORPH_OPEN, half), np.ones([1 if k > 1 else 15 for k in way[::-1]], np.uint8))  # where a dark line's own soft edge would pass for one
         out |= cv2.morphologyEx(line, cv2.MORPH_OPEN, half) & (1 - beside_ink)
@@ -150,6 +151,39 @@ def chains(thin):
     return out
 
 
+def shorn(thin, white):
+    """Take away the pale strokes that hang on dark ink by one end and stop in the open, and what goes on in line with them on the other side of it: the dashes
+    of a paler grid line where it crosses a wall. Left in, they would cut the wall's own lines in two and stand in the way of a door."""
+    import cv2
+    soft = cv2.GaussianBlur(white, (0, 0), 0.7)
+    whole, light, gone = np.pad(thin, 2), [], []
+    for P in chains(thin):
+        x, y = P.astype(int).T
+        if 4 <= len(P) < 12 * MM and np.mean(soft[y, x] >= INK * 255) >= 0.7:  # no dash is longer; the edge of a pale fill is
+            light.append((P, x, y))
+    for one in list(light):
+        P, x, y = one
+        held = []
+        for at in (0, -1):
+            near = whole[y[at]:y[at] + 5, x[at]:x[at] + 5].copy()
+            close = (np.abs(x - x[at]) <= 2) & (np.abs(y - y[at]) <= 2)
+            near[y[close] - y[at] + 2, x[close] - x[at] + 2] = 0
+            held.append(bool(near.any()))
+        if not all(held):
+            gone.append(one)
+    way = lambda P: (P[-1] - P[0]) / max(1, math.hypot(*(P[-1] - P[0])))
+    done = set()
+    for first in gone:
+        run = [first]
+        for P, *_ in run:  # grows as it goes
+            run += [one for one in light if not any(one is r for r in run) and min(math.dist(p, q) for p in (P[0], P[-1]) for q in (one[0][0], one[0][-1])) < 6 and abs(way(P) @ way(one[0])) > 0.95]
+        ends = np.array([e for P, *_ in run for e in (P[0], P[-1])])
+        if id(first) not in done and np.ptp(ends, axis=0).max() < 12 * MM:  # a longer run is a pale wall's face, met by its hatching
+            for one in run:
+                done.add(id(one))
+                thin[one[2], one[1]] = 0
+
+
 def ring(P):
     """The circle that fits some dots best: middle, radius, and how far the worst is off."""
     at = P.mean(0)
@@ -177,7 +211,7 @@ def pieces(P, lines, arcs, off=1.3):
                 return
     if len(P) >= 12:
         c, r, worst = ring(P)
-        if worst <= (off * 1.2 if len(P) > 5 * MM else 0.8) and r < 600 * MM:  # so short a piece round a corner would pass for a circle
+        if worst <= (off * 1.2 if len(P) > 5 * MM else 0.8) and 0.8 * MM < r < 600 * MM:  # so short a piece round a corner would pass for a circle, and so would the corner of a wall for a tiny one
             a = np.unwrap(np.arctan2(P[:, 1] - c[1], P[:, 0] - c[0]))
             if abs(a[-1] - a[0]) > math.radians(12):
                 arcs.append((c[0], c[1], r, a[0], a[-1]))
@@ -194,6 +228,10 @@ def mended(L, gap, solid=None):
     L = L[np.any(L[:, :2] != L[:, 2:], axis=1)]
     size = np.hypot(L[:, 2] - L[:, 0], L[:, 3] - L[:, 1])
     L, size = L[np.argsort(-size)], np.sort(size)[::-1]
+    drift = np.abs(L[:, 2:] - L[:, :2])
+    for i in np.flatnonzero((size < 20) & (drift.min(1) < 4.5) & (drift.max(1) > 2 * drift.min(1)) & (drift.max(1) > 7)):  # so short a line does not say its own direction well
+        k = int(drift[i].argmin())
+        L[i, [k, k + 2]] = L[i, [k, k + 2]].mean()
     free, out = np.ones(len(L), bool), []
     for i in range(len(L)):
         if not free[i]:
@@ -202,7 +240,8 @@ def mended(L, gap, solid=None):
         mine = [i]
         a, z = L[i, :2], L[i, 2:]
         while True:
-            u = (z - a) / math.hypot(*(z - a)); n = np.array([-u[1], u[0]])
+            u = (z - a) / math.hypot(*(z - a))
+            n = np.array([-u[1], u[0]])
             j = np.flatnonzero(free)
             A, Z = L[j, :2] - a, L[j, 2:] - a
             slack = 2.2
@@ -240,22 +279,26 @@ def dashed(L, on):
         return on[np.clip(P[:, 1], 0, on.shape[0] - 1), np.clip(P[:, 0], 0, on.shape[1] - 1)] == 0
     free = short.copy()
     for end, way in ((L[:, :2], -1), (L[:, 2:], 1)):
-        for ahead, aside in ((8, 0), (7, 4), (7, -4), (-2, 9), (-2, -9)):
+        for ahead, aside in ((8, 0), (7, 4), (7, -4), *((n, m) for n in (-2, 0, 2) for m in (9, -9))):
             free &= blank(end + way * ahead * U + aside * N)
-    yes = np.zeros(len(L), bool)
+    yes, found = np.zeros(len(L), bool), []
     for i in np.flatnonzero(short & (size > 1.5 * MM)):
         if yes[i]:
             continue
         a, u = L[i, :2], U[i]
-        u = np.round(u) if np.abs(u).min() < 0.05 else u  # so short a line does not say its own direction well
+        u = np.round(u) if np.abs(u).min() < 0.05 else u
         n = np.array([-u[1], u[0]])
         near = np.flatnonzero((np.abs((L[:, :2] - a) @ n) < 3.5) & (np.abs((L[:, 2:] - a) @ n) < 3.5) & short)
         s = np.sort(np.c_[(L[near, :2] - a) @ u, (L[near, 2:] - a) @ u], axis=1)
         order = np.argsort(s[:, 0])
         near, s = near[order], s[order]
         for run in np.split(near, np.flatnonzero(s[1:, 0] - s[:-1, 1] > 90 * MM) + 1):
-            if i in run and len(run) >= 4 and free[run].mean() > 0.5:
+            alike = len(run) >= 8 and np.median(size[run]) < 5 * MM and np.mean(np.abs(size[run] / np.median(size[run]) - 1) < 0.25) > 0.7  # what a wall's hatching leaves of one: many, touching it, each as long as the next
+            if i in run and len(run) >= 4 and (free[run].mean() > 0.5 or free[run].sum() >= 6 or alike):
                 yes[run] = True
+                found.append((a, n, 1.8 * np.percentile(size[run], 90)))
+    for a, n, most in found:  # the same line where it runs on inside a wall, among the wall's hatching
+        yes |= (size < most) & (np.abs((L[:, :2] - a) @ n) < 2.5) & (np.abs((L[:, 2:] - a) @ n) < 2.5)
     return yes
 
 
@@ -319,6 +362,199 @@ def rejoined(arcs):
     return [c if c[4] - c[3] < 2 * math.pi - 0.3 else [*c[:3], 0, 2 * math.pi] for c in out]
 
 
+def behind(L, solid):
+    """Lines that run up to a column drawn on to its far side: a wall goes on behind one, and a door may stand right beyond it."""
+    import cv2
+    L, caps = L.copy(), []
+    boxes = [(x, y, x + w, y + h) for x, y, w, h, n in cv2.connectedComponentsWithStats(solid)[2][1:] if max(w, h) < 12 * MM and n > 0.8 * w * h]
+    for x0, y0, x1, y1 in boxes:
+        for k, lo, hi, a, z in ((0, x0, x1, y0, y1), (1, y0, y1, x0, x1)):  # k: the way the line runs
+            stop = {lo + 4: [], hi - 4: []}
+            for i in np.flatnonzero((np.abs(L[:, 1 - k] - L[:, 3 - k]) < 0.5) & (L[:, 1 - k] > a + 3) & (L[:, 1 - k] < z - 3) & (np.abs(L[:, k] - L[:, k + 2]) > 3)):
+                e, f = (k, k + 2) if L[i, k] < L[i, k + 2] else (k + 2, k)  # its near end and its far one
+                if lo - 5 <= L[i, e] <= hi + 5 < L[i, f]:
+                    L[i, e] = lo + 4
+                    stop[lo + 4].append(L[i, 1 - k])
+                elif lo - 5 <= L[i, f] <= hi + 5 and L[i, e] < lo - 5:
+                    L[i, f] = hi - 4
+                    stop[hi - 4].append(L[i, 1 - k])
+            caps += [(at, min(c), at, max(c)) if k == 0 else (min(c), at, max(c), at) for at, c in stop.items() if len(c) > 1 and max(c) - min(c) > MM]  # both faces of a wall: it may end there, at a door
+    return np.array([*L, *caps], float).reshape(-1, 4)
+
+
+def swung(L, there):
+    """The quarter circles that open doors would have drawn, wherever nearly all of one is ink: from the free end of a line round the place where a wall's face meets it.
+    Such a swing may be crossed by so much else that no piece of it says it is a circle."""
+    out = []
+    h, w = there.shape
+    for k in (0, 1):  # k: the way the leaf runs
+        leaves = L[(np.abs(L[:, 1 - k] - L[:, 3 - k]) < 0.5) & (np.abs(L[:, k] - L[:, k + 2]) > 2.5 * MM) & (np.abs(L[:, k] - L[:, k + 2]) < 36 * MM)]
+        faces = L[(np.abs(L[:, k] - L[:, k + 2]) < 0.5) & (np.abs(L[:, 1 - k] - L[:, 3 - k]) > MM)]
+        for leaf in leaves:
+            c = leaf[1 - k]
+            meets = faces[np.minimum(np.abs(faces[:, 1 - k] - c), np.abs(faces[:, 3 - k] - c)) < 5][:, k]
+            for tip in (leaf[k], leaf[k + 2]):
+                other = leaf[k] + leaf[k + 2] - tip
+                for hinge in {float(np.round(v)) for v in meets if min(tip, other) - 5 < v < max(tip, other) + 5 and 2.5 * MM < abs(v - tip) < 28 * MM}:
+                    best = (0, None)
+                    for at, r in ((at, abs(tip - at) - less) for at in (hinge - 2, hinge, hinge + 2) for less in (0, 3, 6)):  # less: a line that crosses just past the tip has drawn it on
+                        middle = (at, c) if k == 0 else (c, at)
+                        start = (0 if tip > at else math.pi) if k == 0 else (math.pi / 2 if tip > at else -math.pi / 2)
+                        for way in (1, -1):
+                            t = start + way * np.linspace(0.06, math.pi / 2 - 0.06, max(12, int(r)))
+                            x, y = np.round(middle[0] + r * np.cos(t)).astype(int), np.round(middle[1] + r * np.sin(t)).astype(int)
+                            if x.min() < 0 or y.min() < 0 or x.max() >= w or y.max() >= h:
+                                continue
+                            best = max(best, (float(there[y, x].mean()), (*middle, r, *sorted((start, start + way * math.pi / 2)))), key=lambda b: b[0])
+                    if best[0] > 0.9:
+                        out.append(best[1])
+    return out
+
+
+def grown(L, arcs, thin, solid):
+    """A door's swing followed along its own circle as far as there is ink, to a quarter turn at most, and what was taken for straight there given back to it: it
+    starts out along the end of a wall, and may cross other lines."""
+    ink_, out = np.pad(thin, 2), []
+    ink_ = np.maximum.reduce([ink_[i:i + thin.shape[0], j:j + thin.shape[1]] for i in (1, 2, 3) for j in (1, 2, 3)]) | (solid > 0)
+    wide = np.pad(ink_, 1)
+    sure = swung(L, np.maximum.reduce([wide[i:i + thin.shape[0], j:j + thin.shape[1]] for i in range(3) for j in range(3)]))
+    L = [tuple(l) for l in L]
+    for x, y, r, a, z in [*sure, *sorted(arcs, key=lambda c: (c[3] - c[4]) * c[2])]:
+        if not 2.5 * MM < r < 40 * MM or not math.radians(25) < z - a < math.pi / 2 + 0.01:
+            out.append([x, y, r, a, z])
+            continue
+        ends = [a, z]
+        for i, way in ((0, -1), (1, 1)):
+            blank, at = 0, ends[i]
+            while blank < 4 and abs(at - ends[1 - i]) < math.pi / 2:
+                at += way / r
+                px, py = round(x + r * math.cos(at)), round(y + r * math.sin(at))
+                if 0 <= py < thin.shape[0] and 0 <= px < thin.shape[1] and ink_[py, px]:
+                    blank, ends[i] = 0, at
+                else:
+                    blank += 1
+        a, z = ends
+        t = np.linspace(a, z, 20)
+        same = lambda o: (np.abs(np.hypot(x + r * np.cos(t) - o[0], y + r * np.sin(t) - o[1]) - o[2]) < 3) & ((np.arctan2(y + r * np.sin(t) - o[1], x + r * np.cos(t) - o[0]) - o[3] + 0.1) % (2 * math.pi) < o[4] - o[3] + 0.2)
+        if any(same(o).mean() > 0.7 for o in out):
+            continue  # the rest of one that is there already
+        out.append([x, y, r, a, z])
+        on_it = lambda p: abs(math.dist(p, (x, y)) - r) < 2.5 and (math.atan2(p[1] - y, p[0] - x) - a + 3 / r) % (2 * math.pi) < z - a + 6 / r
+        kept = []
+        for l in L:
+            p, q = l[:2], l[2:]
+            if on_it(p) and on_it(q) and on_it(((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)):
+                continue
+            for p, q in ((p, q), (q, p)):
+                if on_it(p) and not on_it(q):
+                    long = math.dist(p, q)
+                    e = min(((x + r * math.cos(k), y + r * math.sin(k)) for k in (a, z)), key=lambda e: math.dist(e, p))
+                    s = ((e[0] - p[0]) * (q[0] - p[0]) + (e[1] - p[1]) * (q[1] - p[1])) / long
+                    if 4 < s < long and abs((e[0] - p[0]) * (q[1] - p[1]) - (e[1] - p[1]) * (q[0] - p[0])) / long < 3:
+                        l = (p[0] + (q[0] - p[0]) * s / long, p[1] + (q[1] - p[1]) * s / long, *q)
+                        break
+            kept.append(l)
+        L = kept
+    return np.array(L, float).reshape(-1, 4), out
+
+
+def capped(L, white, on):
+    """The ends of pale walls: where two lines side by side stop together, the short pale one across them is looked for where it must be. On its own it is too short to stand out."""
+    free = np.pad(on, 1)
+    free = (np.maximum.reduce([free[i:i + on.shape[0], j:j + on.shape[1]] for i in range(3) for j in range(3)]) == 0)
+    out = []
+    for k in (0, 1):  # k: the way the two lines run
+        lines = [(l[1 - k], *sorted((l[k], l[k + 2]))) for l in L if abs(l[1 - k] - l[3 - k]) < 0.5]
+        across = [(l[k], *sorted((l[1 - k], l[3 - k]))) for l in L if abs(l[k] - l[k + 2]) < 0.5]
+        ends = sorted((c, e, way) for c, lo, hi in lines for e, way in ((lo, -1), (hi, 1)))
+        for i, (c, e, way) in enumerate(ends):
+            for d, f, other in ends[i + 1:]:
+                if d - c > 8 * MM:
+                    break
+                if d - c < MM or other != way or abs(e - f) > 5 or any(abs(x - e) < 6 and min(hi, d) - max(lo, c) > 0.7 * (d - c) for x, lo, hi in across):
+                    continue
+                run, at = np.arange(round(c) + 3, round(d) - 2), np.arange(round(min(e, f)) - 3, round(max(e, f)) + 4)
+                if not len(run) or at[0] < 7 or run[0] < 0 or at[-1] + 7 >= white.shape[1 - k] or run[-1] >= white.shape[k]:
+                    continue
+
+                def shade(x):
+                    where = (run, np.full(len(run), x)) if k == 0 else (np.full(len(run), x), run)
+                    open_ = free[where]
+                    return white[where][open_].mean() if open_.mean() >= 0.35 else None
+                best = max(((min(p, q) - m, x) for x in at if None not in (m := shade(x), p := shade(x - 5), q := shade(x + 5))), default=(0, 0))
+                if best[0] > 0.6 * PALE:
+                    out.append((best[1], c, best[1], d) if k == 0 else (c, best[1], d, best[1]))
+    return np.array([*map(tuple, L), *out], float).reshape(-1, 4)
+
+
+def cut(L, two):
+    """The two faces of a short piece of wall cut at the sides of its window, where the wall as it was drawn stops. In one line with the window they would be as
+    long as it is, and its one pane, halfway between them, would pass for a third line that parts them."""
+    at = {}
+    level, plumb = np.abs(L[:, 1] - L[:, 3]) < 0.5, np.abs(L[:, 0] - L[:, 2]) < 0.5
+    size = np.maximum(np.abs(L[:, 2] - L[:, 0]), np.abs(L[:, 3] - L[:, 1]))
+    for k, across, along in ((0, plumb, level), (1, level, plumb)):  # k: the way the wall runs
+        F, J = np.flatnonzero(along & (size > 2 * MM)), np.flatnonzero(across & (size > MM) & (size < 12 * MM))
+        lo, hi, off = np.minimum(L[F, k], L[F, k + 2]), np.maximum(L[F, k], L[F, k + 2]), L[F, 1 - k]
+        a, z = np.minimum(L[J, 1 - k], L[J, 3 - k]), np.maximum(L[J, 1 - k], L[J, 3 - k])
+        for pane, s, e, c in zip(F, lo, hi, off):
+            if two[pane]:  # glass drawn as two lines is no such third one
+                continue
+            mine = J[(L[J, k] > s - 5) & (L[J, k] < e + 5) & (a < c - 3) & (z > c + 3)]
+            if len(mine) < 2:
+                continue
+            i, j = mine[np.argmin(L[mine, k])], mine[np.argmax(L[mine, k])]  # a dash of a grid line may have drawn the pane on past them
+            long, s, e = e - s, L[i, k], L[j, k]
+            if e - s > max(2 * MM, 0.6 * long):
+                ends = [(min(L[v, 1 - k], L[v, 3 - k]), max(L[v, 1 - k], L[v, 3 - k])) for v in (i, j)]
+                if max(abs(ends[0][0] - ends[1][0]), abs(ends[0][1] - ends[1][1])) > 2.5:
+                    continue
+                faces = [F[(np.abs(off - x) < 2.5) & (lo < s + 5) & (hi > e - 5) & (hi - lo > e - s + 8)] for x in ends[0]]
+                if len(faces[0]) and len(faces[1]) and e - s > 0.5 * min(size[f] for v in faces for f in v):
+                    for f in (*faces[0], *faces[1]):
+                        at.setdefault(int(f), set()).update((float(L[i, k]), float(L[j, k])))
+    out, twos = [], []
+    for i, l in enumerate(L):
+        k = 0 if level[i] else 1
+        s, e = sorted((l[k], l[k + 2]))
+        stops = [s, *sorted(v for v in at.get(i, ()) if s + 4 < v < e - 4), e]
+        parts = [(a, l[1], b, l[1]) if k == 0 else (l[0], a, l[0], b) for a, b in zip(stops, stops[1:])] if len(stops) > 2 else [tuple(l)]
+        out += parts
+        twos += [two[i]] * len(parts)
+    return np.array(out, float).reshape(-1, 4), twos
+
+
+def parted(L, arcs):
+    """A door's open leaf goes on in the end of the wall it hangs on, one line as the ink has it: cut at the hinge into the two that were drawn, and at its tip when it runs on there too."""
+    out = []
+    for l in L:
+        p, q = l[:2], l[2:]
+        for x, y, r, a, z, *_ in arcs:
+            if z - a < 1 or r < 2.5 * MM:
+                continue
+            c, near = np.array([x, y]), max(4, 0.05 * r)
+            tips = [np.array([x + r * math.cos(k), y + r * math.sin(k)]) for k in (a, z)]
+            long = math.dist(p, q)
+            u = (q - p) / long
+            aside = lambda v: abs((v - p) @ (-u[1], u[0]))
+            tip = min(tips, key=aside)
+            if aside(c) > 5 or aside(tip) > max(5, 0.2 * r) or abs(abs((tip - c) @ u) - r) > near:
+                continue
+            if (tip - c) @ u > 0:  # from the tip to the hinge and on
+                p, q, u = q, p, -u
+            s, e = (tip - p) @ u, (c - p) @ u
+            if s < -near or e > long - 4 or s > 0.8 * r or long - e > 0.8 * r:
+                continue
+            meets = [v for m in L if abs((m[2:] - m[:2]) @ u) < 0.1 * math.dist(m[:2], m[2:]) for v in [(m[:2] - p) @ u]
+                     if abs(v - e) < 7 and min(math.dist(p + v * u, w) for w in (m[:2], m[2:])) < 5]
+            stops = [0, *([s] if s > near else []), min(meets, key=lambda v: abs(v - e), default=e), long]
+            out += [(*(p + v * u), *(p + w * u)) for v, w in zip(stops, stops[1:])]
+            break
+        else:
+            out.append(tuple(l))
+    return np.array(out).reshape(-1, 4)
+
+
 def traced(white, on, words):
     """The ink of a page as (lines, arcs, edges of filled shapes): x0, y0, x1, y1, width and x, y, radius, from, to, width, all in dots."""
     import cv2
@@ -334,22 +570,27 @@ def traced(white, on, words):
     k = int(SOLID) | 1
     solid = cv2.morphologyEx(on, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (k, k)))
     faint = pale(white, on)
-    on |= faint
     edges = []
     for ring_ in cv2.findContours(solid, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)[0]:
         q = cv2.approxPolyDP(ring_, 1.8, True).reshape(-1, 2).astype(float)
         if len(q) >= 3:
             edges += [(*a, *b) for a, b in zip(q, np.roll(q, -1, 0)) if math.dist(a, b) > MM]
     solid = cv2.dilate(solid, np.ones((9, 9), np.uint8))
-    on[solid > 0] = 0
-    lines, arcs = [], []
-    for P in chains(thinned(on)):
-        pieces(P, lines, arcs)
+    on[solid > 0] = faint[solid > 0] = 0
+    lines, arcs, thin = [], [], thinned(on)
+    if not faint.any():
+        shorn(thin, white)
+    for one in (thin, thinned(faint)) if faint.any() else (thin,):  # each by itself: a bit of a pale line beside a door's swing would break it in two
+        for P in chains(one):
+            pieces(P, lines, arcs)
+    dark_ink, on = on, on | faint
     lines = mended(lines, 16 if faint.any() else 10, solid)  # a pale line is not seen near ink, so it ends further from what it meets
     lines = lines[np.hypot(lines[:, 2] - lines[:, 0], lines[:, 3] - lines[:, 1]) > 0.5 * MM]
     lines = lines[~dashed(lines, on)]  # grid lines and hidden edges: nothing is measured from them, and inside a wall they would pass for its hatching
 
-    lines, two = doubled(squared(lines, 16 if faint.any() else 8), white)
+    lines, arcs = grown(squared(lines, 16 if faint.any() else 8), [c for c in rejoined(arcs) if c[2] > 0.8 * MM], thin, solid)
+    lines = parted(behind(lines, solid), arcs)
+    lines, two = cut(*doubled(capped(lines, white, dark_ink) if faint.any() else lines, white))
     dark = np.clip(1 - white / 255 - 0.06, 0, None)
 
     def width(x, y, nx, ny):  # all the ink across the stroke, from some places along it, most of which a wall takes up even where windows break it: that stays the same however blurred it is
@@ -368,7 +609,7 @@ def traced(white, on, words):
     if faint.any():  # each layer in its own colour: how dark a line is says nothing of how thick it was drawn
         of_line = of_arc = lambda *_: 2.0
     lines = [(*l, of_line(*l) / (2 if b else 1)) for l, b in zip(lines, two)]  # what lies across one of two is the ink of both
-    arcs = [(*c, of_arc(*c)) for c in rejoined(arcs) if c[2] > 0.8 * MM]
+    arcs = [(*c, of_arc(*c)) for c in arcs]
     return lines, arcs, mended(edges, 3) if edges else []
 
 
@@ -392,8 +633,11 @@ def redraw(source, out, note=lambda i, words, lines, turned: None):
         on = ink(white)
         look = lambda: see_text.words_in(Image.fromarray(clean(white, on)), scale)
         words = look()
-        if sum(w['up'] for w in words) > 0.7 * len(words) > 3:  # it lay on its side
+        if sum(w['up'] for w in words) > 0.5 * len(words) > 2:  # it lay on its side
             grey, white, on = (np.ascontiguousarray(np.rot90(v, 3)) for v in (grey, white, on))
+            words = look()
+        if see_text.upside_down(Image.fromarray(clean(white, on)), words):
+            grey, white, on = (np.ascontiguousarray(v[::-1, ::-1]) for v in (grey, white, on))
             words = look()
         lines, arcs, edges = traced(white, on, [(w['l'], w['t'], w['r'], w['b']) for w in words])
         h, w = grey.shape

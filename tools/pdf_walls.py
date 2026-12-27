@@ -231,14 +231,15 @@ def inside(w, o, near=0.3):
     return ([round(v, 3) for v in s[0]], [round(v, 3) for v in s[-1]], *w[2:]) if s and math.dist(s[0], s[-1]) >= 0.4 else None
 
 
-def merge_into(lv, vec, strokes_=None, near=0.2):
+def merge_into(lv, vec, strokes_=None, near=0.2, ring=None):
     """Claude's level with the PDF's walls: outline unchanged; inside walls = the PDF's walls not on the outline, plus
     Claude's inside walls the PDF's do not cover. Openings on the outline keep their place; openings on inside walls
-    follow their wall, or move to the nearest new wall running the same way."""
+    follow their wall, or move to the nearest new wall running the same way.
+    ring: the outline with its curved sides in short straight pieces, where it has any."""
     o = lv['outline']
     edges = [(o[i], o[(i + 1) % len(o)]) for i in range(len(o))]
-    vec = [w for w in (inside(w, o) for w in vec) if w]  # a line drawn on past the outside would make the building bigger
-    cand = [w for w in vec if _cover(w[0], w[1], edges, 0.15) < 0.6]  # Claude's own outside walls already stand there
+    vec = [w for w in (inside(w, ring or o) for w in vec) if w]  # a line drawn on past the outside would make the building bigger
+    cand = [w for w in vec if _cover(w[0], w[1], [*zip(ring, ring[1:] + ring[:1])] if ring else edges, 0.15) < 0.6]  # Claude's own outside walls already stand there
     claude = [(w[0], w[1]) for w in lv.get('walls') or []]
     # PDF walls on Claude's walls only correct position and thickness: always taken. A PDF wall Claude did not read is
     # added only when its lines are of a weight this plan does not draw furniture in (judged on Claude's own furniture),
