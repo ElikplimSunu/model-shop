@@ -30,6 +30,8 @@ CASES = {  # which drawing, how it is scanned, and the least it has to score
     'upside down, with no door swings drawn': ('04-bare', {'dpi': 200, 'turn': -0.4, 'side': 2}, 0.9),
     'in colour, fed in the other way': ('04-coloured', {'dpi': 200, 'turn': 0.7, 'side': 3, 'colour': True}, 0.9),
     'with a text layer of its own': ('01-plain', {'dpi': 200, 'turn': 1.2}, 0.9),  # the first one again: the layer may not change the reading
+    'of an office, with a row of toilet cubicles': ('07-office', {'dpi': 200, 'turn': 0.4, 'seed': 6}, 0.93),  # thin panels in pieces that look like dashes, and a wall's face that comes out thinner than the rest of it
+    'folded along a wall filled in grey': ('02-solid', {'dpi': 200, 'turn': 0.2, 'fold_at': 0.5104}, 0.93),  # the wall's face lies in the shadow of the fold
     'too coarse': ('02-plain', {'dpi': 50}, None),
 }
 
@@ -95,7 +97,7 @@ if __name__ == '__main__':
             print(f'ok  a scan {case} is refused:', b[:110])
             continue
         assert not isinstance(b, str), f'{case}: {b}'
-        score, wrong = benchmark.score_floor(json.loads((benchmark.HOME / 'answers' / f"{name.split('-')[0]}.json").read_text()), b)
+        score, wrong = benchmark.score_floor(json.loads(benchmark.answer(name).read_text()), b)
         scores[case] = score['score']
         assert score['score'] >= least, f'{case}: {score} {wrong}'
         lv = b['levels'][0]

@@ -639,9 +639,48 @@ def proven(walls, sides, doors, segs, fronts=()):
     return out
 
 
+def twins(lines):
+    """[(start, end, thickness)]: thin panels drawn as two lines of one length, side by side, with no third one like them near by: hatching and treads have those.
+    Where another panel meets one of the two, that one is in two pieces."""
+    ends, at, out = {}, {}, []
+    for k, l in enumerate(lines):
+        for p, q in (l, l[::-1]):
+            ends.setdefault((round(p[0] / 0.15), round(p[1] / 0.15)), []).append((k, p, q))
+    whole_ = []
+    for (i, j), here in ends.items():
+        for k, p, q in here:
+            for n, r, s in (e for di in (-1, 0, 1) for dj in (-1, 0, 1) for e in ends.get((i + di, j + dj), ())):
+                if n > k and 0.02 < math.dist(p, r) <= 0.12 and turn(p, q, r, s) < 0.02 and abs(math.dist(q, s) - math.dist(q, p) - math.dist(p, r) - math.dist(r, s)) < 0.002:
+                    whole_.append((q, s))
+    lines = [*lines, *whole_]
+    lines = [(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), a, b) for a, b in lines if math.dist(a, b) >= 0.1]
+    for k, (m, a, b) in enumerate(lines):
+        at.setdefault((round(m[0] / 0.15), round(m[1] / 0.15)), []).append(k)
+
+    def beside(k):
+        m, a, b = lines[k]
+        L = math.dist(a, b)
+        found = []
+        for i in (-1, 0, 1):
+            for j in (-1, 0, 1):
+                for n in at.get((round(m[0] / 0.15) + i, round(m[1] / 0.15) + j), ()):
+                    o, c, d = lines[n]
+                    off = abs((o[0] - m[0]) * (b[1] - a[1]) - (o[1] - m[1]) * (b[0] - a[0])) / L
+                    if n != k and 0.02 <= off <= 0.12 and off > 0.9 * math.dist(o, m) and abs(math.dist(c, d) - L) < 0.05 and turn(a, b, c, d) < 0.02:
+                        found.append((n, off))
+        return found
+    for k, (m, a, b) in enumerate(lines):
+        if len(one := beside(k)) == 1 and one[0][0] > k and one[0][1] <= math.dist(a, b) / 2 and len(beside(one[0][0])) == 1:
+            _, c, d = lines[one[0][0]]
+            if math.dist(a, c) > math.dist(a, d):
+                c, d = d, c
+            out.append((((a[0] + c[0]) / 2, (a[1] + c[1]) / 2), ((b[0] + d[0]) / 2, (b[1] + d[1]) / 2), one[0][1]))
+    return out
+
+
 def fronts(sw, lost, walls, segs):
     """The walls that doors with no wall stand in, such as the front of a row of toilet cubicles: thin panels, each one closed shape, which
-    pair_walls passes over, or one line, as glass is drawn, or nothing at all but the doors, from one cross wall to the next. And the
+    pair_walls passes over, or two lines by themselves, as in a scan, or one line, as glass is drawn, or nothing at all but the doors, from one cross wall to the next. And the
     panels that part one cubicle from the next. walls: what such a front can run on to."""
     shapes, panels, out = {}, [], []
     for p, q, w, oid in segs:
@@ -654,6 +693,7 @@ def fronts(sw, lost, walls, segs):
                     r, v = v, r
                 if L >= 0.1 and abs(math.dist(r, v) - L) < 0.03 and 0.02 <= math.dist(p, r) <= min(0.12, L / 2) and turn(p, q, r, v) < 0.02:
                     panels.append((((p[0] + r[0]) / 2, (p[1] + r[1]) / 2), ((q[0] + v[0]) / 2, (q[1] + v[1]) / 2), math.dist(p, r)))
+    panels += twins([l[:2] for l in segs])
     ways = [shut(q, segs) for q in sw if q[0] in lost]
     for way in ways:
         found = []

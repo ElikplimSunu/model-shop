@@ -39,6 +39,8 @@ def ink(white):
     n, label, stats, _ = cv2.connectedComponentsWithStats(on, connectivity=8)
     good = np.bincount(label[soft < INK * 255], minlength=n) >= 3
     good &= np.maximum(stats[:, 2], stats[:, 3]) >= 0.6 * MM
+    for way in ((round(8 * MM), 1), (1, round(8 * MM))):  # or it runs on so far that it is a line, though no dot of it is dark: a grey wall's face in the shadow of a fold
+        good[label[cv2.morphologyEx(on, cv2.MORPH_OPEN, np.ones(way, np.uint8)) > 0]] = True
     good[0] = False
     return good[label].astype(np.uint8)
 
@@ -268,7 +270,8 @@ def mended(L, gap, solid=None):
 
 
 def dashed(L, on):
-    """Which lines are the dashes of a broken line: four or more short ones in a row, most of which touch nothing. Pale dashes get lost, so the gaps may be wide."""
+    """Which lines are the dashes of a broken line: four or more short ones in a row, most of which touch nothing. Pale dashes get lost, so the gaps may be wide.
+    The one face of a thin panel that others meet, as in a row of toilet cubicles, is in pieces too, but has the panel's other face beside it."""
     size = np.hypot(L[:, 2] - L[:, 0], L[:, 3] - L[:, 1])
     short = (size < 9 * MM) & (size > 0.5 * MM)
     U = (L[:, 2:] - L[:, :2]) / size[:, None]
@@ -281,6 +284,13 @@ def dashed(L, on):
     for end, way in ((L[:, :2], -1), (L[:, 2:], 1)):
         for ahead, aside in ((8, 0), (7, 4), (7, -4), *((n, m) for n in (-2, 0, 2) for m in (9, -9))):
             free &= blank(end + way * ahead * U + aside * N)
+
+    def faced(k):  # on one side only: a grid line down the middle of a wall has a face on both
+        d = L[k, :2]
+        off, s = np.stack([(L[:, :2] - d) @ N[k], (L[:, 2:] - d) @ N[k]]), np.sort([(L[:, :2] - d) @ U[k], (L[:, 2:] - d) @ U[k]], axis=0)
+        along = (np.abs(off[0] - off[1]) < 2.5) & (np.minimum(s[1], size[k]) - np.maximum(s[0], 0) > 0.8 * size[k])
+        by = [np.any(along & (way * off.mean(axis=0) > 3.5) & (way * off.mean(axis=0) < 1.2 * MM)) for way in (1, -1)]
+        return by[0] != by[1]
     yes, found = np.zeros(len(L), bool), []
     for i in np.flatnonzero(short & (size > 1.5 * MM)):
         if yes[i]:
@@ -294,7 +304,7 @@ def dashed(L, on):
         near, s = near[order], s[order]
         for run in np.split(near, np.flatnonzero(s[1:, 0] - s[:-1, 1] > 90 * MM) + 1):
             alike = len(run) >= 8 and np.median(size[run]) < 5 * MM and np.mean(np.abs(size[run] / np.median(size[run]) - 1) < 0.25) > 0.7  # what a wall's hatching leaves of one: many, touching it, each as long as the next
-            if i in run and len(run) >= 4 and (free[run].mean() > 0.5 or free[run].sum() >= 6 or alike):
+            if i in run and len(run) >= 4 and (free[run].mean() > 0.5 or free[run].sum() >= 6 or alike) and np.mean([faced(k) for k in run]) < 0.5:
                 yes[run] = True
                 found.append((a, n, 1.8 * np.percentile(size[run], 90)))
     for a, n, most in found:  # the same line where it runs on inside a wall, among the wall's hatching
@@ -489,8 +499,8 @@ def capped(L, white, on):
 
 def cut(L, two):
     """The two faces of a short piece of wall cut at the sides of its window, where the wall as it was drawn stops. In one line with the window they would be as
-    long as it is, and its one pane, halfway between them, would pass for a third line that parts them."""
-    at = {}
+    long as it is, and its one pane, halfway between them, would pass for a third line that parts them. So would the bit of the pane that a dash of a grid line drew on into the wall."""
+    at, panes = {}, {}
     level, plumb = np.abs(L[:, 1] - L[:, 3]) < 0.5, np.abs(L[:, 0] - L[:, 2]) < 0.5
     size = np.maximum(np.abs(L[:, 2] - L[:, 0]), np.abs(L[:, 3] - L[:, 1]))
     for k, across, along in ((0, plumb, level), (1, level, plumb)):  # k: the way the wall runs
@@ -507,18 +517,20 @@ def cut(L, two):
             long, s, e = e - s, L[i, k], L[j, k]
             if e - s > max(2 * MM, 0.6 * long):
                 ends = [(min(L[v, 1 - k], L[v, 3 - k]), max(L[v, 1 - k], L[v, 3 - k])) for v in (i, j)]
-                if max(abs(ends[0][0] - ends[1][0]), abs(ends[0][1] - ends[1][1])) > 2.5:
+                wide = min(ends[0][0], ends[1][0]), max(ends[0][1], ends[1][1])  # one side may have lost its end to a fold in the paper
+                if max(abs(ends[0][0] - ends[1][0]), abs(ends[0][1] - ends[1][1])) > 0.3 * (wide[1] - wide[0]):
                     continue
-                faces = [F[(np.abs(off - x) < 2.5) & (lo < s + 5) & (hi > e - 5) & (hi - lo > e - s + 8)] for x in ends[0]]
+                faces = [F[(np.abs(off - x) < 2.5) & (lo < s + 5) & (hi > e - 5) & (hi - lo > e - s + 8)] for x in wide]
                 if len(faces[0]) and len(faces[1]) and e - s > 0.5 * min(size[f] for v in faces for f in v):
                     for f in (*faces[0], *faces[1]):
                         at.setdefault(int(f), set()).update((float(L[i, k]), float(L[j, k])))
+                    panes[int(pane)] = float(s), float(e)
     out, twos = [], []
     for i, l in enumerate(L):
         k = 0 if level[i] else 1
-        s, e = sorted((l[k], l[k + 2]))
+        s, e = panes.get(i) or sorted((l[k], l[k + 2]))
         stops = [s, *sorted(v for v in at.get(i, ()) if s + 4 < v < e - 4), e]
-        parts = [(a, l[1], b, l[1]) if k == 0 else (l[0], a, l[0], b) for a, b in zip(stops, stops[1:])] if len(stops) > 2 else [tuple(l)]
+        parts = [(a, l[1], b, l[1]) if k == 0 else (l[0], a, l[0], b) for a, b in zip(stops, stops[1:])] if len(stops) > 2 or i in panes else [tuple(l)]
         out += parts
         twos += [two[i]] * len(parts)
     return np.array(out, float).reshape(-1, 4), twos
@@ -553,6 +565,21 @@ def parted(L, arcs):
         else:
             out.append(tuple(l))
     return np.array(out).reshape(-1, 4)
+
+
+def evened(L):
+    """Each line as thick as the others it is in one line with, by length: a wall's face is broken where another wall meets it, and one of its pieces may come out thinner in a scan."""
+    A = np.array([l[:4] for l in L])
+    size, wide = np.hypot(A[:, 2] - A[:, 0], A[:, 3] - A[:, 1]), np.array([l[4] for l in L])
+    out = wide.copy()
+    for k in (0, 1):  # level lines, then plumb ones
+        on = np.flatnonzero((np.abs(A[:, 1 - k] - A[:, 3 - k]) < 0.5) & (size > 2 * MM))
+        lo, hi, off = np.minimum(A[on, k], A[on, k + 2]), np.maximum(A[on, k], A[on, k + 2]), A[on, 1 - k]
+        for i in range(len(on)):
+            near = np.flatnonzero((np.abs(off - off[i]) < 2.5) & (lo < hi[i] + 8 * MM) & (hi > lo[i] - 8 * MM))
+            near = on[near[np.argsort(wide[on[near]])]]
+            out[on[i]] = max(wide[on[i]], wide[near[np.searchsorted(np.cumsum(size[near]), size[near].sum() / 2)]])
+    return [(*l[:4], float(w)) for l, w in zip(L, out)]
 
 
 def traced(white, on, words):
@@ -609,6 +636,7 @@ def traced(white, on, words):
     if faint.any():  # each layer in its own colour: how dark a line is says nothing of how thick it was drawn
         of_line = of_arc = lambda *_: 2.0
     lines = [(*l, of_line(*l) / (2 if b else 1)) for l, b in zip(lines, two)]  # what lies across one of two is the ink of both
+    lines = evened(lines) if lines else lines
     arcs = [(*c, of_arc(*c)) for c in arcs]
     return lines, arcs, mended(edges, 3) if edges else []
 
