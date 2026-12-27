@@ -705,6 +705,7 @@ tools/read_ifc.mjs              Reads its files with a second, unrelated program
 tools/check_ifc.py              Checks to_ifc.py on twelve buildings, as IFC2X3 and as IFC4: validator rules, sizes, walls, holes, rooms, grids
 tools/check_licences.py         Fails on a licence that is not allowed, and on anything missing from LICENCES.md
 tools/check_rules.py            Runs buildingSMART's own rules on its files, by hand
+tools/record_objects.mjs        Records the two moving pictures of the Objects page at the top of this file, from real runs
 tools/check_outlines.py         Opens the room outline files with other programs and compares
 tools/test_agent.mjs            Runs the assistant's network with a scripted model
 trellis_modal.py                TRELLIS.2 on Modal, with Draft and High
