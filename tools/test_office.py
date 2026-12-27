@@ -81,6 +81,7 @@ print('ok  outside walls drawn in their layers: every window of the clinic is fo
 # the same with pens, as on a sheet of a public clinic (WBDG's sample): walls cut with a heavy pen, their layers with a hair, and windows in between.
 # Three windows stand side by side, each with a frame and two panes of its own
 import read_lines
+from shapely.geometry import Point
 OUT, BLOCK, STUD, IN = 0.12, 0.07, 0.019, -0.134
 panes, four = [(2.5, 3.95), (3.98, 4.95), (4.98, 6.45), (9.0, 10.0)], []
 for y in range(4):  # a wall for each side of a building, far apart
@@ -101,6 +102,23 @@ for wall, solid in zip(walls, read_lines.layers(walls + skins, four, 1)):
     seen = [(lo, hi) for lo, hi, _ in read_lines.glazing(*wall, four, solid=solid)]
     assert len(seen) == len(panes) and all(max(abs(p[k] - q[k]) for k in (0, 1)) < 0.08 for p, q in zip(seen, panes)), seen
 print('ok  a wall whose layers, faces and windows are drawn with three pens: three windows side by side and one alone, each with its width')
+
+# a room at a corner whose only outside door stands beside a wall that is set back 0.3 m: no two pieces of one wall for the door to join. A porch, its front open between posts, stays out
+main = [((0, 0), (12, 0), 0.3), ((12, 0), (12, 8), 0.3), ((12, 8), (0, 8), 0.3), ((0, 8), (0, 0), 0.3)]
+corner = [((12, 0), (17, 0), 0.3), ((17, 0), (17, 5), 0.3), ((17, 5), (14.4, 5), 0.3), ((12.4, 4.7), (12, 4.7), 0.3)]
+porch = [((2, 8), (2, 11), 0.3), ((7, 8), (7, 11), 0.3)] + [((x, 11), (x + 0.3, 11), 0.3) for x in (3.3, 4.9)]
+walls, door = main + corner + porch, ((14.4, 5), (12.4, 5))
+face = read_lines.find_outline(walls)
+assert abs(face.area - 12.3 * 8.3) < 0.5, face.area
+whole = read_lines.with_rooms(face, walls, [door])
+assert abs(whole.area - face.area - 5 * 5.3) < 0.8 and whole.covers(face.buffer(-0.05)) and not whole.contains(Point(4.5, 10)), whole.wkt
+print('ok  a corner room is not lost when its door joins no two pieces of one wall, and a porch is not taken for a room')
+
+# a leaf with a glass pane is drawn in pieces, none from the hinge to the tip. It rests open against a wall that is nearer than the one it shuts in
+swing, pane = ((0, 0), (0.91, 0), (0, 0.91), 0.91), [((0, 0.15), (0, 0.76), 0.3, 0)]
+two = [((-3, -0.1), (5, -0.1), 0.2), ((-0.05, 0), (-0.05, 4), 0.1)]
+assert [d[1] for d in read_lines.find_doors([swing], two, read_lines.Lines(pane))[0]] == [(0.91, 0)]
+print('ok  a door whose leaf is drawn in pieces stands in the wall with the opening, not in the one it rests against')
 
 # a long wall that stops 0.3 m short of the next at both ends, at a column or a lining, is held by the door that stands in it; the edge of a worktop, as long and as free, is not
 hall = [((0, 0), (10, 0), 0.3), ((10, 0), (10, 8), 0.3), ((10, 8), (0, 8), 0.3), ((0, 8), (0, 0), 0.3)]

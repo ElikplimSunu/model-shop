@@ -354,6 +354,10 @@ def shut(swing, segs):
     far = lambda p: np.hypot(P[:, :, 0] - p[0], P[:, :, 1] - p[1])
     off = [float((far(C) + far(e)[:, ::-1]).min()) if len(P) else r for e in (e1, e2)]  # one end at the hinge, the other at the end of the swing
     leaf = [d < 0.3 * r and d <= other / 2 for d, other in zip(off, off[::-1])]
+    if not any(leaf):  # a leaf with a pane in it is drawn in pieces, none from the hinge to the tip: it is the way that is drawn along, when the other is clear
+        lines = segs if isinstance(segs, Lines) else Lines(segs)
+        drawn = [max((math.dist(a, b) for a, b, *_ in close_to(C, e, lines, 0.06, past=0) if turn(a, b, C, e) < 0.05 and max(seg_dist(a, C, e), seg_dist(b, C, e)) < 0.06), default=0) / r for e in (e1, e2)]
+        leaf = [d >= 0.5 and other < 0.1 for d, other in zip(drawn, drawn[::-1])]
     return [(C, e) for e, open_ in zip((e1, e2), leaf) if not open_ or all(leaf)]
 
 
@@ -555,6 +559,22 @@ def find_outline(walls, close=CLOSE):
     ring = Polygon(biggest(ring).exterior)
     ring = ring.buffer(-1.2, join_style='mitre').buffer(1.2, join_style='mitre')  # drops walls that run on outside: ramps, stairs
     return None if ring.is_empty else biggest(ring).simplify(0.1)
+
+
+def with_rooms(face, walls, doors):
+    """The outside with the rooms it left out: a door at a corner, or beside a wall of which only the skin was read, joins no two pieces of one wall,
+    and the room behind it stays open. With every door shut and wider gaps closed such a room fills in; it is taken when walls and doors run along
+    nearly all of its own outside, which they do not at a porch or a recess. The other walls stay as they were: this look at them is less exact."""
+    walls = walls + [(*d[:2], 0.2) for d in doors]
+    wider = find_outline(walls, 0.75)
+    if not wider or wider.intersection(face).area < 0.98 * face.area:
+        return face
+    more = wider.difference(face).buffer(-1.2, join_style='mitre').buffer(1.25, join_style='mitre').intersection(wider)
+    by = unary_union([LineString(w[:2]).buffer(w[2] / 2 + 0.15) for w in walls])
+    own = lambda p: p.exterior.difference(face.buffer(0.15))
+    rooms = [p for p in getattr(more, 'geoms', [more]) if p.area > 10 and own(p).intersection(by).length > 0.85 * own(p).length]  # on real floors: 92% and 94% for two rooms, 77% and 29% for two recesses
+    out = unary_union([face, *rooms])
+    return Polygon(max(getattr(out, 'geoms', [out]), key=lambda p: p.area).exterior).simplify(0.1) if rooms else face
 
 
 def once(walls):
@@ -1052,8 +1072,11 @@ def outside(page, box, X0, Y0, ppm):
     glass = Lines(pdf_walls.strokes(page, box, X0, Y0, ppm, colours=lambda c: True))  # glass is often drawn in a colour; walls are not
     for least in (pdf_walls.MIN_W, 0):  # hairlines are left out, unless the whole plan is drawn in them
         pairs = [w[:3] for w in pdf_walls.pair_walls(segs, min_w=least)]
-        face = find_outline(pairs + round_ + [b[:3] for b in bridges(pairs, find_doors(sw, pairs, glass)[0], glass)])
+        doors = find_doors(sw, pairs, glass)[0]
+        closed = pairs + round_ + [b[:3] for b in bridges(pairs, doors, glass)]
+        face = find_outline(closed)
         if face:
+            face = with_rooms(face, closed, doors)
             break
     # a wall whose lines are partly in another colour or a grey is still a wall when it is closely hatched
     more = []

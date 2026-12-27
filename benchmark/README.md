@@ -114,7 +114,7 @@ Half of the walls that were found lie within 17 mm of their place, and 95% withi
 
 A sheet that was fed in sideways or upside down is turned first, by which way round its words can be read. At 150 dots per inch the loss is larger: with the reader as it was before, 0.75 on four drawings that score 0.97 at 200.
 
-**Real scans are harder.** A real one has creases, stamps, pencil notes and copies of copies. None has been tried yet. A clean picture of a real drawing, with nothing but its dots to go by, scores 0.29 on one floor and 0.59 on the other: see the main README, *Reading a floor with no AI*. Expect less than the numbers above.
+**Real scans are harder.** A real one has creases, stamps, pencil notes and copies of copies. None has been tried yet. A clean picture of a real drawing, with nothing but its dots to go by, scores 0.29 on one floor and 0.69 on the other: see the main README, *Reading a floor with no AI*. Expect less than the numbers above.
 
 **The reading with Claude has not been run here**, because it costs money. Results from other readers are welcome: open a pull request that adds a row, and say how many runs it took.
 
