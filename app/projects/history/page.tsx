@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { Line } from '@/lib/log';
+import { written } from '@/lib/save';
 import { STATIC } from '@/lib/site';
 import { stamp } from '@/lib/when';
 
@@ -28,7 +29,7 @@ export default function History() {
   const [log, setLog] = useState<{ lines: Shown[]; broken: number | null; total: number } | null>(null), [err, setErr] = useState('');
   useEffect(() => {
     if (STATIC) return;
-    fetch('/api/log', { cache: 'no-store' }).then(async (r) => { const d = await r.json(); if (r.ok) setLog(d); else setErr(d.error); }).catch(() => setErr('The app did not answer.'));
+    written().then(() => fetch('/api/log', { cache: 'no-store' })).then(async (r) => { const d = await r.json(); if (r.ok) setLog(d); else setErr(d.error); }).catch(() => setErr('The app did not answer.'));
   }, []);
   return (
     <main className="kept alone">

@@ -22,7 +22,7 @@ import { STATIC } from '@/lib/site';
 import { openPieces, placeOf, roomAt, stands, type Spot } from '@/lib/walk';
 import type { Codes } from '@/lib/codes';
 import { workbook } from '@/lib/xlsx';
-import { download, slug } from '@/lib/save';
+import { download, type FileKind, slug } from '@/lib/save';
 
 type Controls = ComponentRef<typeof OrbitControls>;
 
@@ -286,7 +286,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
     return { pos: [mx, (b.base ?? 0) + 0.02, -my] as [number, number, number], text: `${w.length.toFixed(2)} m` };
   });
 
-  const save = (what: Parameters<typeof download>[0], ext: string) => download(what, slug(b.name), ext);
+  const save = (what: Parameters<typeof download>[0], ext: FileKind) => download(what, slug(b.name), ext);
   const saveScene = () => {
     const building = scene.current?.getObjectByName(b.name);
     if (!building) return;
