@@ -672,8 +672,8 @@ def shut(swing, segs):
     leaf = [d < 0.3 * r and d <= other / 2 for d, other in zip(off, off[::-1])]
     if not any(leaf):  # a leaf with a pane in it is drawn in pieces, none from the hinge to the tip: it is the way that is drawn along, when the other is clear
         lines = segs if isinstance(segs, Lines) else Lines(segs)
-        drawn = lambda near: [max((math.dist(a, b) for a, b, *_ in close_to(C, e, lines, near, past=0) if turn(a, b, C, e) < 0.05 and max(seg_dist(a, C, e), seg_dist(b, C, e)) < near), default=0) / r for e in (e1, e2)]
-        leaf = [d >= 0.5 and other < 0.1 for d, other in zip(drawn(0.06), drawn(0.15 if getattr(segs, 'rough', False) else 0.06)[::-1])]  # on a scan a leaf may lie a little beside its place, and a threshold in it
+        drawn = [max((math.dist(a, b) for a, b, *_ in close_to(C, e, lines, 0.06, past=0) if turn(a, b, C, e) < 0.05 and max(seg_dist(a, C, e), seg_dist(b, C, e)) < 0.06), default=0) / r for e in (e1, e2)]
+        leaf = [d >= 0.5 and other < 0.1 for d, other in zip(drawn, drawn[::-1])]
     return [(C, e) for e, open_ in zip((e1, e2), leaf) if not open_ or all(leaf)]
 
 
@@ -697,10 +697,11 @@ def find_doors(sw, walls, segs, strict=False, across=()):
         if i in used:
             continue
         best, ways = None, shut(sw[i], segs)
+        stands = [w for w in walls if not (w[2] < 0.1 and math.dist(*w[:2]) < 0.85 * r and seg_dist(C, *w[:2]) < 0.35)] if getattr(segs, 'rough', False) else walls  # not against what is left of its own leaf: two lines that make a thin, short wall
         for closed, tip in ((e1, e2), (e2, e1)):  # the leaf is drawn open; the other end of the swing is where it shuts
             mid = ((C[0] + closed[0]) / 2, (C[1] + closed[1]) / 2)
             leaf = (C, closed) in ways
-            for w in walls if leaf or not strict else []:
+            for w in stands if leaf or not strict else []:
                 off = in_line(mid, w)
                 if off <= 0.35 and turn(C, closed, w[0], w[1]) < 0.17 and (best is None or (not leaf, off) < best[0]):
                     best = ((not leaf, off), closed, tip)
