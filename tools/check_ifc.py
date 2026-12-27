@@ -66,6 +66,11 @@ settings = ifcopenshell.geom.settings()
 settings.set('use-world-coords', True)
 
 
+def land_of(f):
+    """What the ground round the building is in the file: the site's own shape, or in IFC4 a piece of land on the site."""
+    return next(iter(f.by_type('IfcGeographicElement')), None) if f.schema == 'IFC4' else next((s for s in f.by_type('IfcSite') if s.Representation), None)
+
+
 def box(el):
     v = np.array(ifcopenshell.geom.create_shape(settings, el).geometry.verts).reshape(-1, 3)
     return v.min(0), v.max(0)
@@ -144,6 +149,29 @@ def given(b, without=()):
 FOUR = {'IfcFlowTerminal': 'IfcSanitaryTerminal', 'IfcFurnishingElement': 'IfcFurniture'}  # IFC4's nearer names
 
 
+def by_the_rules(f):
+    """What buildingSMART's own rules found wrong in our files once (README, "Checks"), so that it does not come back. Their names are in brackets."""
+    for c in f.by_type('IfcPolyline'):  # [GEM111]
+        pts = c.Points
+        assert all(math.dist(p.Coordinates, q.Coordinates) > 1e-5 for p, q in zip(pts, pts[1:])), c
+        assert pts[0] == pts[-1] or math.dist(pts[0].Coordinates, pts[-1].Coordinates) > 1e-5, (c, 'ends in a copy of its first corner')
+    if f.schema != 'IFC4':
+        return
+    for c in f.by_type('IfcIndexedPolyCurve'):
+        pts = c.Points.CoordList
+        for s in c.Segments or ():
+            at = [np.array(pts[i - 1]) for i in s[0]]
+            assert all(math.dist(p, q) > 1e-5 for p, q in zip(at, at[1:])), (c, s)  # [GEM111]
+            if s.is_a('IfcArcIndex'):  # [GEM113]
+                (x0, y0), (x1, y1) = at[2] - at[0], at[1] - at[0]
+                assert abs(x0 * y1 - y0 * x1) / math.hypot(x0, y0) > 1e-5, (c, s, 'an arc that is a straight line')
+    for el in f.by_type('IfcElement'):  # a kind is said once, by the type if there is one [OJT001, BLT001]
+        type_, own = ue.get_type(el), getattr(el, 'PredefinedType', None)
+        assert not own or not type_ or type_.PredefinedType == 'NOTDEFINED', (el, type_)
+    assert not [w for w in f.by_type('IfcWallType') if w.PredefinedType == 'STANDARD']  # [IFC102]
+    assert all(q.MethodOfMeasurement == 'BaseQuantities' for q in f.by_type('IfcElementQuantity')), 'QTY001'
+
+
 def extras(b, f):
     """Stairs, furniture, parapet, ground and colours: how many, of which class, and each one's place and size, worked out here from the numbers."""
     floor, n, four = b.get('base', 0), 0, f.schema == 'IFC4'
@@ -158,7 +186,8 @@ def extras(b, f):
             assert np.allclose(a, pts.min(0), atol=1e-6) and np.allclose(z, pts.max(0), atol=1e-6), (el.Name, a, z, pts.min(0), pts.max(0))
             assert ue.get_materials(el), el.Name
             if t['kind'] == 'stair':
-                assert (steps := el[8]) == len(t['parts']) and el.Decomposes[0].RelatingObject.is_a('IfcStair') and abs(el.RiserHeight * steps - (pts[:, 2].max() - pts[:, 2].min())) < 1e-6, el
+                said = ue.get_psets(el)['Pset_StairFlightCommon'] if four else el.get_info()
+                assert (steps := said['NumberOfRiser']) == len(t['parts']) and el.Decomposes[0].RelatingObject.is_a('IfcStair') and abs(said['RiserHeight'] * steps - (pts[:, 2].max() - pts[:, 2].min())) < 1e-6, el
             n += 1
         floor += lv['height'] + b.get('slab', 0.2)
     round_roof = [w for w in f.by_type('IfcWall') if w.Name.startswith('Parapet')]
@@ -167,22 +196,24 @@ def extras(b, f):
         a, z = box(w)
         assert abs(a[2] - floor) < 1e-6 and abs(z[2] - floor - b['parapet']) < 1e-6 and w.ContainedInStructure[0].RelatingStructure.Name == b['levels'][-1]['name'], w
     assert len(f.by_type('IfcRailing')) == (len(round_roof) if b.get('balustrade') else 0)
-    site = f.by_type('IfcSite')[0]
-    assert bool(site.Representation) == bool(b['ground'])
+    land = land_of(f)
+    assert bool(land) == bool(b['ground'])
     if b['ground']:
-        a, z = box(site)
+        a, z = box(land)
         ys = [g['y'] for g in b['ground']]
         assert abs(a[2] - min(ys) + 0.1) < 1e-6 and abs(z[2] - max(ys)) < 1e-6, (a, z, ys)
         plan = lambda pts: abs(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]))) / 2
         want = sum(plan(g['outline']) - sum(plan(h) for h in g['holes']) for g in b['ground'])
-        got = ifcopenshell.util.shape.get_volume(ifcopenshell.geom.create_shape(settings, site).geometry) / 0.1
+        got = ifcopenshell.util.shape.get_volume(ifcopenshell.geom.create_shape(settings, land).geometry) / 0.1
         assert abs(got - want) < 1e-3 * want, (got, want)
     if b['look']:
         shown = lambda el: {tuple(round(v, 4) for v in (m.diffuse.r(), m.diffuse.g(), m.diffuse.b())) for m in ifcopenshell.geom.create_shape(settings, el).geometry.materials}
         for el, names in [(walls_of(f)[0], ['outside'])] + [(w, ['frame', 'glass']) for w in f.by_type('IfcWindow')[:1]] + [(d, ['wood']) for d in f.by_type('IfcDoor')[:1]]:
             assert shown(el) == {tuple(b['look'][k]) for k in names}, (el.Name, shown(el), names)
         if not four:  # Revit colours the walls by their material
-            for name, k in (('Masonry', 'outside'), ('Masonry, interior', 'inside')):
+            inner = any(lv.get('walls') for lv in b['levels'])
+            assert inner == any(m.Name == 'Masonry, interior' for m in f.by_type('IfcMaterial'))  # nothing in the file that no wall uses
+            for name, k in (('Masonry', 'outside'), ('Masonry, interior', 'inside'))[:1 + inner]:
                 material, = [m for m in f.by_type('IfcMaterial') if m.Name == name]
                 style = material.HasRepresentation[0].Representations[0].Items[0].Styles[0].Styles[0]
                 assert np.allclose(tuple(style.Styles[0].SurfaceColour)[1:], b['look'][k], atol=1e-4), (name, style)
@@ -245,6 +276,7 @@ def check(b, version='IFC2X3'):
         rules = subprocess.run([sys.executable, '-m', 'ifcopenshell.validate', '--rules', str(path)], capture_output=True, text=True)
         assert '0 error(s) found' in rules.stdout + rules.stderr, rules.stdout + rules.stderr
         f = ifcopenshell.open(str(path))
+    by_the_rules(f)
     more = extras(b, f)
     if four:
         in_view(f)
@@ -305,7 +337,7 @@ def check(b, version='IFC2X3'):
         (a0, a1), (h0, h1) = box(el), box(el.FillsVoids[0].RelatingOpeningElement)
         proud = np.array([0.05, 0.05, 0]) if four else 0  # the hole is as deep as the wall there, and a frame stands 7 mm out of a thin one
         assert np.all(a0 >= h0 - proud - 1e-6) and np.all(a1 <= h1 + proud + 1e-6), el.GlobalId
-        assert not four or el.is_a('IfcWindow') or el.OperationType == ue.get_type(el).OperationType, el
+        assert not four or el.is_a('IfcWindow') or (el.OperationType, el.PredefinedType) == (None, None) and ue.get_type(el).PredefinedType == 'DOOR', el  # the type says it
 
     # each door opens the way its numbers say. From the file alone: the style's word for it and the door's own axes give the hinge's
     # place and the side it opens to, in plan; both must be where the numbers put them. Unknown stays unknown
@@ -395,7 +427,7 @@ full = {**house, 'name': 'House with everything', 'parapet': 0.6, 'balustrade': 
 
 
 def count(f):
-    return {c: len(f.by_type(c)) for c in (*EXTRA, 'IfcSlab')} | {'parapet': sum(w.Name.startswith('Parapet') for w in f.by_type('IfcWall')), 'ground': int(bool(f.by_type('IfcSite')[0].Representation))}
+    return {c: len(f.by_type(c)) for c in (*EXTRA, 'IfcSlab')} | {'parapet': sum(w.Name.startswith('Parapet') for w in f.by_type('IfcWall')), 'ground': int(bool(land_of(f)))}
 
 
 def kept(f):  # what a Revit user builds on: each wall, door and window by its place and size

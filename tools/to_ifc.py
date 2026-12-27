@@ -115,13 +115,14 @@ def build(b, schema='IFC2X3'):
         api.geometry.edit_object_placement(f, product=p)
 
     # a wall type per thickness, for outside and inside walls, like Revit's wall types: the thickness lives in its material layer, for which the Reference View has no place
-    masonry, plaster = (api.material.add_material(f, name=n) for n in ('Masonry', 'Masonry, interior'))
+    masonry = api.material.add_material(f, name='Masonry')
+    plaster = api.material.add_material(f, name='Masonry, interior') if any(lv.get('walls') for lv in b['levels']) else None
     types = {}
 
     def wall_type(t, ext):
         if (t, ext) not in types:
             name, material = f'{"Exterior" if ext else "Interior"} wall {round(t * 1000)} mm', masonry if ext else plaster
-            types[t, ext] = made = api.root.create_entity(f, 'IfcWallType', name=name, predefined_type='STANDARD')
+            types[t, ext] = made = api.root.create_entity(f, 'IfcWallType', name=name, predefined_type='NOTDEFINED' if four else 'STANDARD')  # what the wall is built of is not known, and IFC4 has given up the word STANDARD
             if four:
                 api.material.assign_material(f, products=[made], material=material)
             else:
@@ -175,7 +176,7 @@ def build(b, schema='IFC2X3'):
         return rep
 
     if look and not four:  # Revit builds a wall it opens anew from the wall's type, in the colour of the type's material and not of the body
-        for material, name in ((masonry, 'outside'), (plaster, 'inside')):
+        for material, name in ((masonry, 'outside'), (plaster, 'inside')) if plaster else ((masonry, 'outside'),):
             api.style.assign_material_style(f, material=material, style=colour(name), context=body)
 
     def indexed(pts, *parts):
@@ -184,7 +185,7 @@ def build(b, schema='IFC2X3'):
 
     def line(pts):
         pts = [tuple(p[:2]) for p in pts]
-        pts = pts[:-1] if pts[0] == pts[-1] else pts
+        pts = [p for i, p in enumerate(pts) if math.dist(p, pts[i - 1]) > 1e-4]  # a corner that comes twice, or the first again at the end
         if four:
             return indexed(pts, ('IfcLineIndex', (*range(1, len(pts) + 1), 1)))
         return f.createIfcPolyline([f.createIfcCartesianPoint((float(p[0]), float(p[1]))) for p in [*pts, pts[0]]])
@@ -267,7 +268,12 @@ def build(b, schema='IFC2X3'):
             api.material.assign_material(f, products=[el], type='IfcMaterialList', material=some)
 
     if b.get('ground'):  # flat ground, 0.1 m thick below its level, with a hole where the building stands
-        api.geometry.assign_representation(f, product=site, representation=paint(solids([solid(g['outline'], g['y'] - 0.1, 0.1, g['holes']) for g in b['ground']]), 'ground'))
+        land = site
+        if four:  # IFC4 has a name for the lie of the land itself, and wants a site without a shape
+            land = api.root.create_entity(f, 'IfcGeographicElement', name='Ground', predefined_type='TERRAIN')
+            api.spatial.assign_container(f, products=[land], relating_structure=site)
+            api.geometry.edit_object_placement(f, product=land)
+        api.geometry.assign_representation(f, product=land, representation=paint(solids([solid(g['outline'], g['y'] - 0.1, 0.1, g['holes']) for g in b['ground']]), 'ground'))
 
     src = b.get('source') or {}
     READ = {'lines': 'The drawing\'s lines, no AI', 'ai': 'An AI model', 'tag': 'Its tag alone, no AI', 'you': 'Put in by a person'}
@@ -376,12 +382,9 @@ def build(b, schema='IFC2X3'):
             else:
                 rep = api.geometry.add_window_representation(f, context=body, overall_height=o['height'], overall_width=o['width'], partition_type='SINGLE_PANEL')
                 el = add('IfcWindow', f'Window {size}', paint(tidy(rep), *['frame'] * (len(rep.Items) - 1), 'glass'), frame @ place(at, -t / 2, sill))
-            if four:  # said on the door or window itself too
-                el.PredefinedType = 'DOOR' if door else 'WINDOW'
-                if door:
-                    el.OperationType = op
-                else:
-                    el.PartitioningType = 'SINGLE_PANEL'
+            if four:
+                if not door:  # a door's type says these things, and then the door itself must not
+                    el.PredefinedType, el.PartitioningType = 'WINDOW', 'SINGLE_PANEL'
                 qto(el, 'Qto_DoorBaseQuantities' if door else 'Qto_WindowBaseQuantities', {'Width': o['width'], 'Height': o['height'], 'Area': o['width'] * o['height']})
             if o.get('tag'):
                 el.Tag = o['tag']
@@ -405,11 +408,13 @@ def build(b, schema='IFC2X3'):
                 api.aggregate.assign_object(f, products=[flight], relating_object=stair)
                 api.geometry.edit_object_placement(f, product=flight, matrix=at)
                 api.geometry.assign_representation(f, product=flight, representation=rep)
-                setattr(flight, 'NumberOfRisers' if four else 'NumberOfRiser', len(parts))
-                flight.NumberOfTreads = len(parts)
+                steps = {'NumberOfRiser': len(parts), 'NumberOfTreads': len(parts), 'RiserHeight': float(parts[0][5] - parts[0][4]), 'TreadLength': float(parts[0][3] - parts[0][2])}
                 if four:
                     flight.PredefinedType = 'STRAIGHT'
-                flight.RiserHeight, flight.TreadLength = parts[0][5] - parts[0][4], parts[0][3] - parts[0][2]
+                    pset(flight, 'Pset_StairFlightCommon', steps)  # where IFC4 keeps them
+                else:
+                    for k, v in steps.items():
+                        setattr(flight, k, v)
                 made_of(flight, ['stone'])
                 continue
             if kind == 'landing':
@@ -432,7 +437,8 @@ def build(b, schema='IFC2X3'):
             if four:
                 api.geometry.assign_representation(f, product=space, representation=f.createIfcShapeRepresentation(foot, 'FootPrint', 'GeometricCurveSet', [f.createIfcGeometricCurveSet([line(o) for o in (s['outline'], *s['holes'])])]))
             q = qto(space, 'Qto_SpaceBaseQuantities', {'NetFloorArea': s['area'], 'Height': H})
-            q.MethodOfMeasurement = 'Inside faces of the walls, doorways closed'
+            q.Description = 'Inside faces of the walls, doorways closed'
+            q.MethodOfMeasurement = 'BaseQuantities' if four else q.Description  # IFC4's own sets of quantities must say so
 
         floor += H + slab
         if li == len(b['levels']) - 1 and b.get('pitched'):  # its slopes under one roof, a ceiling, and the walls between the two
@@ -503,7 +509,14 @@ def build(b, schema='IFC2X3'):
             ref = f.create_entity('IfcClassificationReference', **{'Identification' if four else 'ItemReference': key}, Name=title or key, ReferencedSource=system)
             f.create_entity('IfcRelAssociatesClassification', GlobalId=ifcopenshell.guid.new(), OwnerHistory=project.OwnerHistory, RelatedObjects=els, RelatingClassification=ref)
 
-    f.header.file_description.description = (f"ViewDefinition [{'ReferenceView_V1.2' if four else 'CoordinationView_V2.0'}]",)
+    for curve in f.by_type('IfcPolyline'):  # a closed line ends in its first corner itself, not in a copy of it: buildingSMART's rule GEM111
+        first, *_, last = curve.Points
+        if last != first and last.Coordinates == first.Coordinates:
+            curve.Points = (*curve.Points[:-1], first)
+            if not f.get_total_inverses(last):
+                f.remove(last)
+
+    f.header.file_description.description = (f"ViewDefinition [{'ReferenceView_V1.2' if four else 'CoordinationView_V2.0, QuantityTakeOffAddOnView'}]",)
     return f
 
 
