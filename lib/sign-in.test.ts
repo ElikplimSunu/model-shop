@@ -173,7 +173,7 @@ test('nobody signs for somebody else, a role taken away works at once, and signi
 
 test('someone with a spending limit is refused what would go past it, before anything is paid', async () => {
   vi.stubEnv('ANTHROPIC_API_KEY', 'not a real key');
-  vi.stubEnv('UV_BIN', '/bin/true'); // no reader runs: the test writes what it would have said
+  vi.stubEnv('UV_BIN', '/usr/bin/true'); // no reader runs: the test writes what it would have said
   vi.stubEnv('MODAL_TRELLIS_URL', 'https://gpu.example');
   const gpu = vi.spyOn(globalThis, 'fetch'), real = gpu.getMockImplementation();
   const boss = await enter('boss'), ama = await enter('ama'), who = 'ama@office.example';

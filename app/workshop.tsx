@@ -11,7 +11,7 @@ import { toView } from '@/lib/to-view';
 
 export type Kind = 'photo' | 'text' | 'file';
 // ponytail: runs live only in this tab's memory (GLBs are 2 to 36 MB each); add storage if people want them back later
-export type Run = { id: number; kind: Kind; label: string; url: string; bytes: number; ref?: string; seconds?: number; high?: boolean; engine?: Engine };
+export type Run = { id: number; kind: Kind; label: string; url: string; bytes: number; ref?: string; seconds?: number; high?: boolean; engine?: Engine; photos?: number; metres?: number };
 // engine is the GPU that runs the job: descriptions become a picture first, so they run on a photo engine too
 export type Job = { engine: Engine; started: number; warm: boolean; high: boolean };
 type Problem = { message: string; detail?: string } | null;
@@ -26,7 +26,7 @@ export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s
 export const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
 
 type Shop = {
-  runs: Run[]; active: Run | null; setActiveId: (id: number) => void;
+  runs: Run[]; active: Run | null; setActiveId: (id: number) => void; setMetres: (id: number, metres: number) => void;
   job: Job | null; error: Problem; setError: (p: Problem) => void;
   submit: (input: GenerationInput, quality: Quality, engine: Engine) => Promise<void>;
   openFile: (f: File | undefined) => void; openSample: () => Promise<void>;
@@ -73,7 +73,7 @@ export default function Workshop({ children }: { children: React.ReactNode }) {
       const res = await fetch('/api/generate-model', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: input.type, data: input.data, quality, engine }),
+        body: JSON.stringify({ type: input.type, data: input.data, more: input.type === 'image' ? input.more : undefined, quality, engine }),
       });
       const result: GenerateModelResponse = await res.json().catch(() => ({ success: false, error: { code: `HTTP_${res.status}`, message: res.statusText } }));
       lastDone.current[engine] = Date.now();
@@ -90,6 +90,7 @@ export default function Workshop({ children }: { children: React.ReactNode }) {
         url: URL.createObjectURL(blob),
         bytes: blob.size,
         ref: input.type === 'image' ? input.preview : undefined,
+        photos: input.type === 'image' ? 1 + (input.more?.length ?? 0) : undefined,
         seconds: (Date.now() - started) / 1000,
       });
     } catch (e) {
@@ -111,7 +112,9 @@ export default function Workshop({ children }: { children: React.ReactNode }) {
     addRun({ kind: 'file', label: 'Sample: mug (TRELLIS.2)', url: URL.createObjectURL(blob), bytes: blob.size, ref: `${BASE}/samples/mug.jpg` });
   };
 
-  const shop: Shop = { runs, active: runs.find((r) => r.id === activeId) ?? null, setActiveId, job, error, setError, submit, openFile, openSample };
+  const setMetres = (id: number, metres: number) => setRuns((rs) => rs.map((r) => (r.id === id ? { ...r, metres } : r)));
+
+  const shop: Shop = { runs, active: runs.find((r) => r.id === activeId) ?? null, setActiveId, setMetres, job, error, setError, submit, openFile, openSample };
 
   return (
     <ShopContext.Provider value={shop}>

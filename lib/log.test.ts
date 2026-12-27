@@ -12,7 +12,7 @@ const sample = readFileSync('public/samples/clinic-drawing/building.json', 'utf8
 let drawings: typeof import('@/app/api/read-drawing/route'), projects: typeof import('@/app/api/projects/route'), log: typeof import('@/app/api/log/route'), lib: typeof import('./log.ts');
 beforeAll(async () => {
   vi.spyOn(process, 'cwd').mockReturnValue(root);
-  vi.stubEnv('UV_BIN', '/bin/true'); // the reader itself is not what is tested here
+  vi.stubEnv('UV_BIN', '/usr/bin/true'); // the reader itself is not what is tested here
   [drawings, projects, log, lib] = [await import('@/app/api/read-drawing/route'), await import('@/app/api/projects/route'), await import('@/app/api/log/route'), await import('./log.ts')];
 });
 afterAll(() => { vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });

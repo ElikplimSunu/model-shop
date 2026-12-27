@@ -13,11 +13,13 @@ The heavy AI work runs on rented GPUs (graphics cards that do the maths for AI m
 
 **A photo becomes a 3D model**
 
-![The Objects page: a photo of a carved wooden chair is turned into a textured 3D model, which then turns on the drafting grid](docs/media/photo-to-3d.gif)
+![The Objects page: a photo of a carved wooden chair goes in, the clock runs while the GPU works, and the chair comes back as a 3D model that is turned round and shown as a wireframe](docs/media/photo-to-3d.gif)
 
 **A description becomes a picture you check, then a 3D model**
 
-![The Objects page: a typed description becomes a picture, the picture is approved, and it becomes a 3D model](docs/media/words-to-3d.gif)
+![The Objects page: a typed description becomes a picture of a lounge chair, the picture becomes a 3D model, and a height of 80 cm is typed to give it its real size](docs/media/words-to-3d.gif)
+
+Both are real runs from a cold GPU, 3 min 36 s and 3 min 58 s; only the waiting is sped up.
 
 ## Contents
 
@@ -56,21 +58,23 @@ The app's pages are linked from the header. Switching pages never drops a model 
 - **Walk through it.** Press **Walk** to stand in the largest room at eye height, 1.6 m. Go about with the arrow keys or by holding the arrows on the view, and drag to look round. Walls and furniture stop you, and stairs take you up and down where the building has them. **Stand in** takes you straight to any room on any floor. If your device asks for less motion you get still views, a quarter turn at a time.
 - **For Revit.** The `.ifc` download is IFC2X3, the open building-model format Revit links and opens. It carries what a Revit user sets out from: storeys at their levels, walls along their centrelines with a wall type per thickness (exterior and interior apart), doors and windows sitting in holes in their walls (with the drawing's tag, and for a door its hinge side and swing), floor slabs, the flat roof, the rooms (number, name and area) and the grid lines. Stairs, furniture, the parapet, the ground and colours go in too, each as its own kind of IFC element, and each can be switched off under *What goes into the .ifc file* (the ground is off until you ask for it). Furniture is plain boxes, and its materials are the app's choice, not the drawing's. `tools/to_ifc.py` writes it with IfcOpenShell, on this machine, for free. Tested in Revit 2026.5 on 21 and 22 Nov 2026 with four buildings, up to twelve storeys: each opens as real Revit walls with their doors and windows in them and levels at the right heights. With the current grid, the house over a basement and the twelve-storey building each show one grid per line through every floor, and the house, linked into another project, gives its levels and grids to Copy/Monitor, which keeps watching them. On 27 Dec 2026 the same Revit opened the demo clinic and the six samples with their stairs, furniture and pitched roofs. Parapets come in as walls, and railings, stairs, furniture, the roof and the ground each as Revit's own kind; a toilet is a generic model. The colours hold, on the walls Revit builds for itself too. In the clinic, linked, each room has its number, name and area. Revit keeps warnings about them: a room's edge from the file lies on the wall beside it. Not yet tried in anyone else's Revit.
 - **As your own Revit elements.** What comes in by `.ifc` is awkward to change. The add-in in `revit/` builds the same numbers in the project you have open, out of Revit's own parts: levels with their plans, grid lines, walls with a type per thickness, floors, rooms with their names and numbers, and doors and windows made from the families your project has, at the drawing's sizes, hung as they are drawn. Each part's Comments say on which sheet it was read and where. One Undo takes it all out, and what could not be made is listed. It does not make stairs, furniture or a pitched roof, and a double door needs a double door family in the project. Press **Revit add-in .json** for the file it reads. [How to put it in](#the-revit-add-in)
-- **For other building programs.** Under *What goes into the .ifc file* you can pick IFC4 in its Reference View, the kind made to be looked at, measured and checked rather than built on. Its walls have their doors and windows already cut out, and carry their length, width and height as quantities. Every file is checked here against that version's own rules and against the parts buildingSMART's definition of the view allows. It has not been through buildingSMART's own validation service, which needs an account.
+- **For other building programs.** Under *What goes into the .ifc file* you can pick IFC4 in its Reference View, the kind made to be looked at, measured and checked rather than built on. Its walls have their doors and windows already cut out, and carry their length, width and height as quantities. Every file is checked here against that version's own rules and against the parts buildingSMART's definition of the view allows. buildingSMART's own rules, the ones behind its validation service, have been run on 28 files the app writes, in both kinds, and find no error (see [Test it](#test-it)). The service itself, which needs an account, has not been tried.
 - **For the owner's handover.** Under *Codes and handover* you pick Uniclass or OmniClass, and every wall, door, window, slab and room gets a code in the `.ifc` file: one for each kind of part, and one by room name where you want it. The usual Uniclass codes are filled in, except for rooms; OmniClass codes you type yourself. **COBie tables** gives floors, rooms, door and window types and every door and window as an `.xlsx`, in COBie 2.4's sheets and columns, with n/a where the drawing says nothing (maker, warranty, serial number). **Choose an IDS file** checks the building's `.ifc` file against a buyer's own requirements and names each part that misses one. Not tried yet: the COBie file in an owner's own system, and an IDS file from a real buyer.
 - **For a cost plan.** The `.xlsx` download lists floors, rooms, wall types, walls, doors and windows with their lengths, areas and volumes. The first sheet states the measuring rule for each number, every row says on which PDF page and where on the paper it was drawn, and totals are formulas.
 - **When a drawing is issued again.** Read the new issue, then choose the earlier one under **Changes**. The two are laid on each other by their grid letters, and every wall, door and window that is new, gone, moved or resized is listed, drawn on the plan (before dashed, now solid) and given as a spreadsheet with its place on the sheet. Differences under 5 cm are left out. *Try the sample drawing* has a second issue to try it on.
 - **When the building is not as it was drawn.** Under **Changes**, open a scan of one floor (`.ply` or `.xyz`, from a phone or a laser scanner). The page finds which way is up and lays the scan on the plan by itself, then lists every wall that stands more than 5 cm from its place (or 3, or 10), is missing, or was never drawn. Take each one into the model or leave it as drawn. The scan stays in the browser. Walls that the scan did not see well enough are counted, not guessed at; curved walls, doors and windows are not compared, and an outside wall seen from one side only is taken to be as thick as drawn. **No real scan has been tried yet:** the tests use made-up ones, with a scanner's scatter, of buildings with and without walls moved.
-- **For an energy model.** The `.gbxml` download is Green Building XML 7.03, which energy programs open: every room a closed box that shares its walls and floors with its neighbours, outside and inside surfaces told apart, doors and windows with their areas, turned to the north you set on the plan. It says nothing about materials, since a drawing does not give them. OpenStudio opens the demo building without a warning, and EnergyPlus runs a whole year on it (`uv run tools/check_gbxml.py`).
+- **For an energy model.** The `.gbxml` download is Green Building XML 7.03, which energy programs open: every room a closed box that shares its walls and floors with its neighbours, outside and inside surfaces told apart, doors and windows with their areas, turned to the north you set on the plan. It says nothing about materials, since a drawing does not give them. Two energy programs that share nothing open it as it is, with no repair: OpenStudio, where EnergyPlus then runs a whole year on the demo building, and ESP-r, which runs its own year on it.
 
 ### Objects (`/objects`)
 
-- **Photo to 3D.** Drop in one JPG, PNG or WebP photo (up to 10 MB) of one object. You get a textured 3D model as a GLB file (a single-file 3D format that most 3D tools open).
+- **Photo to 3D.** Drop in a photo of one object, a JPG of up to 50 MB or a PNG or WebP of up to 10 MB. You get a textured 3D model as a GLB file (a single-file 3D format that most 3D tools open). Before a JPG is sent it is turned the right way up and made no larger than 2048 pixels, and what the camera noted in it, such as the place, is left out.
+- **Several photos of one object.** From one photo the back is a guess. **Add a side** takes up to three more photos of the same object, and TRELLIS v1, the only one of the models that reads several, then uses them all.
 - **Description to 3D.** Describe one object in up to 500 characters. Your words first become a picture, and you check it before any 3D work starts. If the picture does not match, make another. If it does, it goes through the same path as a photo.
 - **Choose the picture model.** Z-Image Turbo (the default, on your own Modal GPU) or FLUX.1 [dev] (hosted by NVIDIA).
 - **Choose the 3D model.** TRELLIS.2 (the default), TRELLIS v1 or Hunyuan3D-2.1, each on its own GPU, so you can compare them on the same picture. A model whose address is not set up answers with an error; it never falls back to TRELLIS.2 quietly, so a comparison never compares TRELLIS.2 with itself.
 - **Draft or High** (TRELLIS.2 only). Draft is the everyday setting. High uses TRELLIS.2's finest pass and Microsoft's example export settings (1,000,000 faces and 4096 px textures, against 300,000 faces and 2048 px for Draft): finer detail, about 3 times the time and file size.
-- **Inspect.** Turn and zoom, turntable (a slow automatic spin), wireframe (shows the triangles the surface is made of), reset view. A line under the view shows the model's proportions (width, depth, height relative to each other: a generated model has no real size), its triangle count and its file size. The source photo stays pinned beside the model.
+- **Inspect.** Turn and zoom, turntable (a slow automatic spin), wireframe (shows the triangles the surface is made of), reset view. A line under the view shows the model's proportions, its triangle count and its file size. The source photo stays pinned beside the model.
+- **Give it its real size.** A model made from photos has no size of its own. Measure the object's width, depth or height, type that one number (85, 1.2 m or 2'10"), and the other two follow. The downloaded file is then that big in any 3D program, and opens here at that size again.
 - **Keep.** Download any result as `.glb`, open any `.glb` from your computer, and click back through every model made in this browser tab. A ready-made sample mug opens without a GPU.
 - **Honest waiting.** A clock shows the time spent so far. For TRELLIS.2 the page also shows the usual time window, for a cold GPU or a warm one, instead of a made-up progress bar.
 
@@ -203,13 +207,11 @@ pnpm install
 ### 3. Install the Modal command line tool and log in
 
 ```bash
-uv tool install "modal>=1.6,<1.7"
+uv tool install "modal>=1.7,<2"
 modal setup
 ```
 
 `modal setup` opens your browser and saves a Modal token (the login for the command line tool) on your computer.
-
-Stay on Modal 1.6.x for now: Modal 1.7.0 and later refuse the Python 3.10 images that the two TRELLIS apps are built on.
 
 ### 4. Get access to DINOv3 and make a Hugging Face token
 
@@ -376,7 +378,7 @@ Each app can also run a batch of files directly, in one warm GPU container (a sh
 
 ```bash
 modal run trellis_modal.py --images a.png,b.png
-modal run trellis1_modal.py --images a.png,b.png
+modal run trellis1_modal.py --images a.png,b.png            # front.png+left.png+back.png for several photos of one object
 modal run hunyuan3d_modal.py --images a.png,b.png
 modal run zimage_modal.py --prompts "a red chair|a brass lamp"
 ```
@@ -539,6 +541,20 @@ node tools/read_ifc.mjs
 This reads the `.ifc` files with web-ifc, a second program that shares nothing with the one that writes them. It must read both kinds without a complaint and find the same walls, doors, windows, rooms and amounts in each.
 
 ```bash
+git clone --recurse-submodules https://github.com/buildingSMART/ifc-gherkin-rules
+uv run --quiet tools/check_rules.py ifc-gherkin-rules
+```
+
+This runs [buildingSMART's own rules](https://github.com/buildingSMART/ifc-gherkin-rules) on the same buildings, 28 files, and takes several minutes. On 27 December 2026 they found no error in any of them. The IFC4 files get one warning: they do not say where on Earth the building stands, which a drawing does not tell. Two of the rules stopped with a fault of their own, one on every IFC2X3 file and one on the three IFC4 files with curved walls. The second, that an arc must not be a straight line, is checked in `tools/check_ifc.py` instead. This is their rules on your own computer, not their validation service and not a certificate.
+
+```bash
+uv run --quiet tools/check_gbxml.py
+uv run --quiet tools/check_espr.py /path/to/esp-r
+```
+
+The first opens the `.gbxml` files of seven buildings in OpenStudio, compares rooms, areas and volumes with the app's own, and runs a year in EnergyPlus. The second does the same with [ESP-r](https://github.com/ESP-rCommunity/ESP-rSource), a program from the University of Strathclyde that you build yourself. It reads the file line by line and stops at what others let pass, so it found faults that OpenStudio did not. Neither knows the walls' materials, so the energy figures mean nothing: what is tested is that the building arrives whole.
+
+```bash
 uv run --quiet tools/check_outlines.py
 uv run --quiet tools/check_licences.py
 ```
@@ -595,7 +611,7 @@ Lint (a scan for common code mistakes) and type checks (TypeScript checking that
 
 **On Modal**, `modal run <file>::check_imports` is a cheap check, on a CPU, that an app's image builds and its libraries load.
 
-Every pull request runs all of these on GitHub by itself, plus both builds (`.github/workflows/checks.yml`), with no keys and at no cost. The Modal checks are the exception: run those by hand.
+Every pull request runs all of these on GitHub by itself, plus both builds (`.github/workflows/checks.yml`), with no keys and at no cost. The exceptions, to run by hand, are the Modal checks, buildingSMART's rules (minutes long) and ESP-r (which has to be built first).
 
 ## Project structure
 
@@ -668,7 +684,8 @@ lib/hip.ts                      The slopes, ridges and valleys of a hipped roof 
 lib/compare.ts                  What changed between two issues of a drawing set
 lib/as-built.ts                 A scan of the real floor laid on its drawing, and what differs; lib/pretend-cloud.ts makes a scan of a model to try it on
 lib/walk.ts                     Walking through a building: what stops a person, stairs, and the open floor above them
-lib/gbxml.ts                    The building as an energy program wants it (.gbxml); tools/check_gbxml.py opens it in OpenStudio and runs EnergyPlus
+lib/glb.ts                      The real size typed on the Objects page, written into the .glb file
+lib/gbxml.ts                    The building as an energy program wants it (.gbxml); tools/check_gbxml.py opens it in OpenStudio and runs EnergyPlus, tools/check_espr.py does it with ESP-r
 lib/guard.ts                    Every API route goes through it: other web pages are refused, and so is anyone without a session or the role it takes
 lib/spending.ts                 What each person may spend on AI and the GPU in 30 days, and what they have
 lib/sign-in.ts                  Signing in with an organization's own accounts (OpenID Connect, SAML); lib/people.ts keeps people, roles and sessions
@@ -689,6 +706,9 @@ tools/test_ids.py               Checks the codes in the .ifc file and that check
 tools/read_ifc.mjs              Reads its files with a second, unrelated program (web-ifc)
 tools/check_ifc.py              Checks to_ifc.py on twelve buildings, as IFC2X3 and as IFC4: validator rules, sizes, walls, holes, rooms, grids
 tools/check_licences.py         Fails on a licence that is not allowed, and on anything missing from LICENCES.md
+tools/check_rules.py            Runs buildingSMART's own rules on its files, by hand
+tools/measure_objects.py        How near a model made from photos comes to the real thing
+tools/record_objects.mjs        Records the two moving pictures of the Objects page at the top of this file, from real runs
 tools/check_outlines.py         Opens the room outline files with other programs and compares
 tools/test_agent.mjs            Runs the assistant's network with a scripted model
 trellis_modal.py                TRELLIS.2 on Modal, with Draft and High
@@ -761,6 +781,18 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 | TRELLIS v1 | 52 s | 26 s | 24 s |
 | Hunyuan3D-2.1 | 104 s | 90 s | 80 s |
 
+**One photo against four.** TRELLIS v1 made five objects twice on 27 December 2026, from one picture and from four, each a quarter turn from the last. Four of them have a true 3D model to lay the result on (`tools/measure_objects.py`). The distance is the mean between the two surfaces, as a share of the object's longest side.
+
+| Object | Off, one picture | Off, four pictures | The back |
+|---|---|---|---|
+| Chair | 1.26% | 1.14% | One picture made up a metal plate; four give the leather back it has |
+| Stool | 0.90% | 0.70% | One picture closed the opening under the backrest; four leave it open |
+| Cabinet | 1.99% | 1.49% | One picture lost the top board; four have it. In both the white sides came out black |
+| Sofa | 1.17% | 1.18% | The shape is as good; the colour is more even from four |
+| Binoculars | no true model | no true model | One picture gave a silver body; four give the dark one it has |
+
+So four pictures help little with the shape as a whole and a lot with the sides the first one does not show. Each took 16 to 41 seconds of work on the GPU, about the same for one picture as for four. It is five objects, one run each, and shop pictures on white: the white cabinet was probably cut out of its white background along with it, so give a white object a darker one. The pictures and true models are from [Amazon Berkeley Objects](https://amazon-berkeley-objects.s3.amazonaws.com/index.html) (Amazon.com and its makers, CC BY 4.0) and are not in this repository.
+
 **How good the drawing readings are.** The test drawing set was a 12-floor office building drawing set (third-party, not in the repository). On two of its floors, the app's readings scored 0.95 against readings checked by hand. The score runs from 0 (nothing matches) to 1 (every wall, door, window and piece of furniture matches).
 
 **Why Claude reads the drawings.** In a separate test on the same two floors, with the same instructions and pictures, Claude Opus 5.5 scored 0.97, against 0.33 for Qwen3-VL-32B and 0.16 for Qwen3-VL-8B, two open vision models run on Modal. One run each, with the open models untuned.
@@ -773,7 +805,7 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 
 ## Security
 
-- **Local only, on purpose.** Both `pnpm run dev` and `pnpm run start` listen on 127.0.0.1, so only this computer can open the app. (By default, Next.js accepts connections from other devices on the network; the `-H 127.0.0.1` in `package.json` turns that off.) A web page open in the same browser could still send requests to that address, so every `/api` route refuses another page's requests and any name but this computer's own (add yours to `MODEL_SHOP_HOSTS` in `.env.local` if you put it behind a proxy). Until [sign-in is set up](#letting-a-team-in), anyone who can open the pages can see every drawing and spend your GPU and API credit, so do not put it on a network before that. The pages have no limit on how much a signed-in editor spends. (The [API for other programs](docs/API.md) asks for a key and keeps to its limits.)
+- **Local only, on purpose.** Both `pnpm run dev` and `pnpm run start` listen on 127.0.0.1, so only this computer can open the app. (By default, Next.js accepts connections from other devices on the network; the `-H 127.0.0.1` in `package.json` turns that off.) A web page open in the same browser could still send requests to that address, so every `/api` route refuses another page's requests and any name but this computer's own (add yours to `MODEL_SHOP_HOSTS` in `.env.local` if you put it behind a proxy). Until [sign-in is set up](#letting-a-team-in), anyone who can open the pages can see every drawing and spend your GPU and API credit, so do not put it on a network before that. With sign-in, an administrator can limit what each person spends in 30 days. (The [API for other programs](docs/API.md) asks for a key and keeps to its limits.)
 - **Signing in, for teams.** With sign-in set up, every route but the sign-in itself refuses a request without a session, and whatever the person's role does not allow. The API for other programs asks for its own key instead. `lib/sign-in.test.ts` tries every route both ways, and fails when a new route is not in it.
 - **No GPU starts for a stranger.** The Modal endpoints are public web addresses, so each one first checks the shared key on a small CPU machine. The check uses a constant-time comparison (one that takes the same time however close a guess is, so the key cannot be worked out by timing). A wrong or missing key gets an error, and no GPU starts. Empty or oversized requests are refused the same way, also before any GPU starts.
 - **No keys in the repository.** Keys live in `.env.local` and in the Modal secret, and git ignores every `.env*` file. Only the server reads the keys; none is sent to the browser.
@@ -787,7 +819,7 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 **Objects**
 
 - One object per photo or description. The sides a photo does not show are guessed.
-- Generated models have no real-world size; the readout shows proportions only.
+- A generated model has no size until you type one, and its proportions are the model's guess: measure two sides of the object if it has to be right.
 - Results live only in the browser tab. Close it and they are gone, so download what you want to keep.
 - Cold GPUs take minutes, and each model handles one job at a time.
 - The usual time window is shown for TRELLIS.2 only. Draft and High exist for TRELLIS.2 only.
@@ -813,9 +845,8 @@ The three 3D models on the same three photos, in seconds of GPU work once the mo
 
 **Running it**
 
-- One computer only, with no login, accounts or rate limits (see [Security](#security)).
-- Modal CLI 1.7.0 and later refuse the TRELLIS apps' Python 3.10 images.
-- The pages have few automatic tests (the assistant's page object only); the rest has been checked in the browser.
+- One server for everyone: drawings are read one at a time, and there is no second machine to take over. Sign-in, roles and spending limits are there once you [set them up](#letting-a-team-in); until then the app is for one computer (see [Security](#security)).
+- The pages are tested in Chromium, Firefox and Safari's engine, not on a real phone or tablet.
 
 ## Credits
 

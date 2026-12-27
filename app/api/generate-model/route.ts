@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { ENGINES, type GenerateModelRequest, type GenerateModelResponse } from '@/types/3d-model';
+import { ENGINES, MANY, type GenerateModelRequest, type GenerateModelResponse } from '@/types/3d-model';
 import { Client } from "@gradio/client";
 import { own } from '@/lib/guard';
 import { OBJECTS } from '@/lib/site';
@@ -51,11 +51,14 @@ export const POST = own(async (request: NextRequest, me) => {
 
     if (body.type === 'image') {
       // Prepare image bytes from base64
-      let imageData = body.data;
-      if (imageData.includes(';base64,')) {
-        imageData = imageData.split(',')[1];
+      const bytes = (s: string) => Buffer.from(s.includes(';base64,') ? s.split(',')[1] : s, 'base64');
+      const buffer = bytes(body.data), more = body.more ?? [];
+      if (!Array.isArray(more) || more.length > MANY.most - 1 || !more.every((s) => typeof s === 'string' && s) || (more.length && body.engine !== MANY.engine)) {
+        return NextResponse.json<GenerateModelResponse>(
+          { success: false, error: { code: 'INVALID_REQUEST', message: `Several photos of one object: at most ${MANY.most}, and only with ${ENGINES[MANY.engine].name}` } },
+          { status: 400 }
+        );
       }
-      const buffer = Buffer.from(imageData, 'base64');
 
       // The model switcher: only the engines listed in ENGINES. An engine without its endpoint configured is an
       // error, never a silent fall back to TRELLIS.2, or a comparison would compare TRELLIS.2 with itself.
@@ -81,13 +84,15 @@ export const POST = own(async (request: NextRequest, me) => {
         const high = engine === 'trellis2' && body.quality === 'high', wrong = job(me, high ? 'high' : engine);
         if (wrong) return NextResponse.json<GenerateModelResponse>({ success: false, error: { code: 'LIMIT', message: wrong } }, { status: 402 });
         console.log(`Sending Image-to-3D request to Modal ${name}...`);
+        const form = new FormData(); // several photos go as a form, one as it is
+        for (const b of [buffer, ...more.map(bytes)]) form.append('photo', new Blob([b]), 'photo');
         const modalResponse = await fetch(high ? `${modalUrl}?quality=high` : modalUrl, {
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${process.env.MODAL_TRELLIS_KEY}`,
-            'Content-Type': 'application/octet-stream',
+            ...(more.length ? {} : { 'Content-Type': 'application/octet-stream' }), // a form names its own
           },
-          body: buffer,
+          body: more.length ? form : buffer,
         });
         if (!modalResponse.ok) {
           const detail = await modalResponse.text().catch(() => '');

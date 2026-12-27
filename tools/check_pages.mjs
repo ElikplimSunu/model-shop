@@ -20,6 +20,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), S
 const read = (f) => readFileSync(path.join(ROOT, f));
 const tmp = mkdtempSync(path.join(tmpdir(), 'pages-')), PDF = path.join(tmp, `page check ${process.pid}.pdf`); // its own name: a person's drawings may be in the same list
 const listen = (handler) => new Promise((ok) => { const s = createServer(handler).listen(0, '127.0.0.1', () => ok([s, `http://127.0.0.1:${s.address().port}`])); });
+const sent = []; // what the GPU's stand-in was given
 const stop = [];
 process.on('exit', () => { for (const f of stop) f(); rmSync(tmp, { recursive: true, force: true }); });
 
@@ -37,7 +38,7 @@ async function app() {
   const model = spawn('uv', ['run', '--quiet', 'tools/test_models.py', '--serve', PDF], { cwd: ROOT, stdio: ['pipe', 'pipe', 'inherit'] });
   stop.push(() => model.kill());
   const ai = await new Promise((ok, no) => { model.stdout.once('data', (d) => ok(String(d).trim())); model.once('exit', () => no(new Error('the stand-in model did not start'))); });
-  const [gpu, made] = await listen((q, r) => { q.resume(); q.on('end', () => setTimeout(() => r.end(read(q.url === '/picture' ? 'public/samples/mug.jpg' : 'public/samples/mug.glb')), 400)); });
+  const [gpu, made] = await listen((q, r) => { const body = []; q.on('data', (d) => body.push(d)); q.on('end', () => { sent.push({ url: q.url, type: q.headers['content-type'], body: Buffer.concat(body) }); }); q.on('end', () => setTimeout(() => r.end(read(q.url === '/picture' ? 'public/samples/mug.jpg' : 'public/samples/mug.glb')), 400)); });
   stop.push(() => gpu.close());
   // set here, so what is in .env.local is not used and nothing can cost money
   return start(ROOT, { ANTHROPIC_API_KEY: '', NVIDIA_API_KEY: '', HF_TOKEN: '', MODAL_TRELLIS_KEY: 'x', MODAL_TRELLIS_URL: `${made}/model`, MODAL_TRELLIS1_URL: `${made}/model`, MODAL_HUNYUAN_URL: `${made}/model`, MODAL_ZIMAGE_URL: `${made}/picture`,
@@ -392,13 +393,35 @@ const checks = [
     await Promise.all([p.waitForEvent('download'), p.getByRole('link', { name: 'Download .glb' }).click()]);
   }, { size: 'phone' }),
 
-  () => check('Objects: the sample mug opens', async (p, { button, tidy }) => {
+  () => check('Objects: the sample mug opens', async (p, { button, tidy, download }) => {
     await p.goto(`${at}/objects/`);
     await button('Open the sample mug').click();
     await p.locator('.log li').waitFor();
     await drawn(p);
     for (const b of ['Turntable', 'Wireframe', 'Reset view']) await button(b).click();
     await tidy('a model in the viewer');
+    const side = (n) => p.getByRole('textbox', { name: n, exact: true }), sizes = async () => Promise.all(['Width', 'Depth', 'Height'].map((n) => side(n).inputValue()));
+    await p.getByText('width, depth, height as proportions').waitFor(); // a model from a photo has no size of its own
+    await side('Height').fill('a hand');
+    await side('Height').press('Enter');
+    assert.deepEqual(await sizes(), ['', '', '']);
+    await side('Height').fill('9.5');
+    await side('Height').press('Tab');
+    const real = await sizes();
+    assert.equal(real[2], '9.5');
+    assert.ok(real.every((n) => +n > 5 && +n < 20), real.join());
+    await tidy('a model with its real size');
+    const file = await download('Download .glb');
+    assert.equal(file.name, 'sample-mug-trellis-2.glb');
+    await p.locator('.right input[type=file]').setInputFiles({ name: 'mug again.glb', mimeType: 'model/gltf-binary', buffer: file.data });
+    await p.locator('.log li').nth(1).waitFor();
+    await p.waitForFunction((n) => document.querySelector('.truesize input')?.value === n, real[0]);
+    assert.deepEqual(await sizes(), real); // the file knows its size
+    await side('Width').fill('1 ft');
+    await side('Width').press('Enter');
+    assert.equal((await sizes())[0], '30.5');
+    await p.locator('.log button').nth(1).click();
+    await p.waitForFunction((n) => document.querySelector('.truesize input')?.value === n, real[0]); // each model keeps its own
   }),
 
   () => check('the assistant opens and closes', async (p, { tidy }) => {
@@ -463,6 +486,32 @@ if (STATIC) checks.push(
 );
 
 if (!STATIC) checks.push(
+  () => check('several photos of one object make one model', async (p, { button, tidy }) => {
+    const mug = read('public/samples/mug.jpg'), photo = (name, turn) => ({ name, mimeType: 'image/jpeg', buffer: turn ? Buffer.concat([mug.subarray(0, 2), Buffer.from('ffe1002245786966000049492a0008000000010012010300010000000600000000000000', 'hex'), mug.subarray(2)]) : mug });
+    const first = p.locator('.drop input[type=file]'), by = p.getByRole('combobox', { name: '3D model by' });
+    await p.goto(`${at}/objects/`);
+    await first.setInputFiles(photo('front.jpg', true));
+    await p.getByText('From one photo the back is a guess').waitFor();
+    await p.locator('.sides .add-side input').setInputFiles([photo('left.jpg'), photo('back.jpg'), photo('right.jpg'), photo('top.jpg')]);
+    await p.getByText('4 photos at most').waitFor();
+    assert.equal(await p.locator('.sides img').count(), 3);
+    await button('Remove side 4').click();
+    assert.equal(await by.inputValue(), 'trellis1'); // the only one that reads several
+    assert.ok(await by.isDisabled());
+    await tidy('three photos of one object');
+    sent.length = 0;
+    await button(/^Generate model/).click();
+    await p.locator('.log li').first().waitFor();
+    await p.locator('.log .meta').getByText('3 photos').waitFor();
+    const [{ type, body }] = sent, form = await new Response(body, { headers: { 'content-type': type } }).formData(), got = await Promise.all(form.getAll('photo').map((f) => f.arrayBuffer().then((b) => Buffer.from(b))));
+    assert.equal(got.length, 3);
+    const size = (b) => { for (let i = 2; ; i += 2 + b.readUInt16BE(i + 2)) if ([0xc0, 0xc2].includes(b[i + 1])) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)]; };
+    assert.deepEqual(size(got[0]), size(mug).reverse()); // a phone's note of which way is up was followed
+    assert.deepEqual(size(got[1]), size(mug));
+    await first.setInputFiles(photo('one.jpg'));
+    assert.equal(await p.locator('.sides img').count(), 0); // a new object, so the old sides go
+    assert.equal(await by.inputValue(), 'trellis2');
+  }, { size: 'phone' }),
   () => check('a photo and a description become models', async (p, { button }) => {
     await p.goto(`${at}/objects/`);
     await p.locator('.drop input[type=file]').setInputFiles(path.join(ROOT, 'public/samples/mug.jpg'));

@@ -6,7 +6,7 @@ import ModelViewer from '../components/ModelViewer';
 import { ENGINES } from '@/types/3d-model';
 import { clock, halves, mb, useShop, WINDOW, type Job } from '../workshop';
 
-/** Its own component, so the one-second tick never re-renders the 3D view. */
+/** How long this has taken and what is usual, in the middle of the page while there is no model to look at, and else under the button. Its own component, so the one-second tick never re-renders the 3D view. */
 function JobPanel({ job }: { job: Job }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
@@ -47,7 +47,7 @@ function JobPanel({ job }: { job: Job }) {
 }
 
 export default function Objects() {
-  const { runs, active, setActiveId, job, error, setError, submit, openFile, openSample } = useShop();
+  const { runs, active, setActiveId, setMetres, job, error, setError, submit, openFile, openSample } = useShop();
   const activeId = active?.id ?? null;
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -57,7 +57,7 @@ export default function Objects() {
           <h1 className="sr-only">Objects</h1>
           <aside className="rail left" aria-label="Make an object">
             <InputHandler onSubmit={submit} isLoading={!!job} />
-            {job && <JobPanel job={job} />}
+            {job && active && <JobPanel job={job} />}
             {error && !job && (
               <div className="block">
                 <div className="err" role="alert">
@@ -74,6 +74,9 @@ export default function Objects() {
             bytes={active?.bytes}
             reference={active?.ref}
             busy={!!job}
+            waiting={job && !active && <JobPanel job={job} />}
+            metres={active?.metres}
+            onMetres={(m) => { if (active) setMetres(active.id, m); }}
             onOpenSample={openSample}
             onError={(message) => setError({ message })}
           />
@@ -98,7 +101,7 @@ export default function Objects() {
                       <span style={{ minWidth: 0 }}>
                         <span className="name" title={r.label}>{r.label}</span>
                         <span className="meta num">
-                          {r.kind === 'photo' ? 'Photo' : r.kind === 'text' ? 'Description' : 'File'}
+                          {r.kind === 'photo' ? ((r.photos ?? 1) > 1 ? `${r.photos} photos` : 'Photo') : r.kind === 'text' ? 'Description' : 'File'}
                           {r.engine ? ` · ${ENGINES[r.engine].name}` : ''}{r.high ? ' · High' : ''}{r.seconds ? ` · ${clock(r.seconds)}` : ''} · {mb(r.bytes)}
                         </span>
                       </span>
