@@ -122,6 +122,8 @@ const gone = new Set(); // drawings one check deleted: another, open on the same
 
 const slow = () => { const draw = requestAnimationFrame.bind(window); window.requestAnimationFrame = (f) => setTimeout(() => draw(f), 200); window.cancelAnimationFrame = clearTimeout; };
 
+const LEFT = /^Assistant startup failed| due to access control checks/; // all but Chrome's engine report what was still coming in when a page is left; that the assistant loads is a check of its own
+
 /** One check in a browser window of its own. Any error the page reports fails it too, but for the answer `refused` that it asks for itself. */
 async function check(name, work, { size = 'desktop', colorScheme = 'light', still = true, refused = 0 } = {}) {
   if (!name.includes(ONLY)) return;
@@ -129,7 +131,7 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
   const w = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: still ? 'reduce' : 'no-preference', hasTouch: size === 'phone', acceptDownloads: true });
   // 3D without a graphics card is slow, so the page draws five times a second here, not sixty
   await w.addInitScript(slow);
-  const p = await w.newPage(), errors = [];
+  const p = await w.newPage(), errors = [], start = Date.now(), took = () => `${Math.round((Date.now() - start) / 1000)} s`;
   p.setDefaultTimeout(90_000);
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error') errors.push(`${m.text()} ${m.location().url}`); });
@@ -138,16 +140,17 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
   const button = (n) => p.getByRole('button', { name: n, exact: typeof n === 'string' });
   const tidy = (what, inside) => fits(p, what, inside);
   const download = async (n) => { const [d] = await Promise.all([p.waitForEvent('download'), button(n).click()]); return { name: d.suggestedFilename(), data: readFileSync(await d.path()) }; };
+  const wrong = () => [...new Set(errors)].filter((e) => !(refused && e.includes(`${refused}`)) && !(e.includes('404') && [...gone].some((id) => id && e.includes(`id=${id}&file=sheet-`))) && !(BROWSER !== 'chromium' && LEFT.test(e)));
   try {
     await work(p, { button, tidy, download });
-    if (errors.some((e) => !(refused && e.includes(`${refused}`)) && !(e.includes('404') && [...gone].some((id) => id && e.includes(`id=${id}&file=sheet-`))))) throw new Error('the page reported errors');
-    console.log(`ok  ${name}`);
+    if (wrong().length) throw new Error('the page reported errors');
+    console.log(`ok  ${name} (${took()})`);
   } catch (e) {
     failed++;
     mkdirSync(path.join(ROOT, 'test-results'), { recursive: true });
     const shot = path.join('test-results', `${name.replace(/\W+/g, '-')}.png`);
     await p.screenshot({ path: path.join(ROOT, shot) }).catch(() => {});
-    console.log(`FAILED  ${name} (${shot})\n${e.message}\n${[...new Set(errors)].slice(0, 5).join('\n')}`);
+    console.log(`FAILED  ${name} after ${took()} (${shot})\n${e.message}\n${wrong().slice(0, 5).join('\n')}`);
   }
   await w.close();
 }
@@ -161,7 +164,6 @@ const looks = Object.keys(SIZES).flatMap((size) => ['light', 'dark'].map((colorS
     await p.locator(`nav [aria-current="page"]`, { hasText: title }).waitFor();
     assert.equal(await p.locator('h1').count(), 1);
     await tidy(title);
-    await p.waitForLoadState('networkidle'); // the assistant is still coming in; a page that is left before that reports it
   }
   await p.goto(`${at}/buildings/`);
   await button('Try the sample drawing').click();
@@ -236,7 +238,7 @@ const checks = [
   () => check('the examples stand in the viewer, and changed numbers change the building', async (p, { button }) => {
     await p.goto(`${at}/buildings/`);
     const list = p.locator('aside.left [aria-pressed]').filter({ hasNotText: 'sample drawing' }), n = await list.count(), seen = new Set();
-    for (let i = 0; i < n; i++) { await list.nth(i).click(); await drawn(p); seen.add(await p.locator('aside.right h1, aside.right h2').first().innerText()); }
+    for (let i = 0; i < n; i++) { await list.nth(i).click(); await list.nth(i).and(p.locator('[aria-pressed="true"]')).waitFor(); await drawn(p); seen.add(await p.locator('aside.right h1, aside.right h2').first().innerText()); }
     assert.ok(n >= 3 && seen.size === n, `${n} examples, ${seen.size} names`);
     await list.first().click();
     await p.getByRole('tab', { name: 'Numbers' }).click();
@@ -651,8 +653,8 @@ if (!STATIC) checks.push(() => check('people sign in, are given a role, and see 
 }, { refused: 401 }));
 
 checks.reverse().push(...looks); // the longest first
-// a few at a time: each window draws in 3D without a graphics card
+// a few at a time: each window draws in 3D without a graphics card, and in Firefox one such window takes all there is
 const line = [...checks];
-await Promise.all([1, 2, 3].map(async () => { while (line.length) await line.shift()(); }));
+await Promise.all((BROWSER === 'firefox' ? [1] : [1, 2, 3]).map(async () => { while (line.length) await line.shift()(); }));
 await browser.close();
 process.exit(failed ? 1 : 0);
