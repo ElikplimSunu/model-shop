@@ -749,6 +749,29 @@ def open_pdf(path):
         raise Stop('this file is damaged, or is not really a PDF, so it cannot be opened. Export it from the CAD program again')
 
 
+def straighten(job, pdf):
+    """The set as the rest reads it, and opened. Revit's PDF export puts the middle of the sheet at zero, and everything here counts from a corner;
+    in some files one PDF reader finds fewer pages than the other. Then a copy is written with every sheet's corner at zero and its pages listed plainly."""
+    import ctypes, pypdfium2 as pdfium
+    import pypdfium2.raw as raw
+    with PDFIUM:
+        doc = pdfium.PdfDocument(job.dir / 'input.pdf')
+        if len(doc) == len(pdf.pages) and all(abs(v) < 0.01 for p in pdf.pages for v in p.mediabox[:2]):
+            doc.close()
+            return pdf
+        new = pdfium.PdfDocument.new()
+        new.import_pages(doc)
+        for page in new:
+            l, b, r, t = page.get_mediabox()
+            crop = page.get_cropbox()
+            raw.FPDFPage_TransFormWithClip(page, ctypes.byref(raw.FS_MATRIX(1, 0, 0, 1, -l, -b)), None)
+            raw.FPDFPage_TransformAnnots(page, 1, 0, 0, 1, -l, -b)
+            page.set_mediabox(0, 0, r - l, t - b); page.set_cropbox(crop[0] - l, crop[1] - b, crop[2] - l, crop[3] - b)
+        new.save(job.dir / 'straight.pdf')
+        new.close(); doc.close()
+    return open_pdf(job.dir / 'straight.pdf')
+
+
 MAX_SEEN = 40  # pages whose words are read from their shapes, at some 5 to 15 seconds a page
 
 
@@ -767,9 +790,8 @@ def text_check(path):
 
 
 def the_pdf(job):
-    """The drawing to read: the one sent in, or the copy of it whose words were read from their shapes."""
-    seen = job.dir / 'seen.pdf'
-    return seen if seen.exists() else job.dir / 'input.pdf'
+    """The drawing to read: the one sent in, the copy of it with its sheets straight (straighten), or the one whose words were read from their shapes."""
+    return next((f for f in (job.dir / 'seen.pdf', job.dir / 'straight.pdf') if f.exists()), job.dir / 'input.pdf')
 
 
 def see(job, pages, scan):
@@ -783,9 +805,9 @@ def see(job, pages, scan):
     with PDFIUM:
         if scan:
             import scans  # tools/scans.py
-            scans.redraw(job.dir / 'input.pdf', tmp, note=lambda i, n, k, turned: job.log(f'Page {i + 1} of {pages}: turned by {turned:.1f} degrees, {n} words, {k} lines'))
+            scans.redraw(the_pdf(job), tmp, note=lambda i, n, k, turned: job.log(f'Page {i + 1} of {pages}: turned by {turned:.1f} degrees, {n} words, {k} lines'))
         else:
-            see_text.add_text(job.dir / 'input.pdf', tmp, note=lambda i, n: job.log(f'Page {i + 1} of {pages}: {n} words'))
+            see_text.add_text(the_pdf(job), tmp, note=lambda i, n: job.log(f'Page {i + 1} of {pages}: {n} words'))
     if text_check(tmp) < 3:
         tmp.unlink()
         raise Stop('no page of this PDF has its dimension numbers stored as text, and none could be read from its shapes either, so no floor can be measured. '
@@ -1462,7 +1484,8 @@ def run(job, a):
         return
     for f in job.dir.glob('floor-*.json'):  # read by an older reader, or in another way
         f.unlink()
-    (job.dir / 'seen.pdf').unlink(missing_ok=True)
+    for f in ('seen.pdf', 'straight.pdf'):
+        (job.dir / f).unlink(missing_ok=True)
     job.s['lines'] = a.lines  # no AI: the page says so from the start, and nothing below makes a client or picks a model
     job.log('Checking that the numbers are text (free)', stage='check')
     source, said = job.dir / 'input.pdf', None
@@ -1477,13 +1500,13 @@ def run(job, a):
         job.log(f"A DXF: {f'{n} paper sheet(s) and the model' if n and 'model' in said['pages'] else f'{n} paper sheet(s)' if n else 'the model'} laid out" + (f"; wall layers: {', '.join(said['layers'][:8])}" if said['layers'] else '; no layer is named for walls'))
         if said['missing']:
             job.log(f"This DXF only points to {len(said['missing'])} other drawing(s), which are not in it: {', '.join(said['missing'][:5])}. What they hold is not read. Bind them in the CAD program first")
-    pdf = open_pdf(job.dir / 'input.pdf')
+    pdf = straighten(job, open_pdf(job.dir / 'input.pdf'))
     if not (said and said['areas']):  # with its unit known, a DXF can be measured without a single number
         import see_text
         with PDFIUM:
-            scan = a.lines and see_text.scanned(job.dir / 'input.pdf')
+            scan = a.lines and see_text.scanned(the_pdf(job))
         job.s['scan'] = scan
-        if scan or text_check(job.dir / 'input.pdf') < 5:
+        if scan or text_check(the_pdf(job)) < 5:
             see(job, len(pdf.pages), scan)
             pdf, job.s['seen'] = open_pdf(the_pdf(job)), True
     jobs = set() if a.lines else ({'sort'} if not a.boxes else set()) | ({'walls', 'furniture'} if not a.stop_after else set())

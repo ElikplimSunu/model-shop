@@ -166,6 +166,26 @@ with tempfile.TemporaryDirectory() as d:
         assert alike(l0, l1, 0.005) and all(alike(o0[k], o1[k], 0.005) for k in o0), 'the saved sample is out of date: run this with --save'
     print("ok  the page's saved sample is the same reading")
 
+    # the same set as Revit exports one, with zero in the middle of each sheet, and with a page that only one of the two PDF readers sees as one
+    import ctypes, re
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as raw
+    odd = Path(d) / 'odd'; odd.mkdir()
+    doc = pdfium.PdfDocument(job.dir / 'input.pdf')
+    for page in doc:
+        W, H = page.get_size()
+        raw.FPDFPage_TransFormWithClip(page, ctypes.byref(raw.FS_MATRIX(1, 0, 0, 1, -W / 2, -H / 2)), None)
+        page.set_mediabox(-W / 2, -H / 2, W / 2, H / 2); page.set_cropbox(-W / 2, -H / 2, W / 2, H / 2)
+    doc.save(odd / 'input.pdf'); doc.close()
+    raws = (odd / 'input.pdf').read_bytes()
+    second_page = [m.start() for m in re.finditer(rb'/Type\s*/Page\b(?!s)', raws)][1]
+    (odd / 'input.pdf').write_bytes(raws[:second_page] + b'/Tipe' + raws[second_page + 5:])
+    with pdfplumber.open(odd / 'input.pdf') as p:
+        assert len(p.pages) == len(pdfium.PdfDocument(odd / 'input.pdf')) - 1 and p.pages[0].bbox[0] < -500, 'this set is not odd any more'
+    rd.run(rd.Job(odd, cap=0), argparse.Namespace(boxes=None, only=None, stop_after=None, yes=True, cap=0, lines=True))
+    assert json.loads((odd / 'building.json').read_text())['levels'] == alone['levels']
+    print('ok  a set with zero in the middle of its sheets and a badly listed page is read as the plain one is, to the last digit')
+
     # a second issue of the set for the page's comparison: two inside walls moved by 0.60 m and one outside door gone (lib/compare.test.ts finds just those)
     later = json.loads(json.dumps(b))
     one, two = later['levels']
