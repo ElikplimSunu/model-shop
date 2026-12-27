@@ -1,8 +1,9 @@
 // Every page in a real browser, as a person uses it:  pnpm run build && node tools/check_pages.mjs
 // The copy for static hosting:                       pnpm run build:static && node tools/check_pages.mjs static
 // One check again, by words from its name: node tools/check_pages.mjs "sample mug"
+// In another browser: BROWSER=firefox (or webkit, which is Safari's engine) before the same command.
 // Free, and nothing leaves this computer: small servers here stand in for the AI model, the GPU and the picture maker.
-// The first time: pnpm exec playwright install chromium. Pictures of a page that fails go to test-results/.
+// The first time: pnpm exec playwright install chromium (or firefox, or webkit). Pictures of a page that fails go to test-results/.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createSign, generateKeyPairSync } from 'node:crypto';
@@ -11,10 +12,10 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import * as playwright from 'playwright';
 import { free, placeOf } from '../lib/walk.ts';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), STATIC = process.argv[2] === 'static', ONLY = process.argv[STATIC ? 3 : 2] ?? '';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), STATIC = process.argv[2] === 'static', ONLY = process.argv[STATIC ? 3 : 2] ?? '', BROWSER = process.env.BROWSER || 'chromium';
 const read = (f) => readFileSync(path.join(ROOT, f));
 const tmp = mkdtempSync(path.join(tmpdir(), 'pages-')), PDF = path.join(tmp, `page check ${process.pid}.pdf`); // its own name: a person's drawings may be in the same list
 const listen = (handler) => new Promise((ok) => { const s = createServer(handler).listen(0, '127.0.0.1', () => ok([s, `http://127.0.0.1:${s.address().port}`])); });
@@ -99,7 +100,7 @@ const layout = (inside) => {
 };
 
 const at = await app();
-const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await playwright[BROWSER].launch(BROWSER === 'chromium' ? { args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] } : {});
 const SIZES = { desktop: [1440, 900], laptop: [1100, 800], phone: [390, 844] };
 let failed = 0;
 const gone = new Set(); // drawings one check deleted: another, open on the same list, may still have been asking for their pictures
@@ -205,10 +206,10 @@ const checks = [
     await tidy('still views');
     await p.emulateMedia({ reducedMotion: 'no-preference' });
     const was = await spot(), b = await button('Walk forward').boundingBox();
-    const touch = await p.context().newCDPSession(p), points = [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }];
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points });
+    const on = { x: b.x + b.width / 2, y: b.y + b.height / 2 }, finger = BROWSER === 'chromium' && await p.context().newCDPSession(p); // only there can a finger be held down; elsewhere the mouse is
+    if (finger) await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [on] }); else { await p.mouse.move(on.x, on.y); await p.mouse.down(); }
     await p.waitForFunction((w) => document.querySelector('[data-spot]').dataset.spot !== w, was);
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    if (finger) await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); else await p.mouse.up();
     await p.waitForTimeout(500);
     const stopped = await spot();
     await p.waitForTimeout(700);
