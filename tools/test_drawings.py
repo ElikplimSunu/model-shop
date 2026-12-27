@@ -239,6 +239,37 @@ with tempfile.TemporaryDirectory() as d:
         assert (got is None) == (inches is None) and abs((got or 0) - (inches or 0) * 0.0254) < 1e-9, (text, got)
     assert [schedules.metres(t) for t in ("3'-0\"", '30"', "6'-8\"", '900', 'D1')] == [0.914, 0.762, 2.032, 0.9, None]  # and the sizes in a door schedule
     print(f"ok  the scale of one building drawn {len(ways)} ways, in mm, cm, feet and inches, from grid to grid and from wall to wall: all within 0.1 percent; two ways that disagree are said")
+    # as real sets have it, each sheet with letters and numbers along its border. A storey drawn whole, then in parts, and again for another trade is one storey.
+    # A floor at 1:100 without grid or dimensions, its scale only in words, under a floor at 1:50 with both: neither may borrow the other's scale, and they must stand over each other
+    ground, first = b['levels']
+    def read_set(folder, stop, *sheets):
+        one = Path(d) / folder; one.mkdir()
+        out = pdfium.PdfDocument.new()
+        for lv, name, how in sheets:
+            draw_building.draw({**b, 'levels': [{**lv, 'name': name}]}, one / 'part.pdf', [], {'zones': True, 'marks': False, **how})
+            out.import_pages(pdfium.PdfDocument(one / 'part.pdf'))
+        out.save(one / 'input.pdf')
+        job = rd.Job(one, cap=0)
+        rd.run(job, argparse.Namespace(boxes=None, only=None, stop_after=stop, yes=True, cap=0, lines=True))
+        return job
+    said = {'stated': True, 'scale': 100}
+    job = read_set('whole-and-parts', 'find', (first, 'Overall floor', said), (first, 'Enlarged floor', {}), (first, 'First floor', {}))
+    assert [f['name'] for f in job.s['found']] == ['FIRST FLOOR PLAN'], job.s['found']
+    job = read_set('twice', 'find', (first, 'Overall floor', said), (first, 'First floor', said))
+    assert [(f['name'], f['level'], f['pick']) for f in job.s['floors']] == [('OVERALL FLOOR PLAN', 0, True), ('FIRST FLOOR PLAN', 0, False)], job.s['floors']
+    job = read_set('two-scales', None, (ground, 'Ground floor', said), (first, 'First floor', {}))
+    lower, upper = json.loads((job.dir / 'building.json').read_text())['levels']
+    assert '1:100' in job.s['warning'] and 'GROUND' in job.s['warning'] and 'FIRST' not in job.s['warning'], job.s['warning']
+    assert [len(lv['openings']) for lv in (lower, upper)] == [len(lv['openings']) for lv in (ground, first)], [len(lv['openings']) for lv in (lower, upper)]
+    ends = lambda lv: [f(p[k] for p in lv['outline']) for f in (min, max) for k in (0, 1)]
+    assert max(abs(p - q) for p, q in zip(ends(lower), ends(upper))) < 0.03, (ends(lower), ends(upper))
+    title = {'text': 'FIRST FLOOR PLAN', 'x0': 100, 'x1': 220, 'top': 100, 'bottom': 114, 'size': 14}
+    a1 = type('Page', (), {'width': 841 * 72 / 25.4, 'height': 594 * 72 / 25.4})
+    for text, metre in {'SCALE:1:150': 1000 / 150, '1/8" = 1\'-0"': 3.175 / 0.3048, "Scale 1/4''=1'-0''": 6.35 / 0.3048, 'SCALE 1 1/2" = 1\'-0"': 38.1 / 0.3048, '1" = 20\'': 25.4 / 6.096, '1:100 @ A3': 1000 / 100 * 841 / 420,
+                        'RAMP 1:12': None, 'FALL 1:80': None, 'N.T.S.': None, 'DATE 11:100': None}.items():  # in millimetres of paper
+        got = scale.written(a1, [{**title, 'text': text, 'top': 120, 'bottom': 128, 'size': 8}], title)
+        assert (got is None) == (metre is None) and (not got or abs(got[0] * 25.4 / 72 / metre - 1) < 1e-6), (text, got)
+    print('ok  a storey drawn whole, in parts and for another trade is one storey; a floor whose scale is only written stands under one that has dimensions, and the page says so')
     # few wall types, however rough the lines: every wall drawn up to 4 mm too thick or thin, and one floor with a thick wall on one side
     # and a thin one on another. The list of types must be the one the building was given, and each outside wall must have its own
     for uneven in (False, True):
