@@ -12,7 +12,7 @@ const Score = ({ v }: { v: number | null }) => v === null
 
 export default function HowItWorks() {
   return (
-    <article className="how">
+    <main className="how">
       <header>
         <h1>How a drawing becomes a building</h1>
         <p className="lede">
@@ -118,6 +118,6 @@ export default function HowItWorks() {
         </div>
         <p className="hint">Seconds of work on a rented GPU once the model is loaded, one run each. Photos use TRELLIS.2 unless you choose another.</p>
       </section>
-    </article>
+    </main>
   );
 }

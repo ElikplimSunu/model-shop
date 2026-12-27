@@ -1,6 +1,6 @@
 'use client';
 
-import { Canvas, useLoader, useThree } from '@react-three/fiber';
+import { Canvas, events, useLoader, useThree, type CanvasProps } from '@react-three/fiber';
 import { ContactShadows, Grid, OrbitControls } from '@react-three/drei';
 import { Component, ComponentRef, ReactNode, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
@@ -18,6 +18,30 @@ export const useDark = () => useSyncExternalStore(
   () => matchMedia(darkQuery).matches,
   () => false,
 );
+
+let can: boolean | undefined; // asked once, of a canvas that is then let go
+const told = new Set<() => void>();
+const ask = () => {
+  if (can === undefined) { const gl = document.createElement('canvas').getContext('webgl2'); can = !!gl; gl?.getExtension('WEBGL_lose_context')?.loseContext(); }
+  return can;
+};
+/** Whether this browser can draw in 3D here. On a remote desktop it often cannot, and some offices turn it off. */
+export const useCan3D = () => useSyncExternalStore((cb) => { told.add(cb); return () => { told.delete(cb); }; }, ask, () => true);
+
+/** The library's own pointer events. It ties them to the view a moment after drawing starts, and a view that was closed in that moment has nothing to tie them to. */
+export const pointers: CanvasProps['events'] = (store) => { const own = events(store); return { ...own, connect: (to) => { if (to) own.connect!(to); } }; };
+
+/** A 3D view, or in its place what still works without one. */
+export function In3D({ children, instead }: { children: ReactNode; instead: ReactNode }) {
+  if (useCan3D()) return <Guard onError={() => { can = false; told.forEach((f) => f()); }}>{children}</Guard>;
+  return (
+    <div className="empty">
+      <h2>No 3D view in this browser</h2>
+      <p>It cannot draw in 3D here. That is common on a remote desktop, or where an office has turned WebGL off.</p>
+      {instead}
+    </div>
+  );
+}
 
 /** Neutral studio lighting built locally (no HDR download), close to model-viewer's "neutral". */
 export function Studio() {
@@ -78,7 +102,7 @@ function Model({ url, wireframe, onStats }: { url: string; wireframe: boolean; o
   return <primitive object={gltf.scene} />;
 }
 
-class LoadGuard extends Component<{ children: ReactNode; onError: (e: Error) => void }, { failed: boolean }> {
+class Guard extends Component<{ children: ReactNode; onError: (e: Error) => void }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   componentDidCatch(e: Error) { this.props.onError(e); }
@@ -116,7 +140,7 @@ export default function ModelViewer({ url, name, bytes, reference, busy, onOpenS
   const [stats, setStats] = useState<Stats | null>(null);
   const [wire, setWire] = useState(false);
   const [spin, setSpin] = useState(false);
-  const dark = useDark();
+  const dark = useDark(), can3D = useCan3D();
   const shown = stats && stats.url === url ? stats : null;
   const f = (n: number) => (n / Math.max(shown!.w, shown!.d, shown!.h)).toFixed(2); // proportions: generated models have no real-world scale
 
@@ -124,22 +148,24 @@ export default function ModelViewer({ url, name, bytes, reference, busy, onOpenS
     <section className="view" aria-label="3D view">
       {url && (
         <div className="stage">
-        <Canvas dpr={[1, 2]} camera={{ fov: 40, position: [3.3, 2.9, 3.3] }}
+        <In3D instead={<><p>The model is made all the same, for another program to open.</p><a className="second" href={url} download={fileName(name)}>Download .glb</a></>}>
+        <Canvas events={pointers} dpr={[1, 2]} camera={{ fov: 40, position: [3.3, 2.9, 3.3] }}
           onCreated={({ gl }) => { gl.toneMapping = THREE.NeutralToneMapping; }}>
           <Studio />
           <directionalLight position={[3, 5, 2]} intensity={0.8} />
           <Grid infiniteGrid cellSize={0.25} sectionSize={1} cellThickness={0.6} sectionThickness={1}
             cellColor={dark ? '#2b2d2d' : '#cfd3d1'} sectionColor={dark ? '#454847' : '#a9aeab'}
             fadeDistance={14} fadeStrength={1.5} position={[0, -0.002, 0]} />
-          <LoadGuard key={url} onError={() => onError('That file could not be opened as a 3D model.')}>
+          <Guard key={url} onError={() => onError('That file could not be opened as a 3D model.')}>
             <Suspense fallback={null}>
               <Model url={url} wireframe={wire} onStats={setStats} />
               <ContactShadows position={[0, 0, 0]} scale={5} blur={2.4} far={2.5} opacity={dark ? 0.6 : 0.4} resolution={256} />
             </Suspense>
-          </LoadGuard>
+          </Guard>
           <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.08}
             minDistance={1.2} maxDistance={14} autoRotate={spin} autoRotateSpeed={1.2} />
         </Canvas>
+        </In3D>
         </div>
       )}
 
@@ -163,9 +189,9 @@ export default function ModelViewer({ url, name, bytes, reference, busy, onOpenS
         </div>
       )}
 
-      {url && !shown && <p className="reading" role="status">Reading model…</p>}
+      {url && can3D && !shown && <p className="reading" role="status">Reading model…</p>}
 
-      {reference && url && (
+      {reference && url && can3D && (
         <figure className="ref">
           {/* eslint-disable-next-line @next/next/no-img-element -- local object URL */}
           <img src={reference} alt="The source photo" />

@@ -8,7 +8,7 @@ import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import type { Change } from '@/lib/compare';
 import type { Extra, Kind } from '@/lib/ifc';
 import FloorPlan, { keyOf, titleOf, type Picked } from './FloorPlan';
-import { Studio, useDark } from './ModelViewer';
+import { In3D, pointers, Studio, useCan3D, useDark } from './ModelViewer';
 import { Pad, Rooms, startAt, useStill, Walker, Where, type Way } from './Walk';
 import SheetView, { nextAfter, type Tool } from './SheetView';
 import { extents, grounds, outlineOf, pointOn, wallsOf, type Building, type Piece, type Point } from '@/lib/building';
@@ -238,7 +238,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
   const [zoom, setZoom] = useState(1);
   const room = plan === null || !picked ? undefined : roomsOf(b, b.levels[plan], rule).find((r) => keyOf(r) === picked.at);
   const doubt = room && doubtOf(b, b.levels[plan!], room);
-  const dark = useDark();
+  const dark = useDark(), can3D = useCan3D();
   const controls = useRef<Controls>(null);
   const scene = useRef<THREE.Scene>(null);
   const [ifc, setIfc] = useState<string | null>(null); // the IFC download: 'busy', or why it failed
@@ -311,7 +311,8 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
       {onSheet ? <SheetView key={plan} b={b} level={plan!} src={reading!.src(sheet.picture)} zoom={zoom} part={part} setPart={reading!.setPart} tool={tool} setTool={setTool} onEdit={reading!.onEdit} />
         : plan !== null && <FloorPlan b={b} level={plan} rule={rule} picked={picked} onPick={setPicked} zoom={zoom} part={part} onPart={reading?.setPart} changes={comparing?.changes} change={comparing?.on} dots={comparing?.level === plan ? comparing?.dots : undefined} />}
       <div className="solid" inert={plan !== null}>{/* kept under the plan, at rest, so the camera stays where it was */}
-      <Canvas frameloop={plan === null ? 'always' : 'never'} dpr={[1, 2]} shadows camera={{ fov: 35, position: [20, 15, 20] }}
+      <In3D instead={<><p>The plan, the rooms and the other downloads work as usual.</p><button type="button" className="second" onClick={() => setPlan(0)}>Show the plan</button></>}>
+      <Canvas events={pointers} frameloop={plan === null ? 'always' : 'never'} dpr={[1, 2]} shadows camera={{ fov: 35, position: [20, 15, 20] }}
         onCreated={({ gl, scene: sc }) => { gl.toneMapping = THREE.NeutralToneMapping; scene.current = sc; }}>
         <Studio />
         {walk && <hemisphereLight args={['#ffffff', '#cfc9bf', 1.1]} />}{/* a roof keeps the sun out: some light of its own, as from lamps */}
@@ -340,6 +341,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
         <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={Math.PI / 2 - 0.02} />
         <Fit b={b} />{/* after the controls: its effect needs them registered (effects run in tree order) */}
       </Canvas>
+      </In3D>
       </div>
       {walk && inside && <Pad wayRef={way} place={inside.place} still={still} />}
       </div>
@@ -379,7 +381,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
       <div className="viewbar">
         <span className="pair" role="group" aria-label="How to show the building">
           <button type="button" aria-pressed={plan === null && !walk} onClick={() => { setTool(null); setWalking(false); setPlan(null); }}>3D</button>
-          <button type="button" aria-pressed={walk} title="Stand inside at eye height and walk about" onClick={() => { if (!walk) enter(); }}>Walk</button>
+          <button type="button" aria-pressed={walk} disabled={!can3D} title="Stand inside at eye height and walk about" onClick={() => { if (!walk) enter(); }}>Walk</button>
           <button type="button" aria-pressed={plan !== null && !onSheet} onClick={() => { setTool(null); setWalking(false); reading?.setOnSheet(false); if (plan === null) setPlan(part?.level ?? 0); }}>Plan</button>
           {anySheet && <button type="button" aria-pressed={onSheet} onClick={() => { setWalking(false); reading!.setOnSheet(true); const to = plan ?? part?.level ?? 0; setPlan(b.levels[to].sheet ? to : b.levels.findIndex((lv) => lv.sheet)); }}>Drawing</button>}
         </span>
@@ -398,7 +400,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
         )}
         {plan !== null && !onSheet && <North value={b.north ?? 0} onSet={onNorth} />}
         {walk && inside && spot && <Rooms b={b} all={inside.all} here={roomAt(inside.all, spot)} onGo={(s) => { way.current = startAt(s); setSpot(way.current.spot); }} />}
-        {plan === null && !walk && b.levels.length > 1 && (
+        {plan === null && can3D && !walk && b.levels.length > 1 && (
           <label className="field">Show
             <select value={shownLevels} onChange={(ev) => setHidden(b.levels.length - Number(ev.target.value))}>
               <option value={b.levels.length}>All {b.levels.length} floors</option>
@@ -406,7 +408,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
             </select>
           </label>
         )}
-        {plan === null && !walk && <>
+        {plan === null && can3D && !walk && <>
         <button type="button" aria-pressed={!roof} onClick={() => setRoof(!roof)}>Lift roof</button>
         <button type="button" onClick={() => controls.current?.reset()}>Reset view</button>
         <small>Grid: 1 m squares</small>
@@ -425,7 +427,7 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
             title="Quantities for a spreadsheet: floors, rooms, walls by type, doors and windows, each with its measuring rule and where it was drawn.">Excel <small>.xlsx</small></button>
           <button type="button" onClick={() => { save(toGbXml(b), 'gbxml'); const { doubts } = energyOf(b); setIfc(doubts.length ? `Check in the .gbxml file. ${doubts.join('. ')}.` : null); }}
             title="For energy programs: closed rooms, their walls, floors and roofs, doors and windows. No materials: a drawing does not give them.">Energy <small>.gbxml</small></button>
-          <button type="button" onClick={saveScene} title="The building as it looks here, for Blender, PowerPoint and other programs that open 3D models.">3D <small>.glb</small></button>
+          <button type="button" onClick={saveScene} disabled={!can3D} title="The building as it looks in 3D, for Blender, PowerPoint and other programs that open 3D models.">3D <small>.glb</small></button>
         </span>
         {ifc && ifc !== 'busy' && <p role="alert">{ifc}</p>}
       </div>

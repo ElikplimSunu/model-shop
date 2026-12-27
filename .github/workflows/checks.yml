@@ -41,7 +41,9 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: pnpm run ${{ matrix.script }} # checks the types too
       - run: pnpm exec playwright install --with-deps --only-shell ${{ matrix.browser }}
-      - run: node tools/check_pages.mjs ${{ matrix.script == 'build:static' && 'static' || '' }} # each page, used in a real browser
+      - if: matrix.browser == 'firefox'
+        run: sudo apt-get install -y --no-install-recommends xvfb xauth libegl1 libgl1 libgl1-mesa-dri # a screen and a graphics driver made of software
+      - run: ${{ matrix.browser == 'firefox' && 'xvfb-run -a' || '' }} node tools/check_pages.mjs ${{ matrix.script == 'build:static' && 'static' || '' }} # each page, used in a real browser
         env: { BROWSER: '${{ matrix.browser }}' }
       - if: matrix.script == 'build' && matrix.browser == 'chromium'
         run: uv run --quiet tools/test_api.py # other programs and agents get what the page gets, and no more than their key allows

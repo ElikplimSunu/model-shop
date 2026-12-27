@@ -4,6 +4,7 @@
 // In another browser: BROWSER=firefox (or webkit, which is Safari's engine) before the same command.
 // Free, and nothing leaves this computer: small servers here stand in for the AI model, the GPU and the picture maker.
 // The first time: pnpm exec playwright install chromium (or firefox, or webkit). Pictures of a page that fails go to test-results/.
+import axe from 'axe-core';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createSign, generateKeyPairSync } from 'node:crypto';
@@ -99,8 +100,22 @@ const layout = (inside) => {
   return wrong;
 };
 
+/** What keeps a page from people who use it with a screen reader or by the keys: the rules of WCAG 2.2, levels A and AA, that a program can check, and good practice. One is left out: the assistant's own program puts an aside in its box. */
+const barriers = async (p, inside) => {
+  if (!await p.evaluate(() => 'axe' in window)) await p.evaluate(axe.source);
+  return p.evaluate(async (on) => (await window.axe.run(on, { resultTypes: ['violations'], rules: { 'landmark-complementary-is-top-level': { enabled: false } } })).violations.flatMap((v) => v.nodes.map((n) => `${v.help}: ${n.html.slice(0, 120)}`)), inside);
+};
+
+/** A page as it stands is laid out well and says what it is to everyone. Colours take a moment to change. */
+const fits = async (p, what, inside = 'body') => {
+  await p.waitForTimeout(300);
+  await p.waitForFunction(() => !document.getAnimations().some((a) => a instanceof CSSTransition && a.playState === 'running'));
+  assert.deepEqual(await p.evaluate(layout, inside), [], `the layout, ${what}`);
+  assert.deepEqual(await barriers(p, inside), [], `for a screen reader or the keys, ${what}`);
+};
+
 const at = await app();
-const browser = await playwright[BROWSER].launch(BROWSER === 'chromium' ? { args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] } : {});
+const browser = await playwright[BROWSER].launch({ chromium: { args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] }, firefox: { headless: false, firefoxUserPrefs: { 'webgl.force-enabled': true } } }[BROWSER]); // Firefox draws in 3D only in a window; with no screen, start this with xvfb-run
 const SIZES = { desktop: [1440, 900], laptop: [1100, 800], phone: [390, 844] };
 let failed = 0;
 const gone = new Set(); // drawings one check deleted: another, open on the same list, may still have been asking for their pictures
@@ -121,7 +136,7 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
   p.on('request', (r) => { if (r.method() === 'DELETE') gone.add(new URL(r.url()).searchParams.get('id')); });
   p.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
   const button = (n) => p.getByRole('button', { name: n, exact: typeof n === 'string' });
-  const tidy = async (what, inside = 'body') => { await p.waitForTimeout(300); await p.waitForFunction(() => !document.getAnimations().some((a) => a instanceof CSSTransition && a.playState === 'running')); assert.deepEqual(await p.evaluate(layout, inside), [], `the layout, ${what}`); }; // colours take a moment to change
+  const tidy = (what, inside) => fits(p, what, inside);
   const download = async (n) => { const [d] = await Promise.all([p.waitForEvent('download'), button(n).click()]); return { name: d.suggestedFilename(), data: readFileSync(await d.path()) }; };
   try {
     await work(p, { button, tidy, download });
@@ -146,6 +161,7 @@ const looks = Object.keys(SIZES).flatMap((size) => ['light', 'dark'].map((colorS
     await p.locator(`nav [aria-current="page"]`, { hasText: title }).waitFor();
     assert.equal(await p.locator('h1').count(), 1);
     await tidy(title);
+    await p.waitForLoadState('networkidle'); // the assistant is still coming in; a page that is left before that reports it
   }
   await p.goto(`${at}/buildings/`);
   await button('Try the sample drawing').click();
@@ -336,6 +352,23 @@ const checks = [
     await p.getByText('too few points').waitFor(); // and a file with no scan in it says so
   }, { size: 'phone' }),
 
+  () => check('a browser that cannot draw in 3D says so, and the rest works', async (p, { button, tidy, download }) => {
+    await p.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...how) { return kind.startsWith('webgl') ? null : get.call(this, kind, ...how); }; });
+    await p.goto(`${at}/buildings/`);
+    await button('Try the sample drawing').click();
+    await p.getByText('No 3D view in this browser').waitFor();
+    await tidy('no 3D');
+    assert.ok(await button('Walk').isDisabled());
+    assert.match((await download('Excel .xlsx')).data.toString('latin1'), /^PK/);
+    await button('Show the plan').click();
+    await p.locator('.plan [data-room]').first().waitFor();
+    await p.goto(`${at}/objects/`);
+    await button('Open the sample mug').click();
+    await p.getByText('No 3D view in this browser').waitFor();
+    await tidy('no 3D for a model');
+    await Promise.all([p.waitForEvent('download'), p.getByRole('link', { name: 'Download .glb' }).click()]);
+  }, { size: 'phone' }),
+
   () => check('Objects: the sample mug opens', async (p, { button, tidy }) => {
     await p.goto(`${at}/objects/`);
     await button('Open the sample mug').click();
@@ -377,7 +410,7 @@ if (STATIC) checks.push(
     await said.getByText('Now look it over.').waitFor();
     const sent = [];
     p.on('request', (r) => { if (!/^(blob|data):/.test(r.url())) sent.push(r.url()); });
-    await p.context().setOffline(true);
+    if (BROWSER === 'webkit') await p.route(/^http/, (r) => r.abort()); else await p.context().setOffline(true); // "offline" there also shuts off the files a person chooses
     const files = [dxf, ...['public/samples/clinic-drawing/input.pdf', 'benchmark/drawings/08-plain.pdf', 'benchmark/drawings/03-busy.pdf'].map((f) => path.join(ROOT, f))]; // 08: corners that the browser's older geometry library fails on
     for (const f of files) {
       await choose.setInputFiles(f);
@@ -558,7 +591,6 @@ if (!STATIC) checks.push(() => check('people sign in, are given a role, and see 
   const { idp, url } = await office(), kofi = await p.context().browser().newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', hasTouch: true });
   await kofi.addInitScript(slow);
   const k = await kofi.newPage();
-  const fits = async (page, what) => { await page.waitForTimeout(300); assert.deepEqual(await page.evaluate(layout, 'body'), [], `the layout, ${what}`); };
   try {
     k.setDefaultTimeout(90_000);
     await p.goto(`${url}/projects/`);
