@@ -47,7 +47,7 @@ image = (
         f"git clone https://github.com/microsoft/TRELLIS.git /trellis && cd /trellis"
         f" && git checkout {TRELLIS_COMMIT} && git submodule update --init --recursive",
     )
-    .pip_install("open3d==0.18.0")  # imported by trellis/pipelines/__init__ via the text pipeline
+    .pip_install("open3d==0.18.0", "numpy==1.26.4")  # imported by trellis/pipelines/__init__ via the text pipeline; alone it takes numpy 2, which kaolin cannot load with
     .env({
         "PYTHONPATH": "/trellis",
         "HF_HOME": f"{VOL}/hf",
