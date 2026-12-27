@@ -499,12 +499,13 @@ if (!STATIC) checks.push(
     assert.equal(await by.inputValue(), 'trellis1'); // the only one that reads several
     assert.ok(await by.isDisabled());
     await tidy('three photos of one object');
-    sent.length = 0;
     await button(/^Generate model/).click();
     await p.locator('.log li').first().waitFor();
     await p.locator('.log .meta').getByText('3 photos').waitFor();
-    const [{ type, body }] = sent, form = await new Response(body, { headers: { 'content-type': type } }).formData(), got = await Promise.all(form.getAll('photo').map((f) => f.arrayBuffer().then((b) => Buffer.from(b))));
-    assert.equal(got.length, 3);
+    const forms = await Promise.all(sent.filter((s) => s.type?.startsWith('multipart/')).map((s) => new Response(s.body, { headers: { 'content-type': s.type } }).formData()));
+    const photos = forms.map((f) => f.getAll('photo')).find((f) => f.length === 3); // other checks run at the same time and send to the same stand-in
+    assert.ok(photos, 'nothing sent holds three photos');
+    const got = await Promise.all(photos.map((f) => f.arrayBuffer().then((b) => Buffer.from(b))));
     const size = (b) => { for (let i = 2; ; i += 2 + b.readUInt16BE(i + 2)) if ([0xc0, 0xc2].includes(b[i + 1])) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)]; };
     assert.deepEqual(size(got[0]), size(mug).reverse()); // a phone's note of which way is up was followed
     assert.deepEqual(size(got[1]), size(mug));
