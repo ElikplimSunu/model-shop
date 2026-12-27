@@ -569,7 +569,7 @@ if (!STATIC) checks.push(
     await mine.getByRole('button', { name: 'Download' }).first().click();
     await Promise.all([p.waitForEvent('download'), button(/^Download .* as \.xlsx$/).click()]);
     await button('History').or(p.getByRole('link', { name: 'History' })).click();
-    await p.locator('.history li').first().getByText(/downloaded .* as \.xlsx/).waitFor();
+    await p.locator('.history li').getByText(new RegExp(`downloaded (north|south) ${process.pid}\\.pdf as \\.xlsx`)).waitFor(); // not the first line: other checks write in the same history
     await tidy('the history');
     const { projects } = await (await p.request.get(`${at}/api/projects`)).json();
     for (const d of projects.find((x) => x.name === `Two wings ${process.pid}`).drawings) await p.request.delete(`${at}/api/read-drawing?id=${d.id}`, { headers: { Origin: at } });
