@@ -132,7 +132,7 @@ def thinned(on):
 def chains(thin):
     """The middle lines cut apart where they meet: each an array of dots (x, y) from one end to the other."""
     import cv2
-    near = cv2.filter2D(thin, cv2.CV_8U, np.ones((3, 3), np.uint8), borderType=cv2.BORDER_CONSTANT)
+    near = cv2.filter2D(thin, cv2.CV_8U, np.ones((3, 3), np.float32), borderType=cv2.BORDER_CONSTANT)  # whole numbers in the kernel are counted wrongly on ARM chips (OpenCV 5.1.0)
     y, x = np.nonzero(thin & (near <= 3))  # a dot, the one before it and the one after
     alone = np.zeros_like(thin); alone[y, x] = 1
     left, out = {(int(a), int(b)) for a, b in zip(x, y)}, []

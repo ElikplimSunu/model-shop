@@ -109,6 +109,7 @@ jobs:
       - run: uv run --quiet tools/test_hostile.py
       - run: uv run --quiet tools/test_dxf.py
       - run: uv run --quiet tools/test_drawings.py
+      - run: uv run --quiet tools/test_scans.py # an ARM chip: OpenCV has counted wrongly on one
       - run: uv run --quiet tools/benchmark.py ours --check # the same score on another computer
 
   container: # one image, tried with its network shut off
