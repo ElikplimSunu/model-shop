@@ -116,7 +116,7 @@ def in_pens(c, pens):
 
 
 def draw_level(c, b, lv, level, sheet, scale, how={}):
-    # how: another office's habits (tools/benchmark.py): hatch, fill, weight, finish, swings, tags, every, columns, units (mm, cm, ft, ft spaced, ft signs), dims (walls: from wall to wall, not grid to grid; both), inner_dims, crowd, outlined, pens (a colour for each layer), views (elevations and a section), marks (False: no level mark on the plans), turn (degrees the plan stands at on its sheet, its words level unless words is 'along'), glass (3: a window is three lines), posts (metres: two posts in every wide window), tags 'along' (turned to run along their wall), panels (walls of 6 cm or less stand as closed panels between their doors, those of 3 cm or less as one line), pale (the outside walls drawn in grey), beams, bands (a floor pattern in the first room), pictured (the door schedule drawn, not a table), stated (no grid and no dimensions, only words that give the scale), scale (100 for 1:100, when it is not to be the largest that fits), zones (letters and numbers along the sheet's border)
+    # how: another office's habits (tools/benchmark.py): hatch, fill, weight, finish, swings, tags, every, columns, units (mm, cm, ft, ft spaced, ft signs), dims (walls: from wall to wall, not grid to grid; both), inner_dims, crowd, outlined, pens (a colour for each layer), views (elevations and a section), marks (False: no level mark on the plans), turn (degrees the plan stands at on its sheet, its words level unless words is 'along'), glass (3: a window is three lines), posts (metres: two posts in every wide window), tags 'along' (turned to run along their wall), panels (walls of 6 cm or less stand as closed panels between their doors, those of 3 cm or less as one line), pale (the outside walls drawn in grey), beams, bands (a floor pattern in the first room), pictured (the door schedule drawn, not a table), stated (no grid and no dimensions, only words that give the scale), frame (millimetres: the sheet's frame is two lines, so far apart), scale (100 for 1:100, when it is not to be the largest that fits), zones (letters and numbers along the sheet's border)
     heavy = how.get('weight', WALL)
     if how.get('pens') and type(c) is Canvas:
         in_pens(c, how['pens'])
@@ -396,6 +396,8 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
     # title block
     tx = W - 95 * mm
     c.setLineWidth(WALL); c.rect(10 * mm, 10 * mm, W - 20 * mm, H - 20 * mm); c.line(tx, 10 * mm, tx, H - 10 * mm)
+    if how.get('frame'):  # its two lines stand as far apart as those of a wall
+        c.setLineWidth(1.2 * WALL); c.rect(*(v * mm for v in (10 - how['frame'], 10 - how['frame'])), W - (20 - 2 * how['frame']) * mm, H - (20 - 2 * how['frame']) * mm)
     for i, (label, value) in enumerate((('PROJECT', b['name']), ('DRAWING', f"{lv['name']} plan"), ('SCALE', f'1:{scale} at A2'), ('SHEET', f'A-{101 + sheet}'),
                                         ('NOTE', 'A made-up building, drawn by Model Shop'), ('UNITS', f"Dimensions in {how.get('units', 'mm')}, levels in {'feet' if str(how.get('units')).startswith('ft') else 'm'}"))):
         y = H - 25 * mm - i * 16 * mm

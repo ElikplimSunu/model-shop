@@ -198,6 +198,7 @@ def by_sums(page, box, words):
 
 
 RATIO = re.compile(r'(?<!\d)(?<!\d[:.])1\s?:\s?(10|20|25|30|40|50|60|75|80|100|120|125|150|175|200|250|300|400|500|750|1000)(?![\d:.])')
+FADED = re.compile(r'(\bscales?\W{0,3}1)[\s.;,-]{1,3}(20|25|50|75|100|125|150|200|250|500)(?![\d:./"\'])', re.I)  # the two dots are the first thing a scan loses
 INCHES = re.compile(r"""(?<![\d/])(?:(\d{1,2})[ -])?(\d{1,2})(?:/(\d{1,2}))?\s?"\s?=\s?(\d{1,3})\s?'(?:\s?-?\s?0\s?")?""")  # 1/8" = 1'-0", 1 1/2" = 1'-0", 1" = 20'
 SHEETS = {'A0': 1189, 'A1': 841, 'A2': 594, 'A3': 420, 'A4': 297}  # the long side, mm
 
@@ -209,6 +210,7 @@ def written(page, lines, near):
     found = []
     for t in lines:
         text = re.sub(r"''|[\u2033\u201d\u201c\u02ba]", '"', re.sub(r'[\u2032\u2019\u2018\u02b9\u00b4`]', "'", t['text']))
+        text = FADED.sub(r'\1:\2', text)
         gap = max(near['x0'] - t['x1'], t['x0'] - near['x1'], 0) + max(near['top'] - t['bottom'], t['top'] - near['bottom'], 0)
         by = gap < 4 * max(near['size'], t['size'])
         m, inch = RATIO.search(text), INCHES.search(text)

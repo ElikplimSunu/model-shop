@@ -51,7 +51,7 @@ for f in json.loads(made.stdout):
     assert not audit.errors and not audit.fixes, (where, audit.errors, audit.fixes)
     assert doc.units == ezdxf.units.M, 'Revit takes a drawing without a unit for inches'
     space = doc.modelspace()
-    rings = lambda layer: [Polygon([v[:2] for v in e]) for e in space.query(f'LWPOLYLINE[layer=="{layer}"]') if e.closed]
+    rings = lambda layer: [Polygon([v.dxf.location.vec2 for v in e.vertices]) for e in space.query(f'POLYLINE[layer=="{layer}"]') if e.is_closed]
     texts = lambda layer: [decode_dxf_unicode(e.dxf.text) for e in space.query(f'TEXT[layer=="{layer}"]')]
     outer, holes = [mend(r) for r in rings('ROOM-OUTLINE')], rings('ROOM-HOLE')
     assert len(outer) == len(f['rooms']) > 0, where

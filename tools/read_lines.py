@@ -441,21 +441,30 @@ def gaps(a, b, t, segs):
     return out
 
 
-def bridges(walls, doors, segs):
-    """The stretches between two pieces of one wall where a window's line or a door is drawn: [(a, b, thickness, the two pieces, is it a door)]."""
-    out = []
+def bridges(walls, doors, segs, known=None):
+    """The stretches between two pieces of one wall where a window's line or a door is drawn: [(a, b, thickness, the two pieces, is it a door)].
+    known: what was found between pairs of pieces before, for who asks again after joining two of them."""
+    out, known = [], {} if known is None else known
+    E = np.array([[*w[0], *w[1]] for w in walls], float).reshape(-1, 2, 2)
+    way = np.arctan2(*(E[:, 1] - E[:, 0]).T[::-1])
     for i, v in enumerate(walls):
         L = math.dist(v[0], v[1])
         u = ((v[1][0] - v[0][0]) / L, (v[1][1] - v[0][1]) / L)
         along = lambda p: (p[0] - v[0][0]) * u[0] + (p[1] - v[0][1]) * u[1]
         side = lambda p: (p[1] - v[0][1]) * u[0] - (p[0] - v[0][0]) * u[1]
         off = lambda p: abs(side(p))
-        ahead = [(min(along(w[0]), along(w[1])), j) for j, w in enumerate(walls) if j != i and turn(*v[:2], *w[:2]) < 0.03 and max(off(w[0]), off(w[1])) < 0.08]
-        ahead = [(s, j) for s, j in ahead if 0 < s - L <= OPEN]
-        if not ahead:
+        D = E - v[0]
+        first = (D[:, :, 0] * u[0] + D[:, :, 1] * u[1]).min(1)
+        ahead = (abs(np.sin(way - way[i])) < 0.03) & (abs(D[:, :, 1] * u[0] - D[:, :, 0] * u[1]).max(1) < 0.08) & (first > L) & (first <= L + OPEN)
+        ahead[i] = False
+        if not ahead.any():
             continue
-        s, j = min(ahead)
-        w = walls[j]
+        j = int(np.argmin(np.where(ahead, first, np.inf)))
+        s, w = float(first[j]), walls[j]
+        pair = (*v[0], *v[1], v[2], *w[0], *w[1], w[2])
+        if pair in known:
+            out += [(*known[pair][:3], i, j, known[pair][3])] if known[pair] else []
+            continue
         gap, t = s - L, max(v[2], w[2])
         shut = any(off(d[0]) < 0.35 and off(d[1]) < 0.35 and min(map(along, d[:2])) > L - 0.3 and max(map(along, d[:2])) < s + 0.3 and math.dist(*d[:2]) > 0.4 * gap for d in doors)
         lies = {}  # lines in one line count together: posts may break the glass
@@ -467,16 +476,16 @@ def bridges(walls, doors, segs):
         face = seen_from(at0(L - 0.5), at0(s + 0.5), segs, t)[1] if gap >= GAP[0] else []
         goes_on = lambda lo, hi: hi - lo < 0.1 or sum(max(0, min(hi, z) - max(lo, a)) for a, z in face) >= 0.8 * (hi - lo)  # up to the door one face may stand alone, where another wall meets the other
         cut = any(s0 > 0.4 and s1 < gap + 0.6 and goes_on(0.5, s0) and goes_on(s1, gap + 0.5) for s0, s1 in (gaps(at0(L - 0.5), at0(s + 0.5), t, segs) if face else []))
-        if shut or drawn or cut:
-            at = lambda x: (v[0][0] + u[0] * x, v[0][1] + u[1] * x)
-            out.append((at(L), at(s), t, i, j, shut or cut))
+        known[pair] = (at0(L), at0(s), t, shut or cut) if shut or drawn or cut else None
+        if known[pair]:
+            out.append((*known[pair][:3], i, j, shut or cut))
     return out
 
 
 def carried(walls, doors, segs):
     """A wall with a wide door in it is drawn as two: here they are one again, since a door needs a wall to stand in."""
-    walls = list(walls)
-    while join := next((b for b in bridges(walls, doors, segs) if b[5] and abs(walls[b[3]][2] - walls[b[4]][2]) < 0.05), None):
+    walls, known = list(walls), {}
+    while join := next((b for b in bridges(walls, doors, segs, known) if b[5] and abs(walls[b[3]][2] - walls[b[4]][2]) < 0.05), None):
         v, w = walls[join[3]], walls[join[4]]
         ends = max(((p, q) for p in v[:2] for q in w[:2]), key=lambda e: math.dist(*e))
         walls = [x for k, x in enumerate(walls) if k not in join[3:5]] + [[list(ends[0]), list(ends[1]), max(v[2], w[2])]]

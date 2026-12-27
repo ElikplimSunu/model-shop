@@ -85,7 +85,7 @@ test('the outline files hold the rooms in metres, and a strange name cannot brea
   const dxf = toDxf(clinic, lv, 'faces').split('\n');
   expect(dxf.filter((l) => l === 'EOF')).toHaveLength(1); // only its own ending
   expect(dxf).toContain('Caf\\U+00E9 0 EOF');
-  expect(dxf.filter((l) => l === 'LWPOLYLINE')).toHaveLength(9);
+  expect(dxf.filter((l) => l === 'POLYLINE')).toHaveLength(9);
   expect(dxf.join(' ')).toContain('$INSUNITS 70 6 '); // metres: a program that is told no unit takes them for inches
   const geo = JSON.parse(toGeoJson(clinic, lv, 'centres'));
   expect(geo).toMatchObject({ units: 'metres', rooms_measured: 'to the middle of the walls' });

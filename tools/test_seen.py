@@ -30,13 +30,15 @@ def read(how, change=None, misread=None):
         draw_building.draw(json.loads(json.dumps(CLINIC)), job.dir / 'input.pdf', None if not how else [], how)
         if change:
             change(job.dir / 'input.pdf')
+        look = see_text.look
         if misread:
-            look = see_text.look
             see_text.look = misread(look)
         try:
             rd.run(job, argparse.Namespace(boxes=None, only=None, stop_after=None, yes=True, cap=0, lines=True))
         except rd.Stop as e:
             return str(e), job.s, None
+        finally:
+            see_text.look = look  # the next case may run in this process
         return json.loads((job.dir / 'building.json').read_text()), job.s, [{k: f[k] for k in ('name', 'gx', 'gy', 'ppm', 'level')} for f in job.kept('steps.json')['floors']]
 
 
@@ -63,6 +65,7 @@ def middle_bay(look):  # the second of the three 6000s across is taken for an 80
 CASES = {
     'text': ({},), 'outlines': ({'outlined': True},), 'outlines, pages on their side': ({'outlined': True}, on_its_side),
     'one bay misread': ({'outlined': True}, None, middle_bay),
+    'no grid, no dimensions': ({'outlined': True, 'stated': True, 'frame': 3},),
 }
 
 if __name__ == '__main__':
@@ -87,6 +90,13 @@ if __name__ == '__main__':
             worst = max(worst, *off)
         assert all(any('read from their shapes' in d for d in f['doubts']) for f in s['floors']), f'{n}: the page does not say that the words were read from shapes'
         print(f'ok  {n}: the same building, grid and scale as from text, everything within {worst * 100:.1f} cm')
+    b, s, _ = got['no grid, no dimensions']  # only words say how large it is, and round each sheet runs a frame of two lines that are a wall's thickness apart
+    assert not isinstance(b, str), b
+    for t, lv in zip(plain['levels'], b['levels'], strict=True):
+        size = lambda v: [max(p[k] for p in v['outline']) - min(p[k] for p in v['outline']) for k in (0, 1)]
+        assert all(abs(p - q) < 0.03 for p, q in zip(size(t), size(lv))) and (len(lv['walls']), len(lv['openings'])) == (len(t['walls']), len(t['openings'])), (size(lv), len(lv['walls']), len(lv['openings']))
+    assert '1:50' in s['warning'], s['warning']
+    print('ok  a scale that is only written, on sheets with a double frame: the same walls, doors and windows, and the page says that nothing was there to check the scale by')
     why, s, _ = got['one bay misread']
     assert '6000 + 8000 + 6000 does not come to the 18000 written beside it' in why, why
     print('ok  a number misread:', why)

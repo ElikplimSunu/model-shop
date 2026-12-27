@@ -298,11 +298,40 @@ def runs(words, along, across):
     return out
 
 
+def paper(page):
+    """The part of a sheet that is drawn on: inside its printed frame, whose two lines pass for a wall round everything. A frame runs along
+    at least three sides of the sheet, near its edge and nearly as long as it, with next to no words beyond it: a building has its title there."""
+    size, whole = (page.width, page.height), [0, 0, page.width, page.height]
+    lines = [(a[0], -a[1], b[0], -b[1]) for a, b, *_ in pdf_walls.strokes(page, whole, 0, 0, 1, colours=lambda c: True)]
+    out, sides = list(whole), 0
+    for side in range(4):  # left, top, right, bottom
+        k, far = side % 2, side > 1
+        off = lambda v: size[k] - v if far else v  # how far in from this edge
+        said = sorted(off((c['x0'] + c['x1']) / 2 if k == 0 else (c['top'] + c['bottom']) / 2) for c in page.chars)
+        rows = {}
+        for l in lines:
+            if abs(l[k] - l[k + 2]) < 0.004 * size[1 - k] and off(l[k]) < 0.1 * size[k]:
+                rows.setdefault(round(off(l[k]) / 3), []).append(l)
+        edge = None
+        for at in sorted(rows):
+            near = sorted(sorted((l[1 - k], l[3 - k])) for d in (0, 1) for l in rows.get(at + d, ()))
+            long, end = 0, 0
+            for a, z in near:
+                long, end = long + max(0, z - max(a, end)), max(end, z)
+            deep = max(off(l[j]) for l in rows[at] for j in (k, k + 2)) + 2
+            if long > 0.8 * size[1 - k] and (edge is None or deep - edge < 0.03 * size[k]) and sum(v < deep for v in said) <= 0.02 * len(said):
+                edge = deep
+        if edge:
+            sides += 1
+            out[side] = size[k] - edge if far else edge
+    return out if sides >= 3 else whole
+
+
 def beside(here, page):
     """The box of each plan on a page: what `here` says of it, and a margin for what is drawn past that, but not into the plan beside it."""
-    out = []
+    out, whole = [], paper(page) if here else None
     for h in here:
-        box, pad = [0, 0, page.width, page.height], 0.15 * max(h[2] - h[0], h[3] - h[1])
+        box, pad = list(whole), 0.15 * max(h[2] - h[0], h[3] - h[1])
         for k in range(4):
             far = h[k] - pad if k < 2 else h[k] + pad
             for o in here:
@@ -361,7 +390,7 @@ def plans_on(page, words, titles):
 def bare_plans_on(page, words, titles):
     """The plans of a page with no grid: where pairs of lines make walls that hang together, each under the title nearest to it."""
     import read_lines
-    whole = [0, 0, page.width, page.height]
+    whole = paper(page)
     size = scale.by_lines(page, whole, words) or (scale.by_sums(page, whole, words) or [None])[0]
     if not size:
         lines = lines_of(page)
@@ -370,11 +399,15 @@ def bare_plans_on(page, words, titles):
         return []
     k = size[0]
     here = [[x0 * k, -y1 * k, x1 * k, -y0 * k] for x0, y0, x1, y1 in read_lines.clusters(page, whole, k)]
+    large = lambda h: (h[2] - h[0]) * (h[3] - h[1])
     boxes, out = beside(here, page), []
+    big = [h for h in here if large(h) > 0.05 * max(map(large, here))]  # letters drawn as lines, in a title block, hang together like walls
     for t in titles:
-        near = min((h for h in here if gap(h, t) < 0.6 * (h[3] - h[1])), key=lambda h: gap(h, t), default=None)
+        near = min((h for h in big if gap(h, t) < 0.6 * (h[3] - h[1])), key=lambda h: gap(h, t), default=None)
         if near and not any(near is h for _, h in out):
             out.append((t, near))
+    if not out and titles and all(same_storey(t['text'], titles[0]['text'], []) for t in titles):  # its name stands only in the title block, far from the plan
+        out = [(max(titles, key=lambda t: t['size']), max(big, key=large))] if big else []
     return [(t, boxes[here.index(h)]) for t, h in out]
 
 
