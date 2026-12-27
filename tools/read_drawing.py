@@ -800,14 +800,33 @@ def see(job, pages, scan):
     if pages > MAX_SEEN:
         raise Stop(f'no page of this PDF has its dimension numbers stored as text, and with {pages} pages it is too long to read them from their shapes '
                    f'(at most {MAX_SEEN}). Nothing was charged. Send the floor plans alone, or export the set again with its text as text')
-    job.log(f'No page has its numbers as text, so the words of its {pages} page(s) are read from their shapes, on this computer: some 10 seconds a page')
+    job.log(f'No page has its numbers as text, so the words of its {pages} page(s) are read from their shapes, on this computer: 10 seconds a page, or up to two minutes for a big sheet that is a picture')
     tmp = job.dir / 'seen.tmp'
+    import resource
+    most, used, began = resource.getrlimit(resource.RLIMIT_CPU)[0], time.process_time(), time.monotonic()
+
+    def in_time(i):
+        """Says so early when the work of the pages so far, for all of them, comes to more than one file is given (tools/shut_in.py)."""
+        spent = time.process_time()
+        if most != resource.RLIM_INFINITY and spent + (spent - used) / (i + 1) * (pages - i - 1) > most * (1.5 if i < 3 else 1):  # the first few may be the heavy ones
+            each = (time.monotonic() - began) / (i + 1)
+            raise Stop(f'its words have to be read from their shapes, and at some {each:.0f} seconds a page all {pages} pages would take about {max(1, round(each * pages / 60))} minutes, '
+                       'more than one file is given. Nothing was charged. Send the floor plans alone')
+
+    def scanned(i, n, k, turned):
+        job.log(f'Page {i + 1} of {pages}: turned by {turned:.1f} degrees, {n} words, {k} lines')
+        in_time(i)
+
+    def seen(i, n):
+        job.log(f'Page {i + 1} of {pages}: {n} words')
+        if not scan:  # a scan's pages are done by now, and their words only written in
+            in_time(i)
     with PDFIUM:
         if scan:
             import scans  # tools/scans.py
-            scans.redraw(the_pdf(job), tmp, note=lambda i, n, k, turned: job.log(f'Page {i + 1} of {pages}: turned by {turned:.1f} degrees, {n} words, {k} lines'))
+            scans.redraw(the_pdf(job), tmp, note=scanned)
         else:
-            see_text.add_text(the_pdf(job), tmp, note=lambda i, n: job.log(f'Page {i + 1} of {pages}: {n} words'))
+            see_text.add_text(the_pdf(job), tmp, note=seen)
     if text_check(tmp) < 3:
         tmp.unlink()
         raise Stop('no page of this PDF has its dimension numbers stored as text, and none could be read from its shapes either, so no floor can be measured. '

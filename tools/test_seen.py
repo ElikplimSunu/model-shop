@@ -101,6 +101,21 @@ if __name__ == '__main__':
     assert '6000 + 8000 + 6000 does not come to the 18000 written beside it' in why, why
     print('ok  a number misread:', why)
 
+    # a set of which every page takes 100 seconds of work is told so after a page or two, not when the time one file is given runs out
+    import resource, time
+    clock, (real, add, limit) = iter(range(0, 10 ** 6, 100)), (time.process_time, see_text.add_text, resource.getrlimit)
+    time.process_time, resource.getrlimit = lambda: next(clock), lambda _: (1200, 1205)
+    done = []
+    see_text.add_text = lambda path, out, note: [(note(i, 50), done.append(i)) for i in range(33)]
+    try:
+        rd.see(rd.Job(Path(tempfile.mkdtemp()), cap=0), 33, False)
+        raise AssertionError('a set that takes an hour was begun')
+    except rd.Stop as e:
+        assert len(done) < 2 and 'all 33 pages' in str(e), (done, e)
+    finally:
+        time.process_time, see_text.add_text, resource.getrlimit = real, add, limit
+    print('ok  a set too long to read from its shapes is told so after its first pages')
+
     # the sum itself, on a row of three bays of 5, 6 and 7 m at 10 points per metre
     gx, page = {'A': 0, 'B': 50, 'C': 110, 'D': 180}, type('Page', (), {})()
     scale.measured = lambda *_: []

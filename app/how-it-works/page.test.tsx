@@ -25,7 +25,7 @@ test('every number in the page\'s text is backed by the README', () => {
     '1': /1 is perfect/, '0': /from 0 \(nothing matches\)/,
     '1.00': /0\.97 on 36 benchmark drawings of floors it had never been given, against 1\.00/, '200': /200 dots per inch/,
     '$0.50': /About \$0\.50 a floor/, '12': /A whole 12-floor drawing set \| 11 minutes, \$5\.91/, '11': /11 minutes, \$5\.91/, '0.94': /today those ten score 0\.94/, '0.97': /0\.97 on 36 benchmark drawings/,
-    '0.87': /\| No floor plan found \| 0\.87 and 0\.90 \|/, '0.90': /0\.87 and 0\.90/, '0.29': /\| No floor plan found \| 0\.29 and 0\.59 \|/, '0.59': /0\.29 and 0\.59 on the two floors of the only real drawing we have that is nothing but a picture/,
+    '0.89': /\| No floor plan found \| 0\.89 and 0\.90 \|/, '0.90': /0\.89 and 0\.90/, '0.29': /\| No floor plan found \| 0\.29 and 0\.69 \|/, '0.69': /0\.29 and 0\.69 on the two floors of the only real drawing we have that is nothing but a picture/,
     '96': /were right \(96%\)/, '73': /marked in doubt \(73%\)/, '$5.91': /11 minutes, \$5\.91/,
   };
   const found = text.match(/\$?\d+(\.\d+)?/g)!;
