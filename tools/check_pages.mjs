@@ -131,10 +131,10 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
   const w = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: still ? 'reduce' : 'no-preference', hasTouch: size === 'phone', acceptDownloads: true });
   // 3D without a graphics card is slow, so the page draws five times a second here, not sixty
   await w.addInitScript(slow);
-  const p = await w.newPage(), errors = [], start = Date.now(), took = () => `${Math.round((Date.now() - start) / 1000)} s`;
+  const p = await w.newPage(), errors = [], heard = [], start = Date.now(), took = () => `${Math.round((Date.now() - start) / 1000)} s`;
   p.setDefaultTimeout(90_000);
   p.on('pageerror', (e) => errors.push(e.message));
-  p.on('console', (m) => { if (m.type() === 'error') errors.push(`${m.text()} ${m.location().url}`); });
+  p.on('console', (m) => { heard.push(`${took()} ${m.type()}: ${m.text().slice(0, 200)}`); if (m.type() === 'error') errors.push(`${m.text()} ${m.location().url}`); });
   p.on('request', (r) => { if (r.method() === 'DELETE') gone.add(new URL(r.url()).searchParams.get('id')); });
   p.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
   const button = (n) => p.getByRole('button', { name: n, exact: typeof n === 'string' });
@@ -149,8 +149,9 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
     failed++;
     mkdirSync(path.join(ROOT, 'test-results'), { recursive: true });
     const shot = path.join('test-results', `${name.replace(/\W+/g, '-')}.png`);
-    await p.screenshot({ path: path.join(ROOT, shot) }).catch(() => {});
-    console.log(`FAILED  ${name} after ${took()} (${shot})\n${e.message}\n${wrong().slice(0, 5).join('\n')}`);
+    const said = await Promise.race([p.evaluate(() => `The page says: ${[...document.querySelectorAll('h1, h2, h3, [role=alert], [role=status], [aria-selected=true]')].map((x) => x.textContent.trim().slice(0, 60)).join(' | ')}`), p.waitForTimeout(5000).then(() => 'The page no longer answers.')]).catch((x) => x.message);
+    await p.screenshot({ path: path.join(ROOT, shot), timeout: 5000 }).catch(() => {});
+    console.log(`FAILED  ${name} after ${took()} (${shot})\n${e.message}\n${wrong().slice(0, 5).join('\n')}\n${said}\n${heard.slice(-6).join('\n')}`);
   }
   await w.close();
 }
