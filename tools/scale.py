@@ -1,8 +1,9 @@
 """The scale of a floor plan, from the dimensions written on it (used by tools/read_drawing.py).
 
-Two ways, each on its own: a number centred between two neighbouring grid lines, and a number on a dimension line, whose two
-ends say what it measures, be it walls, openings or grid lines. Numbers are read in millimetres, centimetres, metres, or feet and inches.
-Where a plan has neither, there is the scale written under it, which is right only as long as the sheet was never printed at another size.
+Three ways, each on its own: a number centred between two neighbouring grid lines, a number on a dimension line, whose two
+ends say what it measures, be it walls, openings or grid lines, and the scale bar in the corner of the sheet, which stays true however large
+the sheet is printed. Numbers are read in millimetres, centimetres, metres, or feet and inches.
+Where a plan has none of them, there is the scale written under it, which is right only as long as the sheet was never printed at another size.
 """
 import re
 import statistics
@@ -43,9 +44,22 @@ def feet(text):
     return ((ft or 0) * 12 + inches) * 0.0254
 
 
-def lengths(words):
+HAND = re.compile(r"""\D?(\d{1,3})\s?[^\dA-Za-z\s/]{1,3}\s?(\d{1,2})(?:[\s-]*(?:(\d)/([248]|16)|(%)))?[^\dA-Za-z]{0,2}""")
+
+
+def hand(text):
+    """A length in feet and inches whose marks were misread, as metres, or None: 13'-10" lettered by hand comes as 13-10, 13: 10 or 13°. 10#.
+    A percent sign is a fraction that was not made out, taken for a half. Good only for asking whether it agrees with a scale that is known."""
+    m = HAND.fullmatch(re.sub(r'\s+', ' ', text.strip()))
+    if not m or int(m.group(2)) >= 12:
+        return None
+    ft, inch, a, b, lost = m.groups()
+    return (int(ft) * 12 + int(inch) + (int(a) / int(b) if b else 0.5 if lost else 0)) * 0.0254
+
+
+def lengths(words, loose=False):
     """Every upright word that is a length: [(word, number, metres)]. metres is None for a plain number, whose unit is not written.
-    Feet and inches come as up to five words on one line (12' - 6 1/2"), given back as one."""
+    Feet and inches come as up to five words on one line (12' - 6 1/2"), given back as one. `loose`: also what `hand` makes out."""
     up = sorted((w for w in words if w['upright']), key=lambda w: (round(w['top']), w['x0']))
     out, used = [], set()
     if any(re.search('[\'"\u2032\u2033\u2019\u201d]', w['text']) for w in up):
@@ -68,6 +82,11 @@ def lengths(words):
                 m, row = best
                 used.update(row)
                 out.append(({**w, 'x1': up[row[-1]]['x1'], 'bottom': max(up[k]['bottom'] for k in row), 'text': ' '.join(up[k]['text'] for k in row)}, m, m))
+    if loose:
+        for i, w in enumerate(up):
+            if i not in used and (m := hand(w['text'])):
+                used.add(i)
+                out.append((w, m, m))
     for i, w in enumerate(up):
         if i not in used and NUMBER.fullmatch(w['text']):
             v = float(w['text'].replace(',', ''))
@@ -114,11 +133,11 @@ def by_lines(page, box, words):
     return got if got and got[1] >= 3 and got[1] * 2 >= len(found) else None
 
 
-def measured(page, box, words, every=False):
+def measured(page, box, words, every=False, loose=False):
     """Every number standing over the middle of its own dimension line: [(left end, right end, height of the line, number, metres or None, text)].
     What crosses the line, or where it ends, is where the dimension stops; the nearest on each side have to be equally far.
-    every: all the pairs of ends that are equally far, for by_sums to choose from."""
-    nums = lengths(words)
+    every: all the pairs of ends that are equally far, for by_sums to choose from. loose: numbers with misread marks too."""
+    nums = lengths(words, loose)
     if not nums:
         return []
     flat, cross = {}, []
@@ -197,10 +216,157 @@ def by_sums(page, box, words):
     return None
 
 
+UNIT = {0.3048: re.compile(r"\bfee|fe?et\b|foot|\bft\b|\d ?f[a-z]?\b|\d'", re.I), 1: re.compile(r'met(er|re)|metric|\bm(ts|trs?)?\b|\d ?m(ts|trs?)?\b', re.I)}
+TICK = re.compile(r"[,.]?([\dOoIl]{1,3})(?: ?([Mm]|[Ff][Tt]?|')\.?)?")
+GLUED = re.compile(r'0?1?2?3?4?5?6?7?8?9?')  # 2345 over four ticks close together is read as one word
+
+
+def bars(page, words):
+    """The scale bars of a sheet: [(points for one of its unit, metres in that unit or None, its numbers, the box of them)], the longest first.
+    Three or more numbers in a row that stand as far apart as they say, with a line drawn all along them. That they fall into place shows that they were
+    read right. Where the nought is not among them, their unit has to stand by them, or they might be the names of columns. Each number stands over a
+    tick, so the ticks are measured and not the numbers."""
+    flat, up, rows, out = {}, [], [], []
+    lone = [(w, int(m.group(1).translate(str.maketrans('OoIl', '0011')))) for w in words if w['upright'] and (m := TICK.fullmatch(w['text']))]
+    for w in [w for w, v in lone if v > 9 and GLUED.fullmatch(w['text'])] + [w for w in words if w['upright'] and len(w['text']) > 3 and GLUED.fullmatch(w['text'])]:
+        each = (w['x1'] - w['x0']) / len(w['text'])
+        lone += [({**w, 'text': c, 'x0': w['x0'] + k * each, 'x1': w['x0'] + (k + 1) * each}, int(c)) for k, c in enumerate(w['text'])]
+    for w, v in sorted(lone, key=lambda q: centre(q[0])[1]):
+        row = next((r for r in rows if abs(centre(r[-1][0])[1] - centre(w)[1]) < 0.4 * w['size'] and 0.6 < r[-1][0]['size'] / w['size'] < 1.6), None)
+        row.append((w, v)) if row else rows.append([(w, v)])
+    rows = [r for r in rows if len({v for _, v in r}) >= 3]
+    if not rows:
+        return []
+    for (ax, ay), (bx, by), *_ in pdf_walls.strokes(page, [0, 0, page.width, page.height], 0, 0, 1, colours=lambda c: True):
+        if abs(ay - by) < 0.02 * abs(ax - bx) + 0.3:
+            flat.setdefault(round(-(ay + by) / 2), []).append((min(ax, bx), max(ax, bx)))
+        elif abs(ax - bx) < 0.3 and abs(ay - by) < 60:
+            up.append((ax, -max(ay, by), -min(ay, by)))
+    for row in rows:
+        best = None
+        for z, first in row:
+            for w, v in row:
+                step = (centre(w)[0] - centre(z)[0]) / (v - first) if v > first else 0
+                if step <= 0:
+                    continue
+                near = min(0.7 * w['size'], 0.35 * step)
+                hits = {}
+                for u, n in row:
+                    off = abs(centre(u)[0] - centre(z)[0] - (n - first) * step)
+                    if off <= near and off < hits.get(n, (99,))[0]:
+                        hits[n] = off, u
+                rank = len(hits), -sum(o for o, _ in hits.values())
+                if best is None or rank > best[0]:
+                    best = rank, {n: u for n, (_, u) in hits.items()}
+        if not best or len(best[1]) < 3:
+            continue
+        hits = best[1]
+        least, most, size = min(hits), max(hits), statistics.median(u['size'] for u in hits.values())
+        a, b, top, low = centre(hits[least])[0], centre(hits[most])[0], min(u['top'] for u in hits.values()), max(u['bottom'] for u in hits.values())
+        rows_near = range(round(top - 2.5 * size), round(low + 2.5 * size) + 1)
+        under = sorted((max(x0, a), min(x1, b)) for y in rows_near for x0, x1 in flat.get(y, []) if x1 > a and x0 < b)
+        drawn, at = 0, a
+        for x0, x1 in under:
+            drawn, at = drawn + max(0, x1 - max(x0, at)), max(at, x1)
+        if drawn < 0.8 * (b - a):
+            continue
+        bar = [y for y in rows_near if sum(min(x1, b) - max(x0, a) for x0, x1 in flat.get(y, []) if x1 > a and x0 < b and x1 - x0 > 0.9 * size) > 0.25 * (b - a)]  # the lines of the bar, not of the letters by it
+        ticks, tips = [x for x, y0, y1 in up if any(y0 - 1.5 <= y <= y1 + 1.5 for y in bar)], [x for y in bar for q in flat.get(y, []) for x in q]
+        spots, sure = [(n, centre(u)[0]) for n, u in hits.items()], (0,)
+        beside = {n: [(x, k) for k, xs in ((0, ticks), (1, tips)) for x in xs if abs(x - centre(u)[0]) < 0.8 * size] for n, u in hits.items()}  # an upright line says more than where a level one ends
+        for x0, _ in set(beside[least]):  # over which tick each stands: the choice of both ends that has ticks for most of the others too
+            for x1, _ in set(beside[most]):
+                step = (x1 - x0) / (most - least)
+                there = [(n, *min((abs(x - x0 - (n - least) * step) + k, x, k) for x, k in xs)) for n, xs in beside.items() if xs]
+                there = [q for q in there if q[1] - q[3] < max(1, 0.03 * step)]
+                aside = [centre(hits[n])[0] - x for n, _, x, _ in there]  # numbers may all stand a little to one side
+                rank = len(there), -max(aside) + min(aside) - sum(q[1] for q in there)
+                if len(there) >= 3 and rank > sure:
+                    spots, sure = [(n, x) for n, _, x, _ in there], rank
+        slope = float(np.polyfit(*zip(*spots), 1)[0])
+        about = ' '.join(w['text'] for w in words if a - 6 * size < centre(w)[0] < b + 12 * size and top - 3.5 * size < centre(w)[1] < low + 5 * size)
+        level = ' '.join(w['text'] for w in words if a - 25 * size < centre(w)[0] < b + 12 * size and top - 0.8 * size < centre(w)[1] < low + 2.5 * size)
+        said = next((s for t in (level, about) for s in [[k for k, r in UNIT.items() if r.search(t)]] if len(s) == 1), [None])[0]
+        for text in (level, about):  # the scale in words beside it is exact, and the bar shows that the sheet still has its size
+            for m in [*RATIO.finditer(clean(text)), *INCHES.finditer(clean(text))]:
+                if (ppm := in_words(m)) and (fits := [u for u in ((said,) if said else (0.3048, 1)) if abs(slope / u / ppm - 1) < 0.06]):
+                    slope, said = ppm * fits[0], fits[0]
+        if least and not said or not any(r.search(level) for r in UNIT.values()) and re.search(r'\bcm\b', ' '.join(w['text'] for w in words if a - 25 * size < centre(w)[0] < b + 12 * size and top - size < centre(w)[1] < low + size), re.I):  # centimetres are those of the paper
+            continue
+        out.append((slope, said, sorted(n for n, _ in spots), [a, top, b, low]))
+    for i, (k, unit, *_) in enumerate(out):  # one in feet and one in metres stand together on many a sheet: a metre is 3.28 feet, whatever the words say
+        for j, (m, other, *_) in enumerate(out):
+            if abs(m / k * 0.3048 - 1) < 0.03 and abs(centre_of(out[i][3])[0] - centre_of(out[j][3])[0]) < 0.3 * page.width:
+                out[i], out[j] = (k, 0.3048, *out[i][2:]), (m, 1, *out[j][2:])
+    return sorted(out, key=lambda b: b[3][0] - b[3][2])
+
+
+def centre_of(box):
+    return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+
+def by_bar(page, box, words, all_words=None, near=None):
+    """The scale from the scale bar of a sheet: ((points per metre, how many numbers say so, unit), the bar in words), or None.
+    `words` are the plan's own, `all_words` those of the whole sheet, since the bar stands in a corner of it. Where the sheet has bars of several scales,
+    the plan's own is the one that the numbers on its dimension lines agree with, or the one nearest to its title, `near`."""
+    spans = [(x1 - x0, v if m is None else m, m, text) for x0, x1, _, v, m, text in measured(page, box, words, loose=True)]
+
+    def agree(ppm):
+        return {text: gap / v * u for gap, v, m, text in spans for u in ((1,) if m is not None else (1000, 100, 1)) if abs(gap / v * u / ppm - 1) < 0.025}
+    known = []
+    for k, unit, nums, b in bars(page, all_words or words):
+        if not unit:  # its unit could not be read: the one that the dimensions agree with
+            fits = {u: len(agree(k / u)) for u in (0.3048, 1)}
+            unit = max(fits, key=fits.get)
+            if fits[unit] < 3 or min(fits.values()) * 2 > fits[unit]:
+                continue
+        known.append((k / unit, unit, nums, b))
+    if not known:
+        return None
+    apart = []
+    for q in known:
+        if not any(abs(q[0] / a[0] - 1) < 0.03 for a in apart):
+            apart.append(q)
+    said = [(len(agree(q[0])), q) for q in apart]
+    if len(apart) > 1:
+        said.sort(key=lambda s: -s[0])
+        if said[0][0] < 3 or said[1][0] * 2 > said[0][0]:
+            if not near:
+                return None
+            far = lambda q: max(q[3][0] - near['x1'], near['x0'] - q[3][2], 0) + max(q[3][1] - near['bottom'], near['top'] - q[3][3], 0)
+            apart.sort(key=far)
+            if far(apart[0]) * 2 > far(apart[1]):
+                return None
+            said = [(len(agree(apart[0][0])), apart[0])]
+    ppm, unit, nums, _ = said[0][1]
+    own = agree(ppm)
+    name = 'feet' if unit != 1 else 'metres'
+    how = f"the scale bar on the sheet, {', '.join(map(str, nums))} {name}"
+    if len(own) >= 3:  # its dimensions measure a longer stretch than the bar does, so they say it more exactly
+        return (statistics.median(own.values()), len(own), 'feet and inches' if unit != 1 else 'metres'), how
+    return (ppm, len(nums), name), how
+
+
 RATIO = re.compile(r'(?<!\d)(?<!\d[:.])1\s?:\s?(10|20|25|30|40|50|60|75|80|100|120|125|150|175|200|250|300|400|500|750|1000)(?![\d:.])')
 FADED = re.compile(r'(\bscales?\W{0,3}1)[\s.;,-]{1,3}(20|25|50|75|100|125|150|200|250|500)(?![\d:./"\'])', re.I)  # the two dots are the first thing a scan loses
-INCHES = re.compile(r"""(?<![\d/])(?:(\d{1,2})[ -])?(\d{1,2})(?:/(\d{1,2}))?\s?"\s?=\s?(\d{1,3})\s?'(?:\s?-?\s?0\s?")?""")  # 1/8" = 1'-0", 1 1/2" = 1'-0", 1" = 20'
+INCHES = re.compile(r"""(?<![\d/])(?:(\d{1,2})[ -])?(\d{1,2})(?:/(\d{1,2}))?\s?(?:"|in(?:ch(?:es)?)?\b\.?)\s?=\s?(\d{1,3})\s?(?:'(?:\s?-?\s?0\s?")?|(?:foot|feet|ft)\b)""", re.I)  # 1/8" = 1'-0", 1 1/2" = 1'-0", 1" = 20', 1/4 inch = 1 foot
 SHEETS = {'A0': 1189, 'A1': 841, 'A2': 594, 'A3': 420, 'A4': 297}  # the long side, mm
+
+
+def clean(text):
+    """A line of words with its feet and inch marks as they are typed, and what a scan makes of 1:100 and 1'-0" set right."""
+    text = re.sub(r"''|[\u2033\u201d\u201c\u02ba]", '"', re.sub(r'[\u2032\u2019\u2018\u02b9\u00b4`]', "'", text))
+    text = re.sub(r"""(= ?)[Il1]( ?'? ?-? ?)[Oo0]""", r"\g<1>1'-0", FADED.sub(r'\1:\2', text))
+    text = re.sub(r"""(?<![\d/])([13])(4|8|16|32)(?= ?" ?= ?1 ?')""", r'\1/\2', text)  # 18" = 1'-0": the stroke of a small 1/8 is lost
+    return re.sub(r"""(?<![\w/])[Il|](?= ?" ?=)""", '1', re.sub(r"""(" ?= ?)A(?= ?')""", r'\g<1>4', text))  # a 1 is lettered as a plain stroke, and an open 4 is taken for an A
+
+
+def in_words(m):
+    """Points per metre of a scale that RATIO or INCHES found in a line, or None."""
+    if m.re is RATIO:
+        return 72 / 0.0254 / int(m.group(1))
+    whole, a, b, feet_ = (int(g) if g else None for g in m.groups())
+    return None if b == 0 or whole and not b or not feet_ else 72 * ((whole or 0) + a / (b or 1)) / (feet_ * 0.3048)
 
 
 def written(page, lines, near):
@@ -209,20 +375,15 @@ def written(page, lines, near):
     Where the sheet states several, the plan's own is the one by its title, and without one there none is taken."""
     found = []
     for t in lines:
-        text = re.sub(r"''|[\u2033\u201d\u201c\u02ba]", '"', re.sub(r'[\u2032\u2019\u2018\u02b9\u00b4`]', "'", t['text']))
-        text = FADED.sub(r'\1:\2', text)
+        text = clean(t['text'])
         gap = max(near['x0'] - t['x1'], t['x0'] - near['x1'], 0) + max(near['top'] - t['bottom'], t['top'] - near['bottom'], 0)
         by = gap < 4 * max(near['size'], t['size'])
         m, inch = RATIO.search(text), INCHES.search(text)
         if not (m or inch) or not (re.search('scale', text, re.I) or by and re.fullmatch(r'[\s@().,-]*((at|A[0-4])[\s@().,-]*)*', text.replace((m or inch).group(0), ' '), re.I)):
             continue
-        if m:
-            ppm = 72 / 0.0254 / int(m.group(1))
-        else:
-            whole, a, b, feet_ = (int(g) if g else None for g in inch.groups())
-            if b == 0 or whole and not b or not feet_:
-                continue
-            ppm = 72 * ((whole or 0) + a / (b or 1)) / (feet_ * 0.3048)
+        ppm = in_words(m or inch)
+        if not ppm:
+            continue
         if m and (size := re.search(r'\bA([0-4])\b', text)):  # 1:100 at A1, on a PDF of another size
             ppm *= max(page.width, page.height) / 72 * 25.4 / SHEETS[f'A{size.group(1)}']
         found.append((by, ppm, (m or inch).group(0)))

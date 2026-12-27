@@ -254,7 +254,7 @@ def sort_pages(job, pdf, only):
 
 
 SHORT = r'\b(?:GF|[LU]GF|[1-9]\d?F|B[1-9]F?)(?=\b|plan)'  # GF PLAN, 1F PLAN, B1 PLAN, and 1FPLAN as it is read from shapes
-STOREY = re.compile(rf'^(?=.*(?:\b|\dF|GF|B\d)plans?\b)(?=.*(?:\b(?:floor|level|storey|story|basement|ground|mezzanine|attic|penthouse)\b|{SHORT}))(?!.*\b((roof|site)(?!\s*(and|&|/|\+))|ceiling|key|finish|finishes|foundation|framing|part|enlarged|detail|details)\b)', re.I)
+STOREY = re.compile(rf'^(?=.*(?:\b|\dF|GF|B\d)[pdr]lans?\b)(?=.*(?:(?:\b|first|second|third|fourth|fifth|ground|main|upper|lower)(?:floor|level|storey|story|basement|cellar|ground|mezzanine|attic|penthouse)\b|{SHORT}))(?!.*\b((roof|site)(?!\s*(and|&|/|\+))|ceiling|key|finish|finishes|foundation|framing|part|enlarged|detail|details)\b)', re.I)
 
 
 def same_storey(a, b, names):
@@ -303,28 +303,32 @@ def paper(page):
     at least three sides of the sheet, near its edge and nearly as long as it, with next to no words beyond it: a building has its title there."""
     size, whole = (page.width, page.height), [0, 0, page.width, page.height]
     lines = [(a[0], -a[1], b[0], -b[1]) for a, b, *_ in pdf_walls.strokes(page, whole, 0, 0, 1, colours=lambda c: True)]
-    out, sides = list(whole), 0
-    for side in range(4):  # left, top, right, bottom
-        k, far = side % 2, side > 1
-        off = lambda v: size[k] - v if far else v  # how far in from this edge
-        said = sorted(off((c['x0'] + c['x1']) / 2 if k == 0 else (c['top'] + c['bottom']) / 2) for c in page.chars)
-        rows = {}
-        for l in lines:
-            if abs(l[k] - l[k + 2]) < 0.004 * size[1 - k] and off(l[k]) < 0.1 * size[k]:
-                rows.setdefault(round(off(l[k]) / 3), []).append(l)
-        edge = None
-        for at in sorted(rows):
-            near = sorted(sorted((l[1 - k], l[3 - k])) for d in (0, 1) for l in rows.get(at + d, ()))
-            long, end = 0, 0
-            for a, z in near:
-                long, end = long + max(0, z - max(a, end)), max(end, z)
-            deep = max(off(l[j]) for l in rows[at] for j in (k, k + 2)) + 2
-            if long > 0.8 * size[1 - k] and (edge is None or deep - edge < 0.03 * size[k]) and sum(v < deep for v in said) <= 0.02 * len(said):
-                edge = deep
-        if edge:
-            sides += 1
-            out[side] = size[k] - edge if far else edge
-    return out if sides >= 3 else whole
+    # a survey's printed sheet has a wider margin to be bound by, with the printer's own small words in it: believed only when the frame goes all the way round
+    for margin, share, step, least in ((0.1, 0.02, 0.03, 3), (0.15, 0.12, 0.05, 4)):
+        out, sides = list(whole), 0
+        for side in range(4):  # left, top, right, bottom
+            k, far = side % 2, side > 1
+            off = lambda v: size[k] - v if far else v  # how far in from this edge
+            said = sorted(off((c['x0'] + c['x1']) / 2 if k == 0 else (c['top'] + c['bottom']) / 2) for c in page.chars)
+            rows = {}
+            for l in lines:
+                if abs(l[k] - l[k + 2]) < 0.004 * size[1 - k] and off(l[k]) < margin * size[k]:
+                    rows.setdefault(round(off(l[k]) / 3), []).append(l)
+            edge = None
+            for at in sorted(rows):
+                near = sorted(sorted((l[1 - k], l[3 - k])) for d in (0, 1, 2) for l in rows.get(at + d, ()))
+                long, end = 0, 0
+                for a, z in near:
+                    long, end = long + max(0, z - max(a, end)), max(end, z)
+                deep = max(off(l[j]) for l in rows[at] for j in (k, k + 2)) + 2
+                if long > 0.8 * size[1 - k] and (edge is None or deep - edge < step * size[k]) and sum(v < deep for v in said) <= share * len(said):
+                    edge = deep
+            if edge:
+                sides += 1
+                out[side] = size[k] - edge if far else edge
+        if sides >= least:
+            return out
+    return whole
 
 
 def beside(here, page):
@@ -391,7 +395,7 @@ def bare_plans_on(page, words, titles):
     """The plans of a page with no grid: where pairs of lines make walls that hang together, each under the title nearest to it."""
     import read_lines
     whole = paper(page)
-    size = scale.by_lines(page, whole, words) or (scale.by_sums(page, whole, words) or [None])[0]
+    size = scale.by_lines(page, whole, words) or (scale.by_bar(page, whole, words, near=titles[0]) or scale.by_sums(page, whole, words) or [None])[0]
     if not size:
         lines = lines_of(page)
         size = next((w for t in titles for w in [scale.written(page, lines, t)] if w), None)
@@ -400,8 +404,14 @@ def bare_plans_on(page, words, titles):
     k = size[0]
     here = [[x0 * k, -y1 * k, x1 * k, -y0 * k] for x0, y0, x1, y1 in read_lines.clusters(page, whole, k)]
     large = lambda h: (h[2] - h[0]) * (h[3] - h[1])
+
+    def strip(h):
+        """Is it the band of a title block, along one side of the sheet?"""
+        long = [(h[k + 2] - h[k]) / (whole[k + 2] - whole[k]) for k in (0, 1)]
+        return any(long[k] > 0.5 and long[1 - k] < 0.3 and min(abs(h[3 - k] - whole[3 - k]), abs(h[1 - k] - whole[1 - k])) < 0.08 * (whole[3 - k] - whole[1 - k]) for k in (0, 1))
     boxes, out = beside(here, page), []
-    big = [h for h in here if large(h) > 0.05 * max(map(large, here))]  # letters drawn as lines, in a title block, hang together like walls
+    plans = [h for h in here if not strip(h)] or here
+    big = [h for h in plans if large(h) > 0.05 * max(map(large, plans))]  # letters drawn as lines, in a title block, hang together like walls
     for t in titles:
         near = min((h for h in big if gap(h, t) < 0.6 * (h[3] - h[1])), key=lambda h: gap(h, t), default=None)
         if near and not any(near is h for _, h in out):
@@ -414,6 +424,29 @@ def bare_plans_on(page, words, titles):
 def lines_of(page):
     """The page's words, those of one line together, as its titles are written."""
     return page.extract_words(extra_attrs=['size'], keep_blank_chars=True, x_tolerance_ratio=0.6)
+
+
+def storeys_on(page):
+    """The lines that name a storey. By hand a title is often spaced so wide that its words stand apart, so on a scan they are joined."""
+    import read_lines
+    lines = lines_of(page)
+    titles = [t for t in lines if STOREY.search(t['text'])]
+    if not read_lines.scanned(page):
+        return titles
+    out = []
+    for t in titles or [t for t in lines if re.fullmatch(r'\W*(floor|storey|story|level|plan)\W*', t['text'], re.I)]:
+        row, last = [t], None
+        while last != len(row):  # its neighbours of about the same size, no further off than twice that
+            last = len(row)
+            row += [w for w in lines if not any(w is r for r in row) and 0.7 < w['size'] / t['size'] < 1.4 and abs(w['bottom'] - t['bottom']) < 0.4 * t['size']
+                    and any(-0.2 * t['size'] < max(w['x0'] - r['x1'], r['x0'] - w['x1']) < 2 * t['size'] for r in row)]
+        row.sort(key=lambda w: w['x0'])
+        whole = {**t, 'text': ' '.join(w['text'] for w in row), 'x0': row[0]['x0'], 'x1': row[-1]['x1'], 'top': min(w['top'] for w in row), 'bottom': max(w['bottom'] for w in row)}
+        if len(row) == 1 or len(whole['text']) > 60 or not STOREY.search(whole['text']):
+            whole = t
+        if STOREY.search(whole['text']) and not any(whole['text'] == o['text'] and whole['x0'] == o['x0'] for o in out):
+            out.append(whole)
+    return out
 
 
 KIND = [(k, re.compile(w, re.I)) for k, w in (  # a CAD program can leave the spaces out: FRONTSIDEELEVATION
@@ -493,11 +526,11 @@ def find_plans(pdf, path):
         lines = lines_of(pdf.pages[n - 1]) if found and not how.get('turn') else []
         for t, box in found:
             says = scale.written(pdf.pages[n - 1], lines, t)
-            plans.append({'page': n, 'name': re.sub(r'\s+', ' ', t['text']).strip()[:80], 'level': None, 'box': box, 'title': t['size'], **({'says': says} if says else {}), **how})
+            plans.append({'page': n, 'name': re.sub(r'\b[DR](?=LANS?\b)', 'P', re.sub(r'\s+', ' ', t['text']).strip()[:80]), 'level': None, 'box': box, 'title': t['size'], **({'says': says} if says else {}), **how})
 
     for i in say:
         page = pdf.pages[i]
-        titles = [w for w in lines_of(page) if STOREY.search(w['text'])]
+        titles = storeys_on(page)
         if not titles:
             continue
         titled.append((page, titles))
@@ -789,6 +822,13 @@ def text_check(path):
     return best
 
 
+def barred(path):
+    """Whether a page of a set with next to no dimensions has a scale bar, which gives the size as well."""
+    import pdfplumber
+    with pdfplumber.open(path) as pdf:
+        return any(scale.bars(page, page.extract_words(extra_attrs=['size', 'upright'])) for page in pdf.pages)
+
+
 def the_pdf(job):
     """The drawing to read: the one sent in, the copy of it with its sheets straight (straighten), or the one whose words were read from their shapes."""
     return next((f for f in (job.dir / 'seen.pdf', job.dir / 'straight.pdf') if f.exists()), job.dir / 'input.pdf')
@@ -827,7 +867,7 @@ def see(job, pages, scan):
             scans.redraw(the_pdf(job), tmp, note=scanned)
         else:
             see_text.add_text(the_pdf(job), tmp, note=seen)
-    if text_check(tmp) < 3:
+    if text_check(tmp) < 3 and not barred(tmp):
         tmp.unlink()
         raise Stop('no page of this PDF has its dimension numbers stored as text, and none could be read from its shapes either, so no floor can be measured. '
                    'Nothing was charged. A PDF exported so that its numbers can be selected with the cursor would work')
@@ -921,7 +961,13 @@ def find_floor(pdf, plan, own=None):
     lines = scale.by_lines(page, box, said)  # a second way, from the dimension lines themselves
     if grid and lines and abs(grid[0] / lines[0] - 1) > 0.01 and lines[1] >= 3 * grid[1]:
         grid = None  # one number that happens to stand midway between two grid lines, against a whole row that agrees
-    sums = None
+    sums, bar, seen = None, None, Path(pdf.path).name == 'seen.pdf'
+    if not grid and not lines or seen:
+        bar = scale.by_bar(page, box, said, page.extract_words(extra_attrs=['size', 'upright']), dict(zip(('x0', 'top', 'x1', 'bottom'), box)))
+    if bar and not (grid or lines and abs(lines[0] / bar[0][0] - 1) < 0.01):  # its numbers fall into place by themselves, where three misread ones may agree by chance
+        lines, way = bar[0], 'the scale bar'
+    else:
+        way = None
     if not grid and not lines:
         lines, sums = scale.by_sums(page, box, said) or (None, None)
     # none of these: the scale may still come from the other floors of the set, and before that is known, from the words under the plan
@@ -940,7 +986,8 @@ def find_floor(pdf, plan, own=None):
         if face is None:
             raise Stop('no grid, and no outside walls found to place it by')
         outside = face.bounds[0] * ppm, -face.bounds[1] * ppm  # the outer faces of its left and its bottom wall
-    seen = Path(pdf.path).name == 'seen.pdf'
+    if seen and ppm and bar and abs(ppm / bar[0][0] - 1) < 0.02:
+        sums = f'as {bar[1]}'
     if seen and ppm and not sums and not told:  # numbers recognised from their shapes: believed only when a row of them adds up, or they give the scale that is written
         by_words, measured_ = plan.get('says'), ppm
         sums, ppm = scale.adds_up(page, box, said, gx, ppm)
@@ -951,7 +998,7 @@ def find_floor(pdf, plan, own=None):
     mark = level_mark(words)
     level = mark if mark is not None else plan['level']
     return {**plan, 'level': level, 'level_from': 'mark' if mark is not None else ('Claude' if level is not None else None),
-            'gx': gx, 'gy': gy, 'ppm': ppm, 'votes': votes, 'unit': unit, 'words': words, 'way': 'the grid' if grid else 'the dimension lines' if lines else 'the file' if own else None, **({'told': told[1]} if told else {}),
+            'gx': gx, 'gy': gy, 'ppm': ppm, 'votes': votes, 'unit': unit, 'words': words, 'way': 'the grid' if grid else way or 'the dimension lines' if lines else 'the file' if own else None, **({'told': told[1]} if told else {}),
             'ways': (first, other) if other else None, **({'corner': outside} if outside else {}), **({'sums': sums} if sums else {}), **({'seen': True} if seen else {})}
 
 
@@ -1157,7 +1204,7 @@ def from_text(f, lv, rows):
 
 def placed(f):
     """What else about a floor is not sure: words read from their shapes, and a place found without a grid."""
-    return [d for d, so in (('its names and tags: they are not text in this file and were read from their shapes' + ('' if f.get('told') else '. The dimensions read that way add up'), f.get('seen')),
+    return [d for d, so in (('its names and tags: they are not text in this file and were read from their shapes' + ('' if f.get('told') else '. The size comes from the scale bar on the sheet' if f.get('way') == 'the scale bar' else '. The dimensions read that way add up'), f.get('seen')),
                             (f"every size: no dimension on this plan could be used, so the scale written on the sheet was, {f.get('told')}. If the sheet was ever printed at another size, all of it is too big or too small. Check one length that you know", f.get('told')),
                             (f"its place over the other floors: {'another floor has' if f['gx'] else 'there is'} no grid, so their left and bottom walls were put in line", f.get('over'))) if so]
 
@@ -1584,7 +1631,7 @@ def run(job, a):
             f = floors[-1]
             job.log(f"{p['name']}: " + (f"no grid, " if 'corner' in f else f"grid {'-'.join(sorted(f['gx'], key=f['gx'].get))} by {'-'.join(sorted(f['gy'], key=f['gy'].get))}, ")
                     + (f"standing at {f['turn']:g} degrees on its sheet and turned straight, " if f.get('turn') else '')
-                    + (f"{f['ppm']:.2f} pt per metre, from the scale written on the sheet, {f['told']}: no dimension could be used" if f.get('told') else f"{f['ppm']:.2f} pt per metre from {f['votes']} dimension(s) in {f['unit']}{ {'the grid': '', 'the dimension lines': ', from the dimension lines' + (': none is written between the grid lines' if f['gx'] else ''), 'the file': ': no dimension could be read'}[f['way']]}" if f['ppm'] else f"scale not measured here: {f['unit']}")
+                    + (f"{f['ppm']:.2f} pt per metre, from the scale written on the sheet, {f['told']}: no dimension could be used" if f.get('told') else f"{f['ppm']:.2f} pt per metre from {f['votes']} {'number' if f['way'] == 'the scale bar' else 'dimension'}(s) in {f['unit']}{ {'the grid': '', 'the dimension lines': ', from the dimension lines' + (': none is written between the grid lines' if f['gx'] else ''), 'the scale bar': ', from the scale bar on the sheet', 'the file': ': no dimension could be read'}[f['way']]}" if f['ppm'] else f"scale not measured here: {f['unit']}")
                     + ('; its numbers were read from their shapes' if f.get('seen') else '') + (f"; {f['sums']}" if f.get('sums') else ''))
         except Stop as e:
             left.append((p, e))

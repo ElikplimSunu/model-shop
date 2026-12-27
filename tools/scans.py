@@ -9,6 +9,7 @@ import io
 import math
 
 import numpy as np
+import shapely
 
 DPI = 300  # every page is worked on at this many dots per inch, whatever it was scanned at
 MM = DPI / 25.4
@@ -109,10 +110,13 @@ def thinned(on):
     W, flat = B.shape[1], B.ravel()
     round_ = np.array([-W, -W + 1, 1, W + 1, W, W - 1, -1, -W - 1])  # clockwise from the one above
     at = np.flatnonzero(flat)
-    while True:
+    look, few = [at, at], False  # the dots each of the two steps looks at: all that are left, and once few go, those beside one that went
+    while len(look[0]) or len(look[1]):
         gone = 0
         for first in (True, False):
-            edge = at[(flat[at - W] & flat[at + W] & flat[at - 1] & flat[at + 1]) == 0]
+            here = look[first] if few else at
+            here = here[flat[here] == 1]
+            edge = here[(flat[here - W] & flat[here + W] & flat[here - 1] & flat[here + 1]) == 0]
             P = flat[edge[None, :] + round_[:, None]]
             n, turns = P.sum(0), ((P == 0) & (np.roll(P, -1, 0) == 1)).sum(0)
             a, b, c, d = P[0], P[2], P[4], P[6]
@@ -120,9 +124,13 @@ def thinned(on):
             drop = edge[(n >= 2) & (n <= 6) & (turns == 1) & (ends[0] == 0) & (ends[1] == 0)]
             flat[drop] = 0
             gone += len(drop)
-            at = at[flat[at] == 1]
-        if not gone:
-            break
+            if few:
+                look[first] = np.unique(drop[None, :] + round_[:, None])
+                look[not first] = np.union1d(look[not first], look[first])
+            else:
+                at = here
+        if not few and gone < 0.02 * len(at):
+            look, few = [at, at], True
     for a, b, others in ((-W, 1, (-1, W, W - 1)), (1, W, (-W, -1, -W - 1)), (W, -1, (1, -W, -W + 1)), (-1, -W, (W, 1, W + 1))):  # the steps of a slanted line: a dot at the inside of a corner is one too many
         at = np.flatnonzero(flat)
         flat[at[((flat[at + a] & flat[at + b]) == 1) & (sum(flat[at + o] for o in others) == 0)]] = 0
@@ -231,10 +239,12 @@ def mended(L, gap, solid=None):
     size = np.hypot(L[:, 2] - L[:, 0], L[:, 3] - L[:, 1])
     L, size = L[np.argsort(-size)], np.sort(size)[::-1]
     drift = np.abs(L[:, 2:] - L[:, :2])
+    reach = gap if solid is None else max(gap, 15 * MM)
     for i in np.flatnonzero((size < 20) & (drift.min(1) < 4.5) & (drift.max(1) > 2 * drift.min(1)) & (drift.max(1) > 7)):  # so short a line does not say its own direction well
         k = int(drift[i].argmin())
         L[i, [k, k + 2]] = L[i, [k, k + 2]].mean()
     free, out = np.ones(len(L), bool), []
+    near = shapely.STRtree(shapely.linestrings(L.reshape(-1, 2, 2)))  # a big sheet has tens of thousands, and each is held against those by it alone
     for i in range(len(L)):
         if not free[i]:
             continue
@@ -244,7 +254,9 @@ def mended(L, gap, solid=None):
         while True:
             u = (z - a) / math.hypot(*(z - a))
             n = np.array([-u[1], u[0]])
-            j = np.flatnonzero(free)
+            ends = a - reach * u, z + reach * u
+            j = np.sort(near.query(shapely.box(*(np.minimum(*ends) - 3), *(np.maximum(*ends) + 3))))
+            j = j[free[j]]
             A, Z = L[j, :2] - a, L[j, 2:] - a
             slack = 2.2
             close = (np.abs(A @ n) < slack) & (np.abs(Z @ n) < slack)
@@ -339,7 +351,7 @@ def doubled(L, white):
     import cv2
     out, two, across = [], [], np.arange(-6, 6.01, 0.5)
     for x0, y0, x1, y1 in L:
-        long = math.hypot(x1 - x0, y1 - y0)
+        long = math.hypot(x1 - x0, y1 - y0) or 1
         if long > 3 * MM:
             u, v = (x1 - x0) / long, (y1 - y0) / long
             t = np.linspace(0.04, 0.96, min(400, int(long)))[None, :]
@@ -539,9 +551,11 @@ def cut(L, two):
 def parted(L, arcs):
     """A door's open leaf goes on in the end of the wall it hangs on, one line as the ink has it: cut at the hinge into the two that were drawn, and at its tip when it runs on there too."""
     out = []
-    for l in L:
+    L, C = np.asarray(L, float).reshape(-1, 4), np.array([c[:2] for c in arcs], float).reshape(-1, 2)
+    U = (L[:, 2:] - L[:, :2]) / np.maximum(np.hypot(L[:, 2] - L[:, 0], L[:, 3] - L[:, 1]), 1e-9)[:, None]
+    for l, u in zip(L, U):
         p, q = l[:2], l[2:]
-        for x, y, r, a, z, *_ in arcs:
+        for x, y, r, a, z, *_ in [arcs[k] for k in np.flatnonzero(np.abs((C[:, 1] - l[1]) * u[0] - (C[:, 0] - l[0]) * u[1]) < 5.01)]:  # those whose hinge it runs through
             if z - a < 1 or r < 2.5 * MM:
                 continue
             c, near = np.array([x, y]), max(4, 0.05 * r)
@@ -582,8 +596,38 @@ def evened(L):
     return [(*l[:4], float(w)) for l, w in zip(L, out)]
 
 
+def hatching(L, shape):
+    """Where a page is hatched, as a picture: the ground between lines that run aslant beside each other, a few millimetres apart. They end on the faces of
+    the wall they are drawn in, so that the ground between them is the wall. Three in a row at least, or it is a stair or a letter."""
+    import cv2
+    out = np.zeros(shape, np.uint8)
+    L = np.asarray(L, float).reshape(-1, 5)[:, :4] if len(L) else np.zeros((0, 4))
+    L = np.where((L[:, 3] < L[:, 1])[:, None], L[:, [2, 3, 0, 1]], L)  # all run down the page
+    long = np.hypot(L[:, 2] - L[:, 0], L[:, 3] - L[:, 1])
+    way = np.degrees(np.arctan2(L[:, 3] - L[:, 1], L[:, 2] - L[:, 0]))
+    slant = (abs((way + 45) % 90 - 45) > 20) & (long > 1.5 * MM)
+    L, long, way = L[slant], long[slant], way[slant]
+    if len(L) < 3:
+        return out
+    mid, u = (L[:, :2] + L[:, 2:]) / 2, np.c_[L[:, 2] - L[:, 0], L[:, 3] - L[:, 1]] / long[:, None]
+    links = []
+    for i in range(len(L)):
+        d = mid - mid[i]
+        off, along = d[:, 0] * -u[i, 1] + d[:, 1] * u[i, 0], d @ u[i]
+        shared = np.minimum(long[i] / 2, along + long / 2) - np.maximum(-long[i] / 2, along - long / 2)
+        near = np.flatnonzero((abs(way - way[i]) < 7) & (off > 0.5 * MM) & (off < 4 * MM) & (shared > 0.25 * np.minimum(long[i], long)))
+        if len(near):
+            links.append((i, int(near[np.argmin(off[near])])))
+    count = np.bincount(np.array(links).ravel(), minlength=len(L)) if links else np.zeros(len(L))
+    for i, j in links:
+        if max(count[i], count[j]) >= 2:
+            cv2.fillPoly(out, [np.round([L[i, :2], L[i, 2:], L[j, 2:], L[j, :2]]).astype(np.int32)], 1)
+    return cv2.morphologyEx(out, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+
+
 def traced(white, on, words):
-    """The ink of a page as (lines, arcs, edges of filled shapes): x0, y0, x1, y1, width and x, y, radius, from, to, width, all in dots."""
+    """The ink of a page as (lines, arcs, edges of filled shapes, the shapes): x0, y0, x1, y1, width and x, y, radius, from, to, width, all in dots.
+    A shape is its corners and what it is: Solid ink or a Hole in it, Hatched ground or what is Clear in that."""
     import cv2
     on = on.copy()
     n, label, box, _ = cv2.connectedComponentsWithStats(on, connectivity=8)
@@ -597,7 +641,7 @@ def traced(white, on, words):
     k = int(SOLID) | 1
     solid = cv2.morphologyEx(on, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (k, k)))
     faint = pale(white, on)
-    edges = []
+    edges, full = [], solid
     for ring_ in cv2.findContours(solid, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)[0]:
         q = cv2.approxPolyDP(ring_, 1.8, True).reshape(-1, 2).astype(float)
         if len(q) >= 3:
@@ -627,7 +671,7 @@ def traced(white, on, words):
     t = np.linspace(0.05, 0.95, 15)
 
     def of_line(x0, y0, x1, y1):
-        long = math.hypot(x1 - x0, y1 - y0)
+        long = math.hypot(x1 - x0, y1 - y0) or 1
         return width(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, (y0 - y1) / long, (x1 - x0) / long)
 
     def of_arc(x, y, r, a, z):
@@ -638,7 +682,15 @@ def traced(white, on, words):
     lines = [(*l, of_line(*l) / (2 if b else 1)) for l, b in zip(lines, two)]  # what lies across one of two is the ink of both
     lines = evened(lines) if lines else lines
     arcs = [(*c, of_arc(*c)) for c in arcs]
-    return lines, arcs, mended(edges, 3) if edges else []
+    return lines, arcs, mended(edges, 3) if edges else [], filled(full, 'Solid', 'Hole') + filled(hatching(lines, full.shape), 'Hatched', 'Clear')
+
+
+def filled(solid, ink_, hole):
+    """The shapes of what is filled in: [(corners, the name for it, or for a hole in another)]."""
+    import cv2
+    rings, inside = cv2.findContours(solid, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+    shapes = [(cv2.approxPolyDP(r, 1.8, True).reshape(-1, 2).astype(float), ink_ if inside[0][i][3] < 0 else hole) for i, r in enumerate(rings)]
+    return [q for q in shapes if len(q[0]) >= 3 and cv2.contourArea(q[0].astype(np.float32)) > MM * MM]
 
 
 def redraw(source, out, note=lambda i, words, lines, turned: None):
@@ -667,7 +719,7 @@ def redraw(source, out, note=lambda i, words, lines, turned: None):
         if see_text.upside_down(Image.fromarray(clean(white, on)), words):
             grey, white, on = (np.ascontiguousarray(v[::-1, ::-1]) for v in (grey, white, on))
             words = look()
-        lines, arcs, edges = traced(white, on, [(w['l'], w['t'], w['r'], w['b']) for w in words])
+        lines, arcs, edges, shapes = traced(white, on, [(w['l'], w['t'], w['r'], w['b']) for w in words])
         h, w = grey.shape
         k = 1 / scale
         c.setPageSize((w * k, h * k))
@@ -678,7 +730,13 @@ def redraw(source, out, note=lambda i, words, lines, turned: None):
         for x, y, r, a, z, wide in arcs:
             c.setLineWidth(wide * k); x += 0.5; y += 0.5
             c.arc((x - r) * k, up(y + r), (x + r) * k, up(y - r), -math.degrees(z), math.degrees(z - a))
-        c.drawImage(ImageReader(Image.fromarray(grey)), 0, 0, w * k, h * k)
+        for q, name in shapes:  # what is filled in: walls are, on many a drawing made by hand (read_lines.solids)
+            path = c.beginPath()
+            for j, (x, y) in enumerate(q):
+                (path.lineTo if j else path.moveTo)((x + 0.5) * k, up(y + 0.5))
+            path.close()
+            c._code.append(f'/{name} BMC'); c.drawPath(path, stroke=0, fill=1); c._code.append('EMC')
+        c._code.append('/Scan BMC'); c.drawImage(ImageReader(Image.fromarray(grey)), 0, 0, w * k, h * k); c._code.append('EMC')
         c.showPage()
         told.append((words, scale))
         note(i, len(words), len(lines) + len(arcs) + len(edges), turned)

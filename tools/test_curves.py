@@ -78,35 +78,36 @@ def straight(b, corners):
 
 
 PAST = {**ROUND, 'name': 'Round end past the last grid line', 'grids': [g for g in ROUND['grids'] if g['name'] != 'D']}  # so the plan's part of the sheet, found by its grid, cuts it off
-for b in (ROUND, PAST, CORNER):
-    for kind, corners in (('pdf', 0), ('dxf', 0), ('pdf', 1), ('pdf', 4)):  # corners: read by a stand-in for the AI, which gives every curve as so many straight walls
-        with tempfile.TemporaryDirectory() as d:
-            job = rd.Job(Path(d), cap=0)
-            draw_building.draw(b, job.dir / f'input.{kind}')
-            if corners:
-                job.reply = lambda what, content, tokens: '```json\n' + json.dumps(straight(b, corners) if what == 'walls' else []) + '\n```'
-            rd.run(job, argparse.Namespace(boxes=None, only=None, stop_after=None, yes=True, cap=0, lines=not corners))
-            back, lv = json.loads((job.dir / 'building.json').read_text()), None
-            want, got = walls(b), walls(back)
-            assert len(got) == len(want) and sum(w[3] for w in got) == sum(w[3] for w in want), (kind, back['levels'][0])
-            off = 0
-            for line, t, _, bent in got:  # every wall read lies on one that was drawn, and is as thick
-                near = lambda w: max(min(math.dist(p, q) for q in w[0]) for p in line)
-                like = min(want, key=near)
-                assert near(like) < 0.07 and like[3] == bent and abs(like[1] - t) < 0.005, (kind, line[0], line[-1], near(like))  # the points themselves are up to 9 cm apart
-                off = max(off, max(min(abs((q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0])) / math.dist(q, r) for q, r in [min(zip(like[0], like[0][1:]), key=lambda e: math.dist(p, e[0]) + math.dist(p, e[1]))]) for p in line))
-            for line, _, _, bent in want:  # and the other way: nothing drawn is left out, but for the ends inside another wall
-                assert min(sum(min(math.dist(p, q) for q in w[0]) > 0.07 for p in line) for w in got) <= (8 if bent else 4), (kind, line[0], line[-1])
-            assert off < 0.02, off
-            P = lambda b, all_: sorted((o['kind'], o.get('tag') or '', *(round(sum(v) / 2, 3) for v in zip(all_[o['wall']][2](o['at']), all_[o['wall']][2](o['at'] + o['width']))), o['width'], o.get('door')) for o in b['levels'][0]['openings'])
-            left = P(back, got)
-            there = [o for o in P(b, want) if not corners or o[1] != 'W2']  # the stand-in leaves this one out
-            assert len(left) == len(there), left
-            for o in there:
-                hit = min(left, key=lambda h: (h[0] != o[0], math.dist(h[2:4], o[2:4])))
-                on = min(want, key=lambda w: min(math.dist(o[2:4], p) for p in w[0]))[3]
-                assert hit[:2] == o[:2] and math.dist(hit[2:4], o[2:4]) < (0.04 if on or not corners else 0.12) and abs(hit[4] - o[4]) < 0.03 and hit[5] == o[5], (kind, o, hit)
-                left.remove(hit)
-            assert sorted(r['name'] for r in back['levels'][0]['rooms']) == sorted(r['name'] for r in b['levels'][0]['rooms'])
-            how = f", from an AI's reading that has {corners} straight wall{'s' if corners > 1 else ''} for each curve" if corners else ''
-            print(f"ok  {b['name']}, {kind.upper()}{how}: {len(want)} walls, {sum(w[3] for w in want)} of them curved, no more than {off * 1000:.0f} mm off, and all {len(there)} doors and windows in their places")
+if __name__ == '__main__':
+    for b in (ROUND, PAST, CORNER):
+        for kind, corners in (('pdf', 0), ('dxf', 0), ('pdf', 1), ('pdf', 4)):  # corners: read by a stand-in for the AI, which gives every curve as so many straight walls
+            with tempfile.TemporaryDirectory() as d:
+                job = rd.Job(Path(d), cap=0)
+                draw_building.draw(b, job.dir / f'input.{kind}')
+                if corners:
+                    job.reply = lambda what, content, tokens: '```json\n' + json.dumps(straight(b, corners) if what == 'walls' else []) + '\n```'
+                rd.run(job, argparse.Namespace(boxes=None, only=None, stop_after=None, yes=True, cap=0, lines=not corners))
+                back, lv = json.loads((job.dir / 'building.json').read_text()), None
+                want, got = walls(b), walls(back)
+                assert len(got) == len(want) and sum(w[3] for w in got) == sum(w[3] for w in want), (kind, back['levels'][0])
+                off = 0
+                for line, t, _, bent in got:  # every wall read lies on one that was drawn, and is as thick
+                    near = lambda w: max(min(math.dist(p, q) for q in w[0]) for p in line)
+                    like = min(want, key=near)
+                    assert near(like) < 0.07 and like[3] == bent and abs(like[1] - t) < 0.005, (kind, line[0], line[-1], near(like))  # the points themselves are up to 9 cm apart
+                    off = max(off, max(min(abs((q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0])) / math.dist(q, r) for q, r in [min(zip(like[0], like[0][1:]), key=lambda e: math.dist(p, e[0]) + math.dist(p, e[1]))]) for p in line))
+                for line, _, _, bent in want:  # and the other way: nothing drawn is left out, but for the ends inside another wall
+                    assert min(sum(min(math.dist(p, q) for q in w[0]) > 0.07 for p in line) for w in got) <= (8 if bent else 4), (kind, line[0], line[-1])
+                assert off < 0.02, off
+                P = lambda b, all_: sorted((o['kind'], o.get('tag') or '', *(round(sum(v) / 2, 3) for v in zip(all_[o['wall']][2](o['at']), all_[o['wall']][2](o['at'] + o['width']))), o['width'], o.get('door')) for o in b['levels'][0]['openings'])
+                left = P(back, got)
+                there = [o for o in P(b, want) if not corners or o[1] != 'W2']  # the stand-in leaves this one out
+                assert len(left) == len(there), left
+                for o in there:
+                    hit = min(left, key=lambda h: (h[0] != o[0], math.dist(h[2:4], o[2:4])))
+                    on = min(want, key=lambda w: min(math.dist(o[2:4], p) for p in w[0]))[3]
+                    assert hit[:2] == o[:2] and math.dist(hit[2:4], o[2:4]) < (0.04 if on or not corners else 0.12) and abs(hit[4] - o[4]) < 0.03 and hit[5] == o[5], (kind, o, hit)
+                    left.remove(hit)
+                assert sorted(r['name'] for r in back['levels'][0]['rooms']) == sorted(r['name'] for r in b['levels'][0]['rooms'])
+                how = f", from an AI's reading that has {corners} straight wall{'s' if corners > 1 else ''} for each curve" if corners else ''
+                print(f"ok  {b['name']}, {kind.upper()}{how}: {len(want)} walls, {sum(w[3] for w in want)} of them curved, no more than {off * 1000:.0f} mm off, and all {len(there)} doors and windows in their places")
