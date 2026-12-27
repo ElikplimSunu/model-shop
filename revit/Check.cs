@@ -22,7 +22,13 @@ static class Check
     {
         if (Environment.GetEnvironmentVariable("MODEL_SHOP_CHECK") is not { Length: > 0 } d) return;
         dir = d;
-        app.DialogBoxShowing += (_, e) => { Say($"  (Revit showed a window: {e.DialogId}{(e is TaskDialogShowingEventArgs t ? ", " + t.Message : "")})"); e.OverrideResult(1); };
+        app.DialogBoxShowing += (_, e) => { Say($"  (Revit showed a window: {e.DialogId}{(e is TaskDialogShowingEventArgs t ? ", " + t.Message : "")})"); if (e.DialogId != "Dialog_Revit_DocWarnDialog") e.OverrideResult(1); };
+        app.ControlledApplication.FailuresProcessing += (_, e) =>
+        {
+            var a = e.GetFailuresAccessor();
+            foreach (var g in a.GetFailureMessages().GroupBy(f => (f.GetSeverity(), f.GetDescriptionText()))) Say($"  {g.Count()} x {g.Key.Item1}: {g.Key.Item2}");
+            a.DeleteAllWarnings(); // or a window about them stops everything
+        };
         void Once(object? sender, IdlingEventArgs e)
         {
             app.Idling -= Once;
@@ -58,7 +64,9 @@ static class Check
                     break;
                 case "link":
                     var cache = Path.Combine(Path.GetTempPath(), Path.GetFileName(file) + ".RVT");
-                    app.OpenIFCDocument(file, new() { Intent = Autodesk.Revit.DB.IFC.IFCImportIntent.Reference, Action = Autodesk.Revit.DB.IFC.IFCImportAction.Link, RevitLinkFileName = cache })?.Dispose();
+                    var twin = app.OpenIFCDocument(file, new() { Intent = Autodesk.Revit.DB.IFC.IFCImportIntent.Reference, Action = Autodesk.Revit.DB.IFC.IFCImportAction.Open });
+                    twin.SaveAs(cache, new SaveAsOptions { OverwriteExistingFile = true }); // the same twin that Link IFC makes beside a file
+                    twin.Close(false);
                     In(doc, () => { var r = RevitLinkType.CreateFromIFC(doc, file, cache, false, new RevitLinkOptions(false)); RevitLinkInstance.Create(doc, r.ElementId); });
                     if (new FilteredElementCollector(doc).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>().FirstOrDefault()?.GetLinkDocument() is { } inside) Measure(inside);
                     else Say("  the link has no document");

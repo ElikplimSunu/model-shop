@@ -1085,7 +1085,7 @@ def placed(f):
     """What else about a floor is not sure: words read from their shapes, and a place found without a grid."""
     return [d for d, so in (('its names and tags: they are not text in this file and were read from their shapes' + ('' if f.get('told') else '. The dimensions read that way add up'), f.get('seen')),
                             (f"every size: no dimension on this plan could be used, so the scale written on the sheet was, {f.get('told')}. If the sheet was ever printed at another size, all of it is too big or too small. Check one length that you know", f.get('told')),
-                            ('its place over the other floors: not every floor has a grid, so their left and bottom walls were put in line', f.get('over'))) if so]
+                            (f"its place over the other floors: {'another floor has' if f['gx'] else 'there is'} no grid, so their left and bottom walls were put in line", f.get('over'))) if so]
 
 
 def wider(page, f, others, sides):

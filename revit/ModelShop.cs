@@ -134,6 +134,8 @@ public class Builder(Document doc, Building b)
         }
     }
 
+    static CompoundStructure Layer(double thickness) => CompoundStructure.CreateSingleLayerCompoundStructure(MaterialFunctionAssignment.Structure, Ft(thickness), ElementId.InvalidElementId);
+
     readonly Dictionary<string, WallType> wallTypes = new();
     WallType TypeOf(double thickness, bool outside)
     {
@@ -141,7 +143,7 @@ public class Builder(Document doc, Building b)
         if (wallTypes.TryGetValue(name, out var t) || (t = All<WallType>().FirstOrDefault(w => w.Name == name)) is not null) return wallTypes[name] = t;
         var from = All<WallType>().First(w => w.Kind == WallKind.Basic);
         t = (WallType)from.Duplicate(name);
-        t.SetCompoundStructure(CompoundStructure.CreateSingleLayerCompoundStructure(MaterialFunctionAssignment.Structure, Ft(thickness), ElementId.InvalidElementId));
+        t.SetCompoundStructure(Layer(thickness));
         t.get_Parameter(BuiltInParameter.FUNCTION_PARAM)?.Set((int)(outside ? WallFunction.Exterior : WallFunction.Interior));
         return wallTypes[name] = t;
     }
@@ -187,7 +189,9 @@ public class Builder(Document doc, Building b)
         if (type is null)
         {
             type = (FloorType)All<FloorType>().First(f => !f.IsFoundationSlab).Duplicate(name);
-            type.SetCompoundStructure(CompoundStructure.CreateSingleLayerCompoundStructure(MaterialFunctionAssignment.Structure, Ft(thick), ElementId.InvalidElementId));
+            var layer = Layer(thick);
+            layer.EndCap = EndCapCondition.NoEndCap; // only a wall may have one
+            type.SetCompoundStructure(layer);
         }
         var edge = LinesOf(lv).Where(w => w.Outside).Select(CurveOf).Where(c => c is not null).ToList();
         var made = Floor.Create(doc, [CurveLoop.Create(edge)], type.Id, level.Id);
