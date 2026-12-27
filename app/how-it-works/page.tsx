@@ -74,8 +74,8 @@ export default function HowItWorks() {
           says little about another building. The no-AI way still takes some desks, ramps and wall finishes for walls. Claude
           has been scored on two floors only, of one office building, and the answers were first drafted with Claude&apos;s
           help, which may flatter it. Drawings from three other offices were
-          tried since, all of public buildings, and none could be read at first. Mended, the no-AI way scores 0.85 and 0.90
-          on the two floors of a clinic, and 0.29 and 0.59 on a scan of an old building’s drawings.
+          tried since, all of public buildings, and none could be read at first. Mended, the no-AI way scores 0.87 and 0.90
+          on the two floors of a clinic, and 0.29 and 0.59 on a building whose drawings are only pictures.
         </p>
         <p>
           Every part of a reading is marked sure or to check. On those 12 floors, read with no AI, 96% of the parts marked sure
@@ -89,7 +89,7 @@ export default function HowItWorks() {
       <section>
         <h2>What it cannot do yet</h2>
         <ul>
-          <li>Scans as well as CAD files. Without AI, the lines are traced from the picture first, and more is missed: 0.97 against 1.00 on our own made-up drawings, and only 0.29 and 0.59 on the two floors of the one real scan we have tried. A flat sheet at 200 dots per inch or more works best. A DWG has to be saved as a DXF first.</li>
+          <li>Scans as well as CAD files. Without AI, the lines are traced from the picture first, and more is missed: 0.97 against 1.00 on our own made-up drawings, and only 0.29 and 0.59 on the two floors of the one real drawing we have that is only a picture. No real sheet of paper has been tried. A flat sheet at 200 dots per inch or more works best. A DWG has to be saved as a DXF first.</li>
           <li>Curved walls and pitched roofs for certain. A curved wall is read from the drawing’s lines, with or without AI, and no real drawing with one has been tried. A pitched roof is read where the elevations or a section mark the heights of its eaves and its ridge and draw its slopes, tried on made-up drawings only. Else it is drawn flat.</li>
           <li>Doors with no swing drawn, such as sliding and folding ones, are often missed without AI, so check the doors first.</li>
           <li>Heights. They come from the level marks on the plans, sections and elevations, and from the door and window schedules. What none of them gives is a usual height, and is marked as assumed.</li>

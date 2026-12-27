@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.12"
+# requires-python = ">=3.12,<3.15"
 # dependencies = ["pdfplumber==0.11.10", "pypdfium2==5.16.1", "fonttools==4.63.0", "pillow==13.0.0", "reportlab==5.1.0", "shapely==2.2.0", "rapidocr==3.10.1", "onnxruntime==1.28.0"]
 # ///
 """Drawings with a working office's habits:  uv run --quiet tools/test_office.py
@@ -95,11 +95,18 @@ for y in range(4):  # a wall for each side of a building, far apart
         [along(lo, hi, d, 0.36) for d in (OUT, STUD)] + [along(lo + 0.05, hi - 0.05, d, 0.36) for d in (BLOCK, 0.095)]
         [across(s, STUD, BLOCK, 0.36) or across(s, 0.095, OUT, 0.36) for s in (lo, hi)] + [across(s, BLOCK, 0.095, 0.36) for s in (lo + 0.05, hi - 0.05)]
 walls = [((0, 50 * y), (12, 50 * y), 0.254) for y in range(4)]
-four = read_lines.Lines(four)
-for wall, solid in zip(walls, read_lines.layers(walls, four, 1)):
+skins = [((0, 50 * y), (12, 50 * y), 0.06) for y in range(4, 10)]  # and six sides of which only the outer skin was read: they have nothing to tell of layers
+four = read_lines.Lines(four + [((0, a[1] + d), (12, a[1] + d), 0.79, len(four) + 2 * i + (d > 0)) for i, (a, _, _) in enumerate(skins) for d in (-0.03, 0.03)])
+for wall, solid in zip(walls, read_lines.layers(walls + skins, four, 1)):
     seen = [(lo, hi) for lo, hi, _ in read_lines.glazing(*wall, four, solid=solid)]
     assert len(seen) == len(panes) and all(max(abs(p[k] - q[k]) for k in (0, 1)) < 0.08 for p, q in zip(seen, panes)), seen
 print('ok  a wall whose layers, faces and windows are drawn with three pens: three windows side by side and one alone, each with its width')
+
+# a long wall that stops 0.3 m short of the next at both ends, at a column or a lining, is held by the door that stands in it; the edge of a worktop, as long and as free, is not
+hall = [((0, 0), (10, 0), 0.3), ((10, 0), (10, 8), 0.3), ((10, 8), (0, 8), 0.3), ((0, 8), (0, 0), 0.3)]
+long_, top = [(0.45, 5), (9.55, 5), 0.12], [(0.45, 2), (9.55, 2), 0.12]
+assert read_lines.connected([long_, top], hall, [((4, 5.06), (4.9, 5.06))]) == [long_] and read_lines.connected([long_, top], hall, []) == []
+print('ok  a long wall that meets nothing stays where a door stands in it, and only there')
 
 # a swing with no wall round it: it isn't built, and it isn't lost either
 alone = json.loads(json.dumps(b))
