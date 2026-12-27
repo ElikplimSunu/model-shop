@@ -14,12 +14,14 @@ import argparse, contextlib, io, json, tempfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+import numpy as np
 import pdfplumber
 import pypdfium2
 
 import benchmark
 import pretend_scan
 import read_drawing as rd
+import scans
 import schedules
 import see_text
 
@@ -31,7 +33,6 @@ CASES = {  # which drawing, how it is scanned, and the least it has to score
     'in colour, fed in the other way': ('04-coloured', {'dpi': 200, 'turn': 0.7, 'side': 3, 'colour': True}, 0.9),
     'with a text layer of its own': ('01-plain', {'dpi': 200, 'turn': 1.2}, 0.9),  # the first one again: the layer may not change the reading
     'of an office, with a row of toilet cubicles': ('07-office', {'dpi': 200, 'turn': 0.4, 'seed': 6}, 0.93),  # thin panels in pieces that look like dashes, and a wall's face that comes out thinner than the rest of it
-    'folded along a wall filled in grey': ('02-solid', {'dpi': 200, 'turn': 0.2, 'fold_at': 0.5104}, 0.93),  # the wall's face lies in the shadow of the fold
     'too coarse': ('02-plain', {'dpi': 50}, None),
 }
 
@@ -81,6 +82,11 @@ def photo(name, title):
 
 
 if __name__ == '__main__':
+    sheet = np.full((400, 400), 250, np.uint8)
+    sheet[100:103, 50:200] = sheet[200:203, 50:90] = 188  # as pale as a grey wall's face in the shadow of a fold: one long line, and one short mark
+    kept = scans.ink(sheet)
+    assert kept[101, 60:190].all() and not kept[195:210].any(), 'a long pale line is a line, and a short one is dirt'
+    print('ok  a long pale line is kept as a line, and a short pale mark is not')
     for name, title in (('01-plain', True), ('02-office', False)):
         b, s = photo(name, title)
         true = {o['tag']: o for lv in json.loads(benchmark.answer(name).read_text())['levels'] for o in lv['openings'] if o.get('tag')}

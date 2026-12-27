@@ -6,8 +6,8 @@ import numpy as np
 from PIL import Image
 
 
-def scan(source, out, dpi=200, turn=1.2, seed=1, colour=False, side=0, fold_at=0.5):
-    """Write `out`, a PDF of pictures. turn: degrees askew. side: quarter turns, for a sheet fed in sideways. fold_at: how far down the sheet its level fold lies."""
+def scan(source, out, dpi=200, turn=1.2, seed=1, colour=False, side=0):
+    """Write `out`, a PDF of pictures. turn: degrees askew. side: quarter turns, for a sheet fed in sideways."""
     import cv2
     import pypdfium2 as pdfium
     rng, doc, pages = np.random.default_rng(seed), pdfium.PdfDocument(source), []
@@ -22,7 +22,7 @@ def scan(source, out, dpi=200, turn=1.2, seed=1, colour=False, side=0, fold_at=0
         fold = lambda n, at: 45 * np.exp(-((np.arange(n) - at) / (0.03 * dpi)) ** 2)
         for at in (w / 4, w / 2, 3 * w / 4):
             light -= fold(w, at)[None, :]
-        light -= fold(h, h * fold_at)[:, None]
+        light -= fold(h, h / 2)[:, None]
         light += cv2.resize(rng.normal(0, 6, (12, 16)).astype(np.float32), (w, h), interpolation=cv2.INTER_CUBIC)
         im = 30 + im / 255 * ((light[..., None] if colour else light) - 30) + rng.normal(0, 7, im.shape).astype(np.float32)
         im[rng.random((h, w)) < 0.0003] = 40
