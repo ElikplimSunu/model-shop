@@ -134,6 +134,7 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
   await w.addInitScript(slow);
   const p = await w.newPage(), errors = [], heard = [], start = Date.now(), took = () => `${Math.round((Date.now() - start) / 1000)} s`;
   p.setDefaultTimeout(90_000);
+  for (const way of ['goto', 'reload']) { const go = p[way].bind(p); p[way] = async (...to) => { await go(...to); await p.waitForFunction(() => Object.keys(document.querySelector('main') ?? {}).some((k) => k.startsWith('__react'))); }; } // the page is there before its buttons work
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (m) => { heard.push(`${took()} ${m.type()}: ${m.text().slice(0, 200)}`); if (m.type() === 'error') errors.push(`${m.text()} ${m.location().url}`); });
   p.on('request', (r) => { if (r.method() === 'DELETE') gone.add(new URL(r.url()).searchParams.get('id')); });
