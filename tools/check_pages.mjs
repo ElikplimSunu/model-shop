@@ -178,10 +178,12 @@ const looks = Object.keys(SIZES).flatMap((size) => ['light', 'dark'].map((colorS
   await button('Plan').click();
   await p.locator('.plan [data-room]').first().waitFor();
   await tidy('the plan');
+  assert.equal(await p.locator('.dim-label:visible').count(), 0, 'lengths of the 3D view lie on the plan');
   for (const tab of ['Rooms', 'Check', 'Changes', 'Numbers']) { await p.getByRole('tab', { name: tab }).click(); await tidy(tab); }
   await button('Drawing').click();
   await p.locator('.sheet image').waitFor();
   await tidy('the drawing');
+  assert.equal(await p.locator('.dim-label:visible').count(), 0, 'lengths of the 3D view lie on the drawing');
 }, { size, colorScheme })));
 
 const checks = [
