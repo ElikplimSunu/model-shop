@@ -4,6 +4,7 @@ No gated models: DINOv2 comes from torch.hub (Apache 2.0), background removal is
     modal run trellis1_modal.py::check_imports           # CPU: build the image, prove imports
     modal run trellis1_modal.py::download                # CPU: cache weights in the volume
     modal run trellis1_modal.py --images a.png,b.png     # GPU: one container, all images, GLBs to demo/trellis1/
+    modal run trellis1_modal.py --images front.jpg+left.jpg+back.jpg   # the same object from several sides, one GLB
 Same credit guards as trellis_modal.py. Web endpoints: generate_text, and generate_image for the app's model switcher.
 """
 
@@ -22,7 +23,7 @@ vol = modal.Volume.from_name("trellis-weights", create_if_missing=True)
 # Versions follow microsoft/TRELLIS setup.sh for torch 2.4.0 + CUDA 12.1 (xformers 0.0.27.post2,
 # spconv-cu120, kaolin from NVIDIA's wheel index). numpy < 2 for spconv and torch 2.4.
 image = (
-    modal.Image.from_registry("nvidia/cuda:12.1.1-devel-ubuntu22.04", add_python="3.10")
+    modal.Image.from_registry("nvidia/cuda:12.1.1-devel-ubuntu22.04", add_python="3.11")
     .apt_install("git", "build-essential", "libgl1", "libglib2.0-0", "libjpeg-dev",
                  "libxrender1", "libx11-6", "libxext6", "libsm6")  # vtk (pyvista) needs X libs to import
     .pip_install("torch==2.4.0", "torchvision==0.19.0", index_url="https://download.pytorch.org/whl/cu121")
@@ -46,7 +47,7 @@ image = (
         f"git clone https://github.com/microsoft/TRELLIS.git /trellis && cd /trellis"
         f" && git checkout {TRELLIS_COMMIT} && git submodule update --init --recursive",
     )
-    .pip_install("open3d==0.18.0")  # imported by trellis/pipelines/__init__ via the text pipeline
+    .pip_install("open3d==0.18.0", "numpy==1.26.4")  # imported by trellis/pipelines/__init__ via the text pipeline; alone it takes numpy 2, which kaolin cannot load with
     .env({
         "PYTHONPATH": "/trellis",
         "HF_HOME": f"{VOL}/hf",
@@ -93,7 +94,8 @@ class Trellis1:
         print(f"model loaded in {time.time() - t:.0f}s")
 
     @modal.method()
-    def generate(self, image_bytes: bytes, seed: int = 42) -> bytes:
+    def generate(self, photos: bytes | list[bytes], seed: int = 42) -> bytes:
+        """One photo, or several of the same object from different sides."""
         import io, tempfile, time  # noqa: E401
         import torch
         from PIL import Image
@@ -101,7 +103,9 @@ class Trellis1:
 
         t = time.time()
         torch.cuda.reset_peak_memory_stats()
-        out = self.pipe.run(Image.open(io.BytesIO(image_bytes)), seed=seed, formats=["gaussian", "mesh"])
+        images = [Image.open(io.BytesIO(p)) for p in ([photos] if isinstance(photos, bytes) else photos)]
+        how = dict(seed=seed, formats=["gaussian", "mesh"])
+        out = self.pipe.run(images[0], **how) if len(images) == 1 else self.pipe.run_multi_image(images, **how)
         # official example.py export settings
         glb = postprocessing_utils.to_glb(out["gaussian"][0], out["mesh"][0], simplify=0.95, texture_size=1024)
         with tempfile.NamedTemporaryFile(suffix=".glb") as f:
@@ -115,7 +119,8 @@ class Trellis1:
 
 # --- Text to 3D: TRELLIS-text-xlarge, the model NVIDIA's hosted trellis runs, on our own GPU ---
 secret = modal.Secret.from_name("trellis-3d")  # API_KEY, shared with trellis_modal.py
-MAX_UPLOAD = 10 * 1024 * 1024  # same limit as trellis_modal.py
+MAX_UPLOAD = 10 * 1024 * 1024  # same limit as trellis_modal.py, for each photo
+MAX_PHOTOS = 4
 MAX_PROMPT = 1000
 
 
@@ -189,7 +194,8 @@ async def generate_text(request: Request):
 @app.function(image=web_image, secrets=[secret], timeout=900)  # includes the GPU cold start
 @modal.fastapi_endpoint(method="POST")
 async def generate_image(request: Request):
-    """POST raw image bytes with `Authorization: Bearer <API_KEY>`; returns a GLB. For the app's model switcher."""
+    """POST raw image bytes with `Authorization: Bearer <API_KEY>`; returns a GLB. For the app's model switcher.
+    Several photos of one object come as a form, each in a field named `photo`."""
     import hmac
     from fastapi import HTTPException
     from fastapi.responses import Response
@@ -197,10 +203,13 @@ async def generate_image(request: Request):
     sent = request.headers.get("authorization", "")
     if not hmac.compare_digest(sent.encode(), f"Bearer {os.environ['API_KEY']}".encode()):
         raise HTTPException(401, "Invalid API key")  # checked on CPU, so a bad request never starts the GPU
-    body = await request.body()
-    if not body or len(body) > MAX_UPLOAD:
-        raise HTTPException(400, "Send one image of at most 10 MB")
-    glb = await Trellis1().generate.remote.aio(body)
+    if request.headers.get("content-type", "").startswith("multipart/form-data"):
+        photos = [await p.read() for p in (await request.form(max_files=MAX_PHOTOS)).getlist("photo")]
+    else:
+        photos = [await request.body()]
+    if not photos or not all(0 < len(p) <= MAX_UPLOAD for p in photos):
+        raise HTTPException(400, f"Send 1 to {MAX_PHOTOS} images of at most 10 MB each")
+    glb = await Trellis1().generate.remote.aio(photos)
     return Response(glb, media_type="model/gltf-binary")
 
 
@@ -222,7 +231,7 @@ def main(images: str, out_dir: str = "demo/trellis1"):
     model = Trellis1()
     for path in images.split(","):
         t = time.time()
-        data = model.generate.remote(open(path, "rb").read())
-        out = os.path.join(out_dir, os.path.splitext(os.path.basename(path))[0] + ".glb")
+        data = model.generate.remote([open(p, "rb").read() for p in path.split("+")])
+        out = os.path.join(out_dir, "+".join(os.path.splitext(os.path.basename(p))[0] for p in path.split("+")) + ".glb")
         open(out, "wb").write(data)
         print(f"saved {out} ({len(data) / 2**20:.1f} MiB) in {time.time() - t:.0f}s round trip")
