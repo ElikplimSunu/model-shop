@@ -155,8 +155,14 @@ def by_the_rules(f):
         pts = c.Points
         assert all(math.dist(p.Coordinates, q.Coordinates) > 1e-5 for p, q in zip(pts, pts[1:])), c
         assert pts[0] == pts[-1] or math.dist(pts[0].Coordinates, pts[-1].Coordinates) > 1e-5, (c, 'ends in a copy of its first corner')
+    for face in f.by_type('IfcPolyLoop'):  # [GEM111]
+        pts = [p.Coordinates for p in face.Polygon]
+        assert all(math.dist(p, pts[i - 1]) > 1e-5 for i, p in enumerate(pts)), face
     if f.schema != 'IFC4':
         return
+    for faces in f.by_type('IfcPolygonalFaceSet'):
+        pts = faces.Coordinates.CoordList
+        assert all(math.dist(pts[i - 1], pts[face.CoordIndex[k - 1] - 1]) > 1e-5 for face in faces.Faces for k, i in enumerate(face.CoordIndex)), faces
     for c in f.by_type('IfcIndexedPolyCurve'):
         pts = c.Points.CoordList
         for s in c.Segments or ():

@@ -12,6 +12,7 @@ export type Surface = { type: Kind; rooms: string[]; points: P3[]; holes: Hole[]
 export type Space = { id: string; name: string; level: number; area: number; height: number; volume: number; loft?: true }; // loft: the space under a pitched roof, which nobody heats
 export type Energy = { spaces: Space[]; surfaces: Surface[]; doubts: string[] };
 
+const EDGE = 0.002; // m: this much wall is left beside a door that fills its piece of a curved wall, because a door that reaches both ends leaves some programs no wall to put it in
 const SNAP = 0.002; // m: corners closer than this are one corner
 const gap = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const both = (a: Shape[], b: Shape[]) => shapes(a.flatMap(([o, h]) => [o, ...h]), b.flatMap(([o, h]) => [o, ...h]), FillRule.EvenOdd, ClipType.Intersection);
@@ -48,7 +49,7 @@ function holesOn(lv: Level, a: Point, b: Point, z: number): { hole: Hole; of: Op
     const part = straights(walls[o.wall], 0).map((w) => { const s0 = start; start += w.length; return { w, s0 }; }).map(({ w, s0 }) => {
       const k = walls[o.wall].length / start, v = [(w.to[0] - w.from[0]) / w.length, (w.to[1] - w.from[1]) / w.length], bent = !!walls[o.wall].bow;
       const ends = [o.at, o.at + o.width].map((s) => s / k - s0).map((s) => (bent ? Math.max(0, Math.min(w.length, s)) : s)).map((s) => at([w.from[0] + v[0] * s, w.from[1] + v[1] * s]));
-      return { ends, lo: Math.max(0, Math.min(ends[0].s, ends[1].s)), hi: Math.min(L, Math.max(ends[0].s, ends[1].s)) };
+      return { ends, lo: Math.max(EDGE, Math.min(ends[0].s, ends[1].s)), hi: Math.min(L - EDGE, Math.max(ends[0].s, ends[1].s)) };
     }).find(({ ends, lo, hi }) => Math.max(ends[0].d, ends[1].d) <= 0.01 && hi - lo >= 0.02);
     if (!part) return [];
     const { lo, hi } = part;
@@ -145,6 +146,8 @@ export function energyOf(b: Building): Energy {
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const BUILT = { ExteriorWall: 'Outside wall', UndergroundWall: 'Wall against the ground', InteriorWall: 'Inside wall', Roof: 'Roof', UndergroundCeiling: 'Roof under the ground', InteriorFloor: 'Floor between storeys', Ceiling: 'Ceiling under the roof space', ExposedFloor: 'Floor over open air', SlabOnGrade: 'Floor on the ground', UndergroundSlab: 'Basement floor' };
+/** What a surface is called in the file: short, because ESP-r tells names apart by their first twelve letters. */
+const called = (s: Surface, i: number) => `${s.type.endsWith('Wall') ? (s.type === 'InteriorWall' ? 'Inside' : 'Wall') : s.type === 'Roof' ? 'Roof' : s.type.endsWith('Ceiling') ? 'Ceiling' : 'Floor'} ${i + 1}`;
 
 /** The file. North is up (y) in it: the plan is turned by the building's `north`. */
 export function toGbXml(b: Building): string {
@@ -154,16 +157,25 @@ export function toGbXml(b: Building): string {
   const built = [...new Set(surfaces.map((s) => s.type))];
   const shell = (id: string) => surfaces.flatMap((s) => s.rooms[0] === id ? [loop(s.points), ...(s.rooms[1] === id ? [loop([...s.points].reverse())] : [])] : s.rooms[1] === id ? [loop([...s.points].reverse())] : []).join('');
   const about = `Rooms are measured to the middle of their walls and from floor to floor. What walls, floors and glass are made of is not in the drawing: set it in your energy program. ${doubts.join('. ')}`.trim();
-  return `<?xml version="1.0" encoding="UTF-8"?>
+  const brief = b.name.length > 32 ? b.name.slice(0, 32).replace(/\W+\w*$/, '') || b.name.slice(0, 32) : b.name; // ESP-r stops at a longer one; the whole name is the campus's
+  const file = `<?xml version="1.0" encoding="UTF-8"?>
 <gbXML xmlns="http://www.gbxml.org/schema" version="7.03" temperatureUnit="C" lengthUnit="Meters" areaUnit="SquareMeters" volumeUnit="CubicMeters" useSIUnitsForResults="true" SurfaceReferenceLocation="Centerline">
 <Campus id="campus"><Name>${esc(b.name)}</Name><Description>${esc(about)}</Description>
-<Building id="building" buildingType="Unknown"><Name>${esc(b.name)}</Name><Area>${n(spaces.reduce((s, r) => s + (r.loft ? 0 : r.area), 0))}</Area>
+<Building id="building" buildingType="Unknown"><Name>${esc(brief)}</Name><Area>${n(spaces.reduce((s, r) => s + (r.loft ? 0 : r.area), 0))}</Area>
 ${b.levels.map((lv, i) => `<BuildingStorey id="storey-${i + 1}"><Name>${esc(lv.name)}</Name><Level>${n((b.base ?? 0) + b.levels.slice(0, i).reduce((h, l) => h + l.height + (b.slab ?? 0.2), 0))}</Level></BuildingStorey>`).join('\n')}
 ${spaces.map((s) => `<Space id="${s.id}" buildingStoreyIdRef="storey-${s.level + 1}"${s.loft ? ' conditionType="Unconditioned"' : ''}><Name>${esc(s.name)}</Name><Area>${n(s.area)}</Area><Volume>${n(s.volume)}</Volume><ShellGeometry id="shell-${s.id}" unit="Meters"><ClosedShell>${shell(s.id)}</ClosedShell></ShellGeometry></Space>`).join('\n')}
 </Building>
-${surfaces.map((s, i) => `<Surface id="surface-${i + 1}" surfaceType="${s.type}" constructionIdRef="${s.type}" exposedToSun="${['ExteriorWall', 'Roof'].includes(s.type)}"><Name>${BUILT[s.type]} ${i + 1}</Name>${s.rooms.map((r) => `<AdjacentSpaceId spaceIdRef="${r}"/>`).join('')}<PlanarGeometry>${loop(s.points)}</PlanarGeometry>${s.holes.map((h, k) => `<Opening id="opening-${i + 1}-${k + 1}" openingType="${h.type}"><Name>${esc(h.name)}</Name><PlanarGeometry>${loop(h.points)}</PlanarGeometry></Opening>`).join('')}</Surface>`).join('\n')}
+${surfaces.map((s, i) => `<Surface id="surface-${i + 1}" surfaceType="${s.type}" constructionIdRef="${s.type}" exposedToSun="${['ExteriorWall', 'Roof'].includes(s.type)}">${s.rooms.map((r) => `<AdjacentSpaceId spaceIdRef="${r}"/>`).join('')}<PlanarGeometry>${loop(s.points)}</PlanarGeometry>${s.holes.map((h, k) => `<Opening id="opening-${i + 1}-${k + 1}" openingType="${h.type}"><PlanarGeometry>${loop(h.points)}</PlanarGeometry><Name>${esc(h.name)}</Name></Opening>`).join('')}<Name>${called(s, i)}</Name></Surface>`).join('\n')}
 </Campus>
 ${built.map((t) => `<Construction id="${t}"><Name>${BUILT[t]}</Name></Construction>`).join('\n')}
 </gbXML>
 `;
+  // Some programs (ESP-r is one) read this format line by line, as Revit writes it: one part to a line, and a surface's name after the rooms it stands between.
+  let deep = 0;
+  return file.replace(/>\s*</g, '>\n<').split('\n').map((l) => {
+    if (l.startsWith('</')) deep--;
+    const line = '  '.repeat(deep) + l;
+    if (/^<\w[^>]*[^/]>$/.test(l)) deep++;
+    return line;
+  }).join('\n');
 }
