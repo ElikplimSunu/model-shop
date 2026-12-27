@@ -30,7 +30,7 @@ secret = modal.Secret.from_name("trellis-3d")  # API_KEY (endpoint), HF_TOKEN (d
 # Versions follow microsoft/TRELLIS.2 setup.sh (torch 2.6 + CUDA 12.4); other pins follow the
 # official Space's requirements.txt. GPU code is compiled on CPU for A100, A10G, L40S and H100.
 image = (
-    modal.Image.from_registry("nvidia/cuda:12.4.1-devel-ubuntu22.04", add_python="3.10")
+    modal.Image.from_registry("nvidia/cuda:12.4.1-devel-ubuntu22.04", add_python="3.11")
     .apt_install("git", "build-essential", "libgl1", "libglib2.0-0", "libjpeg-dev")
     .pip_install("torch==2.6.0", "torchvision==0.21.0", index_url="https://download.pytorch.org/whl/cu124")
     .pip_install(
@@ -40,7 +40,7 @@ image = (
         "git+https://github.com/EasternJournalist/utils3d.git@9a4eb15e4021b67b12c460c7057d642626897ec8",
         # official prebuilt wheel; a direct URL so pip can never fall back to an hours-long source build
         "https://github.com/Dao-AILab/flash-attention/releases/download/v2.7.3/"
-        "flash_attn-2.7.3+cu12torch2.6cxx11abiFALSE-cp310-cp310-linux_x86_64.whl",
+        "flash_attn-2.7.3+cu12torch2.6cxx11abiFALSE-cp311-cp311-linux_x86_64.whl",
     )
     # Modal's bundled Python was built with clang and asks extensions for clang++; this image has gcc.
     .env({"TORCH_CUDA_ARCH_LIST": "8.0;8.6;8.9;9.0", "MAX_JOBS": "8", "CC": "gcc", "CXX": "g++"})
