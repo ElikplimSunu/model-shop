@@ -268,6 +268,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .empty h2 { font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
 .empty p { max-width: 34ch; color: var(--ink-2); }
 .empty .second { width: auto; margin-top: 6px; }
+.stage .empty { min-height: 0; overflow: auto; }
 .axo { width: 108px; height: auto; margin-bottom: 4px; color: var(--ink-3); }
 .axo .hidden-edge { stroke-dasharray: 3 4; }
 .drawing .axo :is(path, line) { stroke-dasharray: 140; animation: draft 2.4s ease-in-out infinite alternate; }

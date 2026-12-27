@@ -125,6 +125,7 @@ export default function DrawingUpload({ onBuilding, onDeleted, onStatus }: { onB
   const [pickedRaw, setPicked] = useState<number[] | null>(null);
   const [err, setErr] = useState('');
   const [round, setRound] = useState(0); // counts up when a drawing is opened, so that opening the same one again works
+  const [begun, setBegun] = useState(''); // the drawing whose floors were just chosen: the question goes away at once, not when the app next says how far it is
   const loaded = useRef(''), older = useRef(0); // older: the version asked for, when it is not the newest
 
   const forget = () => { setId(null); setS(null); setPicked(null); try { localStorage.removeItem(KEY); } catch { /* fine */ } };
@@ -173,7 +174,7 @@ export default function DrawingUpload({ onBuilding, onDeleted, onStatus }: { onB
   useEffect(() => { onStatus?.(s, id); }, [s, id, onStatus]); // what the assistant can tell about it
 
   const open = (next: string) => {
-    loaded.current = ''; setErr(''); setS(null); setPicked(null); setId(next); setRound((n) => n + 1);
+    loaded.current = ''; setErr(''); setS(null); setPicked(null); setBegun(''); setId(next); setRound((n) => n + 1);
     try { localStorage.setItem(KEY, next); } catch { /* the reading still runs; it just will not resume after a reload */ }
   };
 
@@ -185,12 +186,13 @@ export default function DrawingUpload({ onBuilding, onDeleted, onStatus }: { onB
 
   const act = async (action: 'go' | 'cancel' | 'again' | 'pages', body?: object) => {
     setErr('');
+    if (action === 'go') setBegun(id!);
     const r = await fetch(`${API}?id=${id}&action=${action}`, { method: 'POST', body: body && JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }).catch(() => null);
-    if (!r?.ok) setErr((await r?.json().catch(() => null))?.error ?? 'The app did not answer.');
+    if (!r?.ok) { setBegun(''); setErr((await r?.json().catch(() => null))?.error ?? 'The app did not answer.'); }
     else if (action === 'again' || action === 'pages') open(id!);
   };
 
-  const floors = s?.floors ?? [];
+  const floors = s?.floors ?? [], choosing = s?.stage === 'confirm' && begun !== id;
   const lost = floors.filter((f) => f.state === 'failed').length;
   const picked = pickedRaw ?? floors.flatMap((f, i) => (f.pick === false ? [] : [i])); // the reader unticks floors it doubts
   const each = floors.length ? (s?.estimate ?? 0) / floors.length : 0;
@@ -206,9 +208,9 @@ export default function DrawingUpload({ onBuilding, onDeleted, onStatus }: { onB
       {id && s && (
         <div className="reader" aria-live="polite">
           {s.name && <p className="hint" style={{ overflowWrap: 'anywhere' }}>{s.name}</p>}
-          {!s.done && s.stage !== 'confirm' && <p className="lede-s">{s.stage === 'queued' ? `Waiting: ${turn(s.place)}. It starts by itself when there is room.` : last ?? 'Starting…'}</p>}
+          {!s.done && !choosing && <p className="lede-s">{s.stage === 'confirm' ? 'Starting…' : s.stage === 'queued' ? `Waiting: ${turn(s.place)}. It starts by itself when there is room.` : last ?? 'Starting…'}</p>}
 
-          {s.stage === 'confirm' && !s.done && (
+          {choosing && !s.done && (
             <>
               <p className="lede-s">Found {floors.length} {floors.length === 1 ? 'floor' : 'floors'}. Choose which to read:</p>
               {s.warning && <div className="err" role="alert" style={{ marginTop: 10 }}><p>{s.warning}</p></div>}

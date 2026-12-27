@@ -55,7 +55,7 @@ export default function Objects() {
     <div className="shop">
         <main className="bench">
           <h1 className="sr-only">Objects</h1>
-          <aside className="rail left">
+          <aside className="rail left" aria-label="Make an object">
             <InputHandler onSubmit={submit} isLoading={!!job} />
             {job && <JobPanel job={job} />}
             {error && !job && (
@@ -78,10 +78,10 @@ export default function Objects() {
             onError={(message) => setError({ message })}
           />
 
-          <aside className="rail right">
+          <aside className="rail right" aria-label="Your models">
             <div className="block" style={{ borderBottom: 0, paddingBottom: 8 }}>
               <h2>Your models<button type="button" className="linkish" onClick={() => fileRef.current?.click()}>Open a .glb</button></h2>
-              <input ref={fileRef} type="file" accept=".glb,model/gltf-binary" className="sr-only"
+              <input ref={fileRef} type="file" accept=".glb,model/gltf-binary" hidden
                 onChange={(e) => { openFile(e.target.files?.[0]); e.target.value = ''; }} />
             </div>
             {runs.length === 0 ? (

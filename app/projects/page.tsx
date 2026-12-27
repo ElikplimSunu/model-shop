@@ -169,7 +169,7 @@ export default function Projects() {
     return () => { gone = true; clearTimeout(timer); };
   }, [round, sending]);
 
-  if (STATIC) return <article className="how"><header><h1>Projects</h1><p className="lede">{OFFLINE}</p></header></article>;
+  if (STATIC) return <main className="how"><header><h1>Projects</h1><p className="lede">{OFFLINE}</p></header></main>;
   const all = list?.flatMap((p) => p.drawings) ?? [], failed = all.filter((d) => d.state === 'failed'), going = all.filter((d) => ['waiting', 'reading'].includes(d.state)).length;
   const words = find.trim().toLowerCase(), shown = (list ?? []).filter((p) => !words || [p.name, ...p.drawings.map((d) => d.name)].some((t) => t.toLowerCase().includes(words)));
   const again = async (id: string) => { const { ok, d } = await ask(`${DRAWINGS}?id=${id}&action=again`, { method: 'POST' }); setErr(ok ? '' : whyOf(d)); look(); };

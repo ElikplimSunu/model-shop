@@ -1,8 +1,10 @@
 // Every page in a real browser, as a person uses it:  pnpm run build && node tools/check_pages.mjs
 // The copy for static hosting:                       pnpm run build:static && node tools/check_pages.mjs static
 // One check again, by words from its name: node tools/check_pages.mjs "sample mug"
+// In another browser: BROWSER=firefox (or webkit, which is Safari's engine) before the same command.
 // Free, and nothing leaves this computer: small servers here stand in for the AI model, the GPU and the picture maker.
-// The first time: pnpm exec playwright install chromium. Pictures of a page that fails go to test-results/.
+// The first time: pnpm exec playwright install chromium (or firefox, or webkit). Pictures of a page that fails go to test-results/.
+import axe from 'axe-core';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createSign, generateKeyPairSync } from 'node:crypto';
@@ -11,10 +13,10 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import * as playwright from 'playwright';
 import { free, placeOf } from '../lib/walk.ts';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), STATIC = process.argv[2] === 'static', ONLY = process.argv[STATIC ? 3 : 2] ?? '';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), STATIC = process.argv[2] === 'static', ONLY = process.argv[STATIC ? 3 : 2] ?? '', BROWSER = process.env.BROWSER || 'chromium';
 const read = (f) => readFileSync(path.join(ROOT, f));
 const tmp = mkdtempSync(path.join(tmpdir(), 'pages-')), PDF = path.join(tmp, `page check ${process.pid}.pdf`); // its own name: a person's drawings may be in the same list
 const listen = (handler) => new Promise((ok) => { const s = createServer(handler).listen(0, '127.0.0.1', () => ok([s, `http://127.0.0.1:${s.address().port}`])); });
@@ -98,13 +100,30 @@ const layout = (inside) => {
   return wrong;
 };
 
+/** What keeps a page from people who use it with a screen reader or by the keys: the rules of WCAG 2.2, levels A and AA, that a program can check, and good practice. One is left out: the assistant's own program puts an aside in its box. */
+const barriers = async (p, inside) => {
+  if (!await p.evaluate(() => 'axe' in window)) await p.evaluate(axe.source);
+  return p.evaluate(async (on) => (await window.axe.run(on, { resultTypes: ['violations'], rules: { 'landmark-complementary-is-top-level': { enabled: false } } })).violations.flatMap((v) => v.nodes.map((n) => `${v.help}: ${n.html.slice(0, 120)}`)), inside);
+};
+
+/** A page as it stands is laid out well and says what it is to everyone. A colour takes a moment to change, longer on a slow computer, so what is wrong must stay wrong. */
+const fits = async (p, what, inside = 'body') => {
+  for (const [look, name] of [[() => p.evaluate(layout, inside), 'the layout'], [() => barriers(p, inside), 'for a screen reader or the keys']]) {
+    let wrong;
+    for (let i = 0; i < 5; i++) { await p.waitForTimeout(i ? 500 : 300); wrong = await look(); if (!wrong.length) break; }
+    assert.deepEqual(wrong, [], `${name}, ${what}`);
+  }
+};
+
 const at = await app();
-const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await playwright[BROWSER].launch({ chromium: { args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] }, firefox: { headless: false, firefoxUserPrefs: { 'webgl.force-enabled': true } } }[BROWSER]); // Firefox draws in 3D only in a window; with no screen, start this with xvfb-run
 const SIZES = { desktop: [1440, 900], laptop: [1100, 800], phone: [390, 844] };
 let failed = 0;
 const gone = new Set(); // drawings one check deleted: another, open on the same list, may still have been asking for their pictures
 
 const slow = () => { const draw = requestAnimationFrame.bind(window); window.requestAnimationFrame = (f) => setTimeout(() => draw(f), 200); window.cancelAnimationFrame = clearTimeout; };
+
+const LEFT = /^Assistant startup failed| due to access control checks/; // all but Chrome's engine report what was still coming in when a page is left; that the assistant loads is a check of its own
 
 /** One check in a browser window of its own. Any error the page reports fails it too, but for the answer `refused` that it asks for itself. */
 async function check(name, work, { size = 'desktop', colorScheme = 'light', still = true, refused = 0 } = {}) {
@@ -113,25 +132,29 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
   const w = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: still ? 'reduce' : 'no-preference', hasTouch: size === 'phone', acceptDownloads: true });
   // 3D without a graphics card is slow, so the page draws five times a second here, not sixty
   await w.addInitScript(slow);
-  const p = await w.newPage(), errors = [];
+  const p = await w.newPage(), errors = [], heard = [], start = Date.now(), took = () => `${Math.round((Date.now() - start) / 1000)} s`;
   p.setDefaultTimeout(90_000);
+  for (const way of ['goto', 'reload']) { const go = p[way].bind(p); p[way] = async (...to) => { await go(...to); await p.waitForFunction(() => Object.keys(document.querySelector('main') ?? {}).some((k) => k.startsWith('__react'))); }; } // the page is there before its buttons work
   p.on('pageerror', (e) => errors.push(e.message));
-  p.on('console', (m) => { if (m.type() === 'error') errors.push(`${m.text()} ${m.location().url}`); });
+  p.on('console', (m) => { heard.push(`${took()} ${m.type()}: ${m.text().slice(0, 200)}`); if (m.type() === 'error') errors.push(`${m.text()} ${m.location().url}`); });
   p.on('request', (r) => { if (r.method() === 'DELETE') gone.add(new URL(r.url()).searchParams.get('id')); });
   p.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
   const button = (n) => p.getByRole('button', { name: n, exact: typeof n === 'string' });
-  const tidy = async (what, inside = 'body') => { await p.waitForTimeout(300); await p.waitForFunction(() => !document.getAnimations().some((a) => a instanceof CSSTransition && a.playState === 'running')); assert.deepEqual(await p.evaluate(layout, inside), [], `the layout, ${what}`); }; // colours take a moment to change
+  const tidy = (what, inside) => fits(p, what, inside);
+  const sample = async () => { await button('Try the sample drawing').click(); await p.getByRole('tab', { name: /^Check/, selected: true }).waitFor(); await p.waitForTimeout(400); }; // it turns to Check by itself, and on a phone the page then moves to the view
   const download = async (n) => { const [d] = await Promise.all([p.waitForEvent('download'), button(n).click()]); return { name: d.suggestedFilename(), data: readFileSync(await d.path()) }; };
+  const wrong = () => [...new Set(errors)].filter((e) => !(refused && e.includes(`${refused}`)) && !(e.includes('404') && [...gone].some((id) => id && e.includes(`id=${id}&file=sheet-`))) && !(BROWSER !== 'chromium' && LEFT.test(e)));
   try {
-    await work(p, { button, tidy, download });
-    if (errors.some((e) => !(refused && e.includes(`${refused}`)) && !(e.includes('404') && [...gone].some((id) => id && e.includes(`id=${id}&file=sheet-`))))) throw new Error('the page reported errors');
-    console.log(`ok  ${name}`);
+    await work(p, { button, tidy, download, sample });
+    if (wrong().length) throw new Error('the page reported errors');
+    console.log(`ok  ${name} (${took()})`);
   } catch (e) {
     failed++;
     mkdirSync(path.join(ROOT, 'test-results'), { recursive: true });
     const shot = path.join('test-results', `${name.replace(/\W+/g, '-')}.png`);
-    await p.screenshot({ path: path.join(ROOT, shot) }).catch(() => {});
-    console.log(`FAILED  ${name} (${shot})\n${e.message}\n${[...new Set(errors)].slice(0, 5).join('\n')}`);
+    const said = await Promise.race([p.evaluate(() => `The page says: ${[...document.querySelectorAll('h1, h2, h3, [role=alert], [role=status], [aria-selected=true]')].map((x) => x.textContent.trim().slice(0, 60)).join(' | ')}`), p.waitForTimeout(5000).then(() => 'The page no longer answers.')]).catch((x) => x.message);
+    await p.screenshot({ path: path.join(ROOT, shot), timeout: 5000 }).catch(() => {});
+    console.log(`FAILED  ${name} after ${took()} (${shot})\n${e.message}\n${wrong().slice(0, 5).join('\n')}\n${said}\n${heard.slice(-6).join('\n')}`);
   }
   await w.close();
 }
@@ -139,7 +162,10 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
 const numbers = (p) => p.getByRole('textbox', { name: 'The building as numbers' });
 const drawn = (p) => p.waitForFunction(() => { const c = document.querySelector('.view canvas'); return c && c.width > 300; });
 
-const looks = Object.keys(SIZES).flatMap((size) => ['light', 'dark'].map((colorScheme) => () => check(`each page fits, ${size}, ${colorScheme}`, async (p, { button, tidy }) => {
+/** The page of the drawing takes its size from the view a moment after it opens. */
+const settled = async (p) => { const at = async () => JSON.stringify(await p.locator('.sheet image').boundingBox()); for (let was = '', same = 0; same < 3;) { const now = await at(); same = now === was ? same + 1 : 0; was = now; await p.waitForTimeout(150); } };
+
+const looks = Object.keys(SIZES).flatMap((size) => ['light', 'dark'].map((colorScheme) => () => check(`each page fits, ${size}, ${colorScheme}`, async (p, { button, tidy, sample }) => {
   for (const [page, title] of [['/', 'Buildings'], ['/buildings/', 'Buildings'], ['/objects/', 'Objects'], ...(STATIC ? [] : [['/projects/', 'Projects'], ['/projects/history/', 'Projects']]), ['/how-it-works/', 'How it works']]) {
     await p.goto(at + page);
     await p.locator(`nav [aria-current="page"]`, { hasText: title }).waitFor();
@@ -147,8 +173,7 @@ const looks = Object.keys(SIZES).flatMap((size) => ['light', 'dark'].map((colorS
     await tidy(title);
   }
   await p.goto(`${at}/buildings/`);
-  await button('Try the sample drawing').click();
-  await p.waitForTimeout(400);
+  await sample();
   assert.ok(await p.locator('.view').evaluate((v) => v.getBoundingClientRect().top < innerHeight / 2), 'the view is on the screen after a building is chosen');
   await button('Plan').click();
   await p.locator('.plan [data-room]').first().waitFor();
@@ -205,10 +230,10 @@ const checks = [
     await tidy('still views');
     await p.emulateMedia({ reducedMotion: 'no-preference' });
     const was = await spot(), b = await button('Walk forward').boundingBox();
-    const touch = await p.context().newCDPSession(p), points = [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }];
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points });
+    const on = { x: b.x + b.width / 2, y: b.y + b.height / 2 }, finger = BROWSER === 'chromium' && await p.context().newCDPSession(p); // only there can a finger be held down; elsewhere the mouse is
+    if (finger) await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [on] }); else { await p.mouse.move(on.x, on.y); await p.mouse.down(); }
     await p.waitForFunction((w) => document.querySelector('[data-spot]').dataset.spot !== w, was);
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    if (finger) await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); else await p.mouse.up();
     await p.waitForTimeout(500);
     const stopped = await spot();
     await p.waitForTimeout(700);
@@ -219,7 +244,7 @@ const checks = [
   () => check('the examples stand in the viewer, and changed numbers change the building', async (p, { button }) => {
     await p.goto(`${at}/buildings/`);
     const list = p.locator('aside.left [aria-pressed]').filter({ hasNotText: 'sample drawing' }), n = await list.count(), seen = new Set();
-    for (let i = 0; i < n; i++) { await list.nth(i).click(); await drawn(p); seen.add(await p.locator('aside.right h1, aside.right h2').first().innerText()); }
+    for (let i = 0; i < n; i++) { await list.nth(i).click(); await list.nth(i).and(p.locator('[aria-pressed="true"]')).waitFor(); await drawn(p); seen.add(await p.locator('aside.right h1, aside.right h2').first().innerText()); }
     assert.ok(n >= 3 && seen.size === n, `${n} examples, ${seen.size} names`);
     await list.first().click();
     await p.getByRole('tab', { name: 'Numbers' }).click();
@@ -235,10 +260,23 @@ const checks = [
     await p.locator('.plan [data-room]').first().waitFor();
   }),
 
-  () => check('the sample drawing: rooms, corrections, acceptance and every download', async (p, { button, download }) => {
+  () => check('buildings opened quickly, one after the other, leave the last one standing', async (p, { button }) => {
     await p.goto(`${at}/buildings/`);
-    await button('Try the sample drawing').click();
+    const list = p.locator('aside.left [aria-pressed]').filter({ hasNotText: 'sample drawing' }), n = await list.count();
+    for (let i = 0; i < 12; i++) await list.nth(i % n).click(); // sooner than a view can be made ready; a browser keeps sixteen at once
+    await list.nth(11 % n).and(p.locator('[aria-pressed="true"]')).waitFor();
+    await button('Plan').click();
+    await p.locator('.plan [data-room]').first().waitFor();
+    await button('3D').click();
+    await drawn(p);
+    assert.equal(await p.locator('.view canvas').count(), 1);
+  }),
+
+  () => check('the sample drawing: rooms, corrections, acceptance and every download', async (p, { button, download, sample }) => {
+    await p.goto(`${at}/buildings/`);
+    await sample();
     await button('Drawing').click();
+    await settled(p);
     const walls = p.locator('.sheet [data-kind="wall"]'), n = await walls.count();
     assert.ok(n > 10, `${n} walls on the drawing`);
     await walls.nth(n - 1).click({ force: true });
@@ -273,9 +311,9 @@ const checks = [
     for (const [kind, f] of Object.entries(got)) { assert.ok(f.name.endsWith(`.${kind}`), f.name); assert.match(f.data.toString('latin1'), starts[kind], f.name); }
   }),
 
-  () => check('codes, the COBie tables and a buyer\'s requirements file', async (p, { button, tidy, download }) => {
+  () => check('codes, the COBie tables and a buyer\'s requirements file', async (p, { tidy, download, sample }) => {
     await p.goto(`${at}/buildings/`);
-    await button('Try the sample drawing').click();
+    await sample();
     await p.getByRole('tab', { name: 'Rooms' }).click();
     await p.getByText('Codes and handover').click();
     await p.getByRole('combobox', { name: 'Codes from' }).selectOption('uniclass');
@@ -297,9 +335,9 @@ const checks = [
     await p.getByText(STATIC ? 'They go into the COBie tables.' : 'They go on each part').waitFor();
   }, { size: 'phone' }),
 
-  () => check('two issues of a drawing are compared, and the list is downloaded', async (p, { button, tidy, download }) => {
+  () => check('two issues of a drawing are compared, and the list is downloaded', async (p, { button, tidy, download, sample }) => {
     await p.goto(`${at}/buildings/`);
-    await button('Try the sample drawing').click();
+    await sample();
     await button('See what a second issue of this drawing changed').click();
     await p.getByText(/^3 changes/).waitFor();
     assert.equal(await p.locator('.plan .change').count(), 2); // on the ground floor; the third is above
@@ -312,9 +350,9 @@ const checks = [
     await p.getByText(/^3 changes/).waitFor();
   }, { size: 'phone' }),
 
-  () => check('a scan of the real floor is laid on the drawing, and what differs is taken over or left', async (p, { button, tidy, download }) => {
+  () => check('a scan of the real floor is laid on the drawing, and what differs is taken over or left', async (p, { button, tidy, download, sample }) => {
     await p.goto(`${at}/buildings/`);
-    await button('Try the sample drawing').click();
+    await sample();
     await p.getByRole('tab', { name: 'Changes' }).click();
     await button('Try it with a made-up one').click();
     const list = p.getByLabel('Walls that differ').getByRole('button');
@@ -333,6 +371,23 @@ const checks = [
     await button('Close this scan').click();
     await p.locator('.filebutton input').last().setInputFiles({ name: 'floor.xyz', mimeType: 'text/plain', buffer: Buffer.from('1 2 3\n') });
     await p.getByText('too few points').waitFor(); // and a file with no scan in it says so
+  }, { size: 'phone' }),
+
+  () => check('a browser that cannot draw in 3D says so, and the rest works', async (p, { button, tidy, download, sample }) => {
+    await p.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...how) { return kind.startsWith('webgl') ? null : get.call(this, kind, ...how); }; });
+    await p.goto(`${at}/buildings/`);
+    await sample();
+    await p.getByText('No 3D view in this browser').waitFor();
+    await tidy('no 3D');
+    assert.ok(await button('Walk').isDisabled());
+    assert.match((await download('Excel .xlsx')).data.toString('latin1'), /^PK/);
+    await button('Show the plan').click();
+    await p.locator('.plan [data-room]').first().waitFor();
+    await p.goto(`${at}/objects/`);
+    await button('Open the sample mug').click();
+    await p.getByText('No 3D view in this browser').waitFor();
+    await tidy('no 3D for a model');
+    await Promise.all([p.waitForEvent('download'), p.getByRole('link', { name: 'Download .glb' }).click()]);
   }, { size: 'phone' }),
 
   () => check('Objects: the sample mug opens', async (p, { button, tidy }) => {
@@ -376,7 +431,7 @@ if (STATIC) checks.push(
     await said.getByText('Now look it over.').waitFor();
     const sent = [];
     p.on('request', (r) => { if (!/^(blob|data):/.test(r.url())) sent.push(r.url()); });
-    await p.context().setOffline(true);
+    if (BROWSER === 'webkit') await p.route(/^http/, (r) => r.abort()); else await p.context().setOffline(true); // "offline" there also shuts off the files a person chooses
     const files = [dxf, ...['public/samples/clinic-drawing/input.pdf', 'benchmark/drawings/08-plain.pdf', 'benchmark/drawings/03-busy.pdf'].map((f) => path.join(ROOT, f))]; // 08: corners that the browser's older geometry library fails on
     for (const f of files) {
       await choose.setInputFiles(f);
@@ -432,6 +487,7 @@ if (!STATIC) checks.push(
     const walls = p.locator('.sheet [data-kind="wall"]'), n = await walls.count();
     await button('Draw a wall').click();
     await p.locator('.sheet').scrollIntoViewIfNeeded();
+    await settled(p);
     const s = await p.locator('.sheet image').boundingBox(), to = (x, y) => [s.x + s.width * x, s.y + s.height * y];
     await p.mouse.move(...to(.2, .45)); await p.mouse.down(); await p.mouse.move(...to(.3, .45), { steps: 4 }); await p.mouse.up();
     await p.waitForFunction((k) => document.querySelectorAll('.sheet [data-kind="wall"]').length === k, n + 1);
@@ -531,6 +587,7 @@ if (!STATIC) checks.push(
     for (const f of names) { // choose the floors of each; it waits in line again when others are being read
       const n = path.basename(f);
       if (f !== names[0]) await p.locator('.line').getByRole('button', { name: n }).click();
+      await p.locator('.reader').getByText(n, { exact: true }).waitFor();
       await button(/^Read 2 floors/).click({ timeout: 90_000 });
       most = Math.max(most, (await all()).filter((d) => d.state === 'reading').length);
     }
@@ -557,7 +614,6 @@ if (!STATIC) checks.push(() => check('people sign in, are given a role, and see 
   const { idp, url } = await office(), kofi = await p.context().browser().newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', hasTouch: true });
   await kofi.addInitScript(slow);
   const k = await kofi.newPage();
-  const fits = async (page, what) => { await page.waitForTimeout(300); assert.deepEqual(await page.evaluate(layout, 'body'), [], `the layout, ${what}`); };
   try {
     k.setDefaultTimeout(90_000);
     await p.goto(`${url}/projects/`);
@@ -618,8 +674,8 @@ if (!STATIC) checks.push(() => check('people sign in, are given a role, and see 
 }, { refused: 401 }));
 
 checks.reverse().push(...looks); // the longest first
-// a few at a time: each window draws in 3D without a graphics card
+// a few at a time: each window draws in 3D without a graphics card, and in Firefox one such window takes all there is
 const line = [...checks];
-await Promise.all([1, 2, 3].map(async () => { while (line.length) await line.shift()(); }));
+await Promise.all((BROWSER === 'firefox' ? [1] : [1, 2, 3]).map(async () => { while (line.length) await line.shift()(); }));
 await browser.close();
 process.exit(failed ? 1 : 0);

@@ -29,7 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
-      matrix: { script: ['build:static', build] } # the copy for static hosting, and the full app
+      fail-fast: false
+      matrix: { script: ['build:static', build], browser: [chromium, firefox, webkit] } # the copy for static hosting and the full app, in Chrome and Edge's engine, Firefox's and Safari's
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -39,13 +40,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: pnpm run ${{ matrix.script }} # checks the types too
-      - run: pnpm exec playwright install --with-deps --only-shell chromium
-      - run: node tools/check_pages.mjs ${{ matrix.script == 'build:static' && 'static' || '' }} # each page, used in a real browser
-      - if: matrix.script == 'build'
+      - run: pnpm exec playwright install --with-deps --only-shell ${{ matrix.browser }}
+      - if: matrix.browser == 'firefox'
+        run: sudo apt-get install -y --no-install-recommends xvfb xauth libegl1 libgl1 libgl1-mesa-dri # a screen and a graphics driver made of software
+      - run: ${{ matrix.browser == 'firefox' && 'xvfb-run -a' || '' }} node tools/check_pages.mjs ${{ matrix.script == 'build:static' && 'static' || '' }} # each page, used in a real browser
+        env: { BROWSER: '${{ matrix.browser }}' }
+      - if: matrix.script == 'build' && matrix.browser == 'chromium'
         run: uv run --quiet tools/test_api.py # other programs and agents get what the page gets, and no more than their key allows
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: 'pages-${{ matrix.script == ''build:static'' && ''static'' || ''app'' }}', path: test-results/, if-no-files-found: ignore }
+        with: { name: 'pages-${{ matrix.script == ''build:static'' && ''static'' || ''app'' }}-${{ matrix.browser }}', path: test-results/, if-no-files-found: ignore }
 
   drawings:
     runs-on: ubuntu-latest
