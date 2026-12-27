@@ -13,11 +13,13 @@ The heavy AI work runs on rented GPUs (graphics cards that do the maths for AI m
 
 **A photo becomes a 3D model**
 
-![The Objects page: a photo of a carved wooden chair is turned into a textured 3D model, which then turns on the drafting grid](docs/media/photo-to-3d.gif)
+![The Objects page: a photo of a carved wooden chair goes in, the clock runs while the GPU works, and the chair comes back as a 3D model that is turned round and shown as a wireframe](docs/media/photo-to-3d.gif)
 
 **A description becomes a picture you check, then a 3D model**
 
-![The Objects page: a typed description becomes a picture, the picture is approved, and it becomes a 3D model](docs/media/words-to-3d.gif)
+![The Objects page: a typed description becomes a picture of a lounge chair, the picture becomes a 3D model, and a height of 80 cm is typed to give it its real size](docs/media/words-to-3d.gif)
+
+Both are real runs from a cold GPU, 3 min 36 s and 3 min 58 s; only the waiting is sped up.
 
 ## Contents
 
