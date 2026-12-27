@@ -255,6 +255,18 @@ const checks = [
     await p.locator('.plan [data-room]').first().waitFor();
   }),
 
+  () => check('buildings opened quickly, one after the other, leave the last one standing', async (p, { button }) => {
+    await p.goto(`${at}/buildings/`);
+    const list = p.locator('aside.left [aria-pressed]').filter({ hasNotText: 'sample drawing' }), n = await list.count();
+    for (let i = 0; i < 4 * n; i++) await list.nth(i % n).click(); // sooner than a view can be made ready
+    await list.nth(n - 1).and(p.locator('[aria-pressed="true"]')).waitFor();
+    await button('Plan').click();
+    await p.locator('.plan [data-room]').first().waitFor();
+    await button('3D').click();
+    await drawn(p);
+    assert.equal(await p.locator('.view canvas').count(), 1);
+  }),
+
   () => check('the sample drawing: rooms, corrections, acceptance and every download', async (p, { button, download }) => {
     await p.goto(`${at}/buildings/`);
     await button('Try the sample drawing').click();
