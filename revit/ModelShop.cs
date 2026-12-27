@@ -111,10 +111,25 @@ public class Builder(Document doc, Building b)
         for (var i = 1; ; i++) { var n = i == 1 ? name : $"{name} ({i})"; if (!taken.Contains(n)) return n; }
     }
 
+    static readonly BuiltInCategory[] Solid = [BuiltInCategory.OST_Walls, BuiltInCategory.OST_Floors, BuiltInCategory.OST_Roofs, BuiltInCategory.OST_Rooms, BuiltInCategory.OST_Columns, BuiltInCategory.OST_StructuralColumns, BuiltInCategory.OST_StructuralFraming, BuiltInCategory.OST_RvtLinks];
+    Queue<Level>? spare;
+    /// <summary>The levels a new project comes with. Where something is built already, its levels stay as they are.</summary>
+    Queue<Level> Spare => spare ??= new(new FilteredElementCollector(doc).WherePasses(new ElementMulticategoryFilter(Solid)).WhereElementIsNotElementType().Any() ? [] : All<Level>().OrderBy(l => l.Elevation));
+
     Level NewLevel(string name, double height)
     {
+        if (Spare.TryDequeue(out var first))
+        {
+            foreach (var v in All<ViewPlan>().Where(v => !v.IsTemplate && v.GenLevel?.Id == first.Id && v.Name == first.Name).ToList())
+                if (!All<View>().Any(o => o.ViewType == v.ViewType && o.Id != v.Id && o.Name == name)) v.Name = name;
+            if (first.Name != name) first.Name = Free<Level>(name);
+            first.Elevation = Ft(height);
+            done.Levels++;
+            return first;
+        }
+        name = Free<Level>(name); // before it is made: a new level comes with a name of its own, which may be this one
         var l = Level.Create(doc, Ft(height));
-        l.Name = Free<Level>(name);
+        l.Name = name;
         done.Levels++;
         foreach (var kind in new[] { ViewFamily.FloorPlan })
             if (All<ViewFamilyType>().FirstOrDefault(v => v.ViewFamily == kind) is { } t) ViewPlan.Create(doc, t.Id, l.Id);
@@ -129,7 +144,8 @@ public class Builder(Document doc, Building b)
         {
             var line = g.X is { } x ? Line.CreateBound(At(x, y0), At(x, y1)) : g.Y is { } y ? Line.CreateBound(At(x0, y), At(x1, y)) : null;
             if (line is null) continue;
-            Grid.Create(doc, line).Name = Free<Grid>(g.Name);
+            var name = Free<Grid>(g.Name); // before it is made: Revit calls the grid after A by itself B
+            Grid.Create(doc, line).Name = name;
             done.Grids++;
         }
     }
@@ -213,12 +229,14 @@ public class Builder(Document doc, Building b)
         bool Double(FamilySymbol f) => f.FamilyName.Contains("double", StringComparison.OrdinalIgnoreCase);
         foreach (var from in stock.GroupBy(f => f.Family.Id).Select(g => g.First()).OrderBy(f => Double(f) != (o.Door == "double")).ThenBy(f => f.FamilyName.Contains("fixed", StringComparison.OrdinalIgnoreCase) ? 0 : 1))
         {
+            if (o.Door == "double" && !Double(from)) done.Left.Add($"Door {o.Tag ?? size}: a double door, and this project has no double door family. It stands as one leaf of the full width. Load one and choose it for this type.");
             if (stock.FirstOrDefault(f => f.Family.Id == from.Family.Id && f.Name == name) is { } same) return sizes[key] = same;
             var made = (FamilySymbol)from.Duplicate(name);
             if (Set(made, o.IsDoor ? BuiltInParameter.DOOR_WIDTH : BuiltInParameter.WINDOW_WIDTH, o.Width) && Set(made, o.IsDoor ? BuiltInParameter.DOOR_HEIGHT : BuiltInParameter.WINDOW_HEIGHT, o.Height))
             {
                 if (o.Tag is not null) made.get_Parameter(BuiltInParameter.WINDOW_TYPE_ID)?.Set(o.Tag); // Type Mark, for doors too
                 made.Activate();
+                doc.Regenerate(); // or the first one placed cuts no hole in its wall
                 return sizes[key] = made;
             }
             doc.Delete(made.Id); // its size cannot be set: try the next family
