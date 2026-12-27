@@ -460,8 +460,17 @@ def told(what, *given_):
         return traceback.format_exc()
 
 
+def ours():
+    return samples + [round_, riddled, mixed, basement, ring, full, json.loads((ROOT / 'public/samples/clinic.json').read_text()), json.loads((ROOT / 'public/samples/clinic-drawing/building.json').read_text())]
+
+
 if __name__ == '__main__':
-    todo = [json.load(open(p)) for p in sys.argv[1:]] or samples + [round_, riddled, mixed, basement, ring, full, json.loads((ROOT / 'public/samples/clinic.json').read_text()), json.loads((ROOT / 'public/samples/clinic-drawing/building.json').read_text())]
+    if sys.argv[1:2] == ['--write']:  # only the files, for another checker (tools/check_rules.py)
+        for i, b in enumerate(ours()):
+            for version in ('IFC2X3', 'IFC4'):
+                to_ifc.build(given(b), version).write(str(Path(sys.argv[2]) / f'{i:02}-{version}.ifc'))
+        sys.exit()
+    todo = [json.load(open(p)) for p in sys.argv[1:]] or ours()
     with ProcessPoolExecutor() as pool:  # each building by itself, as many at a time as there are processors
         jobs = [] if sys.argv[1:] else [pool.submit(told, parts_left_out)]
         jobs += [pool.submit(told, check, b, version) for b in todo for version in ('IFC2X3', 'IFC4')]
