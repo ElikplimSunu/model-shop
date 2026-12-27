@@ -259,8 +259,8 @@ const checks = [
   () => check('buildings opened quickly, one after the other, leave the last one standing', async (p, { button }) => {
     await p.goto(`${at}/buildings/`);
     const list = p.locator('aside.left [aria-pressed]').filter({ hasNotText: 'sample drawing' }), n = await list.count();
-    for (let i = 0; i < 4 * n; i++) await list.nth(i % n).click(); // sooner than a view can be made ready
-    await list.nth(n - 1).and(p.locator('[aria-pressed="true"]')).waitFor();
+    for (let i = 0; i < 12; i++) await list.nth(i % n).click(); // sooner than a view can be made ready; a browser keeps sixteen at once
+    await list.nth(11 % n).and(p.locator('[aria-pressed="true"]')).waitFor();
     await button('Plan').click();
     await p.locator('.plan [data-room]').first().waitFor();
     await button('3D').click();
@@ -581,6 +581,7 @@ if (!STATIC) checks.push(
     for (const f of names) { // choose the floors of each; it waits in line again when others are being read
       const n = path.basename(f);
       if (f !== names[0]) await p.locator('.line').getByRole('button', { name: n }).click();
+      await p.locator('.reader').getByText(n, { exact: true }).waitFor();
       await button(/^Read 2 floors/).click({ timeout: 90_000 });
       most = Math.max(most, (await all()).filter((d) => d.state === 'reading').length);
     }

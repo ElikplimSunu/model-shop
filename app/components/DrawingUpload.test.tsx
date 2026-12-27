@@ -116,3 +116,26 @@ test('one doubt about five doors is one line, and what is said of the reader is 
   expect(document.body.textContent).toMatch(/about 19 in 20 right.*On the first try it was 6 in 10/);
   expect([SCORES[1].lines, SCORES[2].lines].map((x) => Math.round(x * 20) / 20)).toEqual([0.95, 0.6]);
 });
+
+test('once the floors are chosen the question is gone, and it comes back when the app refuses', async () => {
+  const asked: string[] = [];
+  let ok = true;
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') { asked.push(url); return ok ? Response.json({}) : Response.json({ error: 'There is no money left.' }, { status: 409 }); }
+    return Response.json({ id: 'mabc1234-00000001', name: 'tower.pdf', stage: 'confirm', floors: [{ name: 'Ground', level: 0, state: 'waiting' }], drawings: [] }); // still what it said before the press
+  }));
+  history.replaceState(null, '', '/?drawing=mabc1234-00000001');
+  render(<DrawingUpload onBuilding={() => {}} onDeleted={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: /^Read 1 floor/ }));
+  expect(screen.queryByRole('button', { name: /^Read 1 floor/ })).toBeNull();
+  expect(screen.getByText('Starting…')).toBeTruthy();
+  await waitFor(() => expect(asked).toHaveLength(1));
+  document.body.innerHTML = '';
+
+  ok = false;
+  history.replaceState(null, '', '/?drawing=mabc1234-00000001');
+  render(<DrawingUpload onBuilding={() => {}} onDeleted={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: /^Read 1 floor/ }));
+  expect(await screen.findByText('There is no money left.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Read 1 floor/ })).toBeTruthy();
+});
