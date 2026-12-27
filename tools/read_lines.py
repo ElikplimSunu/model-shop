@@ -672,8 +672,8 @@ def shut(swing, segs):
     leaf = [d < 0.3 * r and d <= other / 2 for d, other in zip(off, off[::-1])]
     if not any(leaf):  # a leaf with a pane in it is drawn in pieces, none from the hinge to the tip: it is the way that is drawn along, when the other is clear
         lines = segs if isinstance(segs, Lines) else Lines(segs)
-        drawn = [max((math.dist(a, b) for a, b, *_ in close_to(C, e, lines, 0.06, past=0) if turn(a, b, C, e) < 0.05 and max(seg_dist(a, C, e), seg_dist(b, C, e)) < 0.06), default=0) / r for e in (e1, e2)]
-        leaf = [d >= 0.5 and other < 0.1 for d, other in zip(drawn, drawn[::-1])]
+        drawn = lambda near: [max((math.dist(a, b) for a, b, *_ in close_to(C, e, lines, near, past=0) if turn(a, b, C, e) < 0.05 and max(seg_dist(a, C, e), seg_dist(b, C, e)) < near), default=0) / r for e in (e1, e2)]
+        leaf = [d >= 0.5 and other < 0.1 for d, other in zip(drawn(0.06), drawn(0.15 if getattr(segs, 'rough', False) else 0.06)[::-1])]  # on a scan a leaf may lie a little beside its place, and a threshold in it
     return [(C, e) for e, open_ in zip((e1, e2), leaf) if not open_ or all(leaf)]
 
 
@@ -1476,10 +1476,10 @@ def outside(page, box, X0, Y0, ppm):
 
 
 def filled_in(face, solid):
-    """How much of a building's outer wall is hatched or black, just inside its face."""
+    """How many metres of a building's outer wall are hatched or black, just inside its face."""
     inside = face.buffer(-0.12, join_style='mitre')
     ring = [p for g in getattr(inside, 'geoms', [inside]) for p in zip(g.exterior.coords, g.exterior.coords[1:]) if math.dist(*p) > 0.01]
-    return sum(solid.along((*p, 0.1)) * math.dist(*p) for p in ring) / (sum(math.dist(*p) for p in ring) or 1)
+    return sum(solid.along((*p, 0.1)) * math.dist(*p) for p in ring)
 
 
 def first_look(page, box, X0, Y0, ppm, sw, segs, solid, full, boards):
@@ -1489,6 +1489,7 @@ def first_look(page, box, X0, Y0, ppm, sw, segs, solid, full, boards):
         full = [w for w in full if not on_curve(w, curves)]
     round_ = [c for w, t in curves for c in chords(w, t)]
     glass = unmeasured(page, Lines(pdf_walls.strokes(page, box, X0, Y0, ppm, colours=lambda c: True)), X0, Y0, ppm)  # glass is often drawn in a colour; walls are not
+    segs.rough = glass.rough = scanned(page)
     for least in (pdf_walls.MIN_W, 0):  # hairlines are left out, unless the whole plan is drawn in them
         pairs = [w[:3] for w in pdf_walls.pair_walls(segs, min_w=least)]
         doors = find_doors(sw, pairs, glass)[0]
