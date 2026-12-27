@@ -47,7 +47,7 @@ function JobPanel({ job }: { job: Job }) {
 }
 
 export default function Objects() {
-  const { runs, active, setActiveId, job, error, setError, submit, openFile, openSample } = useShop();
+  const { runs, active, setActiveId, setMetres, job, error, setError, submit, openFile, openSample } = useShop();
   const activeId = active?.id ?? null;
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -74,6 +74,8 @@ export default function Objects() {
             bytes={active?.bytes}
             reference={active?.ref}
             busy={!!job}
+            metres={active?.metres}
+            onMetres={(m) => { if (active) setMetres(active.id, m); }}
             onOpenSample={openSample}
             onError={(message) => setError({ message })}
           />
@@ -98,7 +100,7 @@ export default function Objects() {
                       <span style={{ minWidth: 0 }}>
                         <span className="name" title={r.label}>{r.label}</span>
                         <span className="meta num">
-                          {r.kind === 'photo' ? 'Photo' : r.kind === 'text' ? 'Description' : 'File'}
+                          {r.kind === 'photo' ? ((r.photos ?? 1) > 1 ? `${r.photos} photos` : 'Photo') : r.kind === 'text' ? 'Description' : 'File'}
                           {r.engine ? ` · ${ENGINES[r.engine].name}` : ''}{r.high ? ' · High' : ''}{r.seconds ? ` · ${clock(r.seconds)}` : ''} · {mb(r.bytes)}
                         </span>
                       </span>

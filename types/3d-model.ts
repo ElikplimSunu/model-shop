@@ -3,7 +3,8 @@
 // Input types
 export type GenerationInput = 
   // fromText: the picture was made from a description (the words are in name)
-  | { type: 'image'; data: string; preview?: string; name?: string; fromText?: boolean }
+  // more: the same object from up to three other sides
+  | { type: 'image'; data: string; more?: string[]; preview?: string; name?: string; fromText?: boolean }
   | { type: 'text'; data: string };
 
 // API Request/Response types
@@ -14,6 +15,8 @@ export const ENGINES = {
   hunyuan: { name: 'Hunyuan3D-2.1', reads: 'Meta DINOv2', env: 'MODAL_HUNYUAN_URL' },
 } as const;
 export type Engine = keyof typeof ENGINES;
+/** The one of them that can look at one object from several sides, and how many photos it takes. */
+export const MANY: { engine: Engine; most: number } = { engine: 'trellis1', most: 4 };
 
 /** Picture makers for descriptions. The person checks the picture before any 3D GPU time. */
 export const PICTURE_ENGINES = {
@@ -25,6 +28,7 @@ export type PictureEngine = keyof typeof PICTURE_ENGINES;
 export interface GenerateModelRequest {
   type: 'image' | 'text';
   data: string; // base64 image or text prompt
+  more?: string[]; // base64 photos of the same object from other sides, for the one model that reads several (MANY)
   quality?: 'draft' | 'high'; // TRELLIS.2 photos on Modal only
   engine?: Engine; // photos only; default trellis2
 }

@@ -6,8 +6,10 @@ import { Component, ComponentRef, ReactNode, Suspense, useEffect, useMemo, useRe
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { length, scaled } from '@/lib/glb';
+import { download } from '@/lib/save';
 
-type Stats = { url: string; w: number; d: number; h: number; tris: number };
+type Stats = { url: string; w: number; d: number; h: number; tris: number; real: boolean };
 type Controls = { target: THREE.Vector3; update(): void; saveState(): void };
 
 const SIDE = 2; // every model is scaled so its longest side is 2 units; the grid and camera are set for that
@@ -79,7 +81,7 @@ function Model({ url, wireframe, onStats }: { url: string; wireframe: boolean; o
       const g = (o as THREE.Mesh).isMesh ? (o as THREE.Mesh).geometry : null;
       if (g) tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
     });
-    onStats({ url, w: size.x, d: size.z, h: size.y, tris });
+    onStats({ url, w: size.x, d: size.z, h: size.y, tris, real: gltf.asset.extras?.trueSize === true });
 
     // Back the camera off until the whole model fits the narrower of the two fields of view (phones are tall).
     const h = size.y * k;
@@ -121,9 +123,17 @@ function Axo() {
   );
 }
 
-/** "chair.jpg" -> "chair.glb"; a 500-character prompt -> its first 40 safe characters. */
-const fileName = (label: string) =>
-  `${label.replace(/\.(jpe?g|png|webp|glb)$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'model'}.glb`;
+/** The name of the file, without its ending. "chair.jpg" -> "chair"; a 500-character prompt -> its first 40 safe characters. */
+const stem = (label: string) =>
+  label.replace(/\.(jpe?g|png|webp|glb)$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'model';
+
+/** One measurement of the object. Any of the three may be typed, and the other two follow from the shape. */
+function Side({ label, metres, onSet }: { label: string; metres: number | null; onSet: (metres: number) => void }) {
+  const was = metres === null ? '' : (metres * 100).toFixed(1), box = useRef<HTMLInputElement>(null);
+  useEffect(() => { box.current!.value = was; }, [was]); // written into the same box, so that going to the next one by Tab is not interrupted
+  const done = (el: HTMLInputElement) => { const v = length(el.value); if (v && el.value.trim() !== was) onSet(v); else el.value = was; };
+  return <label className="metres">{label}<input ref={box} type="text" autoComplete="off" defaultValue={was} onBlur={(e) => done(e.currentTarget)} onKeyDown={(e) => { if (e.key === 'Enter') done(e.currentTarget); }} /></label>;
+}
 
 export interface ViewerProps {
   url: string | null;
@@ -131,24 +141,31 @@ export interface ViewerProps {
   bytes?: number;
   reference?: string;
   busy: boolean;
+  /** How many metres one unit of the file is, once a person has given a measurement. */
+  metres?: number;
+  onMetres: (metres: number) => void;
   onOpenSample: () => void;
   onError: (message: string) => void;
 }
 
-export default function ModelViewer({ url, name, bytes, reference, busy, onOpenSample, onError }: ViewerProps) {
+export default function ModelViewer({ url, name, bytes, reference, busy, metres, onMetres, onOpenSample, onError }: ViewerProps) {
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [wire, setWire] = useState(false);
   const [spin, setSpin] = useState(false);
   const dark = useDark(), can3D = useCan3D();
   const shown = stats && stats.url === url ? stats : null;
-  const f = (n: number) => (n / Math.max(shown!.w, shown!.d, shown!.h)).toFixed(2); // proportions: generated models have no real-world scale
+  const real = metres ?? (shown?.real ? 1 : null); // a model made from a photo has no size until someone gives one
+  const f = (n: number) => (n / Math.max(shown!.w, shown!.d, shown!.h)).toFixed(2);
+  const save = async () => {
+    try { download(await scaled(await (await fetch(url!)).blob(), real!), stem(name), 'glb', ''); } catch { onError('The model could not be saved at that size.'); }
+  };
 
   return (
     <section className="view" aria-label="3D view">
       {url && (
         <div className="stage">
-        <In3D instead={<><p>The model is made all the same, for another program to open.</p><a className="second" href={url} download={fileName(name)}>Download .glb</a></>}>
+        <In3D instead={<><p>The model is made all the same, for another program to open.</p><a className="second" href={url} download={`${stem(name)}.glb`}>Download .glb</a></>}>
         <Canvas events={pointers} dpr={[1, 2]} camera={{ fov: 40, position: [3.3, 2.9, 3.3] }}
           onCreated={({ gl }) => { gl.toneMapping = THREE.NeutralToneMapping; }}>
           <Studio />
@@ -201,12 +218,18 @@ export default function ModelViewer({ url, name, bytes, reference, busy, onOpenS
 
       {url && shown && (
         <>
-          <p className="sizes"><b className="num">{f(shown.w)} × {f(shown.d)} × {f(shown.h)}</b> width, depth, height as proportions, <span className="num">{Math.round(shown.tris).toLocaleString('en-US')}</span> triangles{bytes ? `, ${(bytes / 1024 / 1024).toFixed(1)} MB` : ''}</p>
+          <p className="sizes">{real === null && <><b className="num">{f(shown.w)} × {f(shown.d)} × {f(shown.h)}</b> width, depth, height as proportions, </>}<span className="num">{Math.round(shown.tris).toLocaleString('en-US')}</span> triangles{bytes ? `, ${(bytes / 1024 / 1024).toFixed(1)} MB` : ''}</p>
+          <div className="truesize" role="group" aria-label="Real size">
+            {([['Width', shown.w], ['Depth', shown.d], ['Height', shown.h]] as const).map(([label, n]) => (
+              <Side key={url + label} label={label} metres={real === null ? null : n * real} onSet={(v) => onMetres(v / n)} />
+            ))}
+            <p>{real === null ? 'cm. Type one real measurement and the other two follow.' : 'cm. The .glb is saved at this size.'}</p>
+          </div>
           <div className="viewbar">
             <button type="button" aria-pressed={spin} onClick={() => setSpin(!spin)}>Turntable</button>
             <button type="button" aria-pressed={wire} onClick={() => setWire(!wire)}>Wireframe</button>
             <button type="button" onClick={() => controls.current?.reset()}>Reset view</button>
-            <span className="get"><a href={url} download={fileName(name)}>Download .glb</a></span>
+            <span className="get">{metres ? <button type="button" onClick={save}>Download .glb</button> : <a href={url} download={`${stem(name)}.glb`}>Download .glb</a>}</span>
           </div>
         </>
       )}

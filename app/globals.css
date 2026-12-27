@@ -187,6 +187,12 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .drop img { max-height: 220px; max-width: 100%; object-fit: contain; border-radius: 2px; }
 .drop .caption { font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
 .drop.still { cursor: default; border-style: solid; border-color: var(--rule); }
+.sides { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 10px; padding: 0; list-style: none; }
+.sides img { display: block; width: 100%; height: 76px; object-fit: contain; border: 1px solid var(--rule); border-radius: var(--r); background: var(--well); }
+.sides .linkish { font-size: 13px; }
+.sides .add-side { display: grid; place-items: center; height: 76px; padding: 6px; border: 1.5px dashed var(--edge); border-radius: var(--r); background: var(--well); font-size: 14px; font-weight: 500; text-align: center; }
+.sides .add-side:hover, .sides .add-side:focus-within { border-color: var(--accent); }
+.sides .add-side:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sketch { width: 60px; height: auto; color: var(--ink-2); }
 .sketch * { stroke-dasharray: 140; animation: draft 2.4s ease-in-out infinite alternate; }
 .sketch path { animation-delay: 0.4s; }
@@ -246,6 +252,8 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .stage canvas { touch-action: none; }
 .sizes { padding: 10px 16px 0; font-size: 14px; color: var(--ink-3); }
 .sizes b { color: var(--ink); }
+.truesize { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px 0; }
+.truesize p { font-size: 14px; color: var(--ink-3); }
 .stage > .pad { inset: auto 12px 12px auto; display: grid; grid-template-columns: repeat(3, 44px); gap: 4px; }
 .pad button { display: grid; place-items: center; height: 44px; padding: 0; background: var(--sheet); color: var(--ink); border: 1px solid var(--edge); border-radius: var(--r); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .pad button:hover { border-color: var(--ink); }
