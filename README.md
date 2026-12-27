@@ -438,15 +438,17 @@ The clinic is large: 286 inside walls and 149 doors on its first sheet. It still
 | [Kent Healy House](https://www.loc.gov/item/ct0053/), Connecticut | No floor plan found | 0.69 |
 | [Newport Steam Factory](https://www.loc.gov/item/ri0066/), Rhode Island | No floor plan found | 0.47 |
 
-Measured in millimetres after mending, half of the wall that was found lies within 25 mm of its place and 95% within 100 mm. Set by set:
+Measured in millimetres after mending, half of the wall that was found lies within 25 mm of its place and 95% within 100 mm. The middle of a door or window that was found is off by at most 53 mm for half of them and 367 mm for 95%. Set by set:
 
-| Survey sheet | Walls: half within, 95% within | Wall missed | Wall that is not there | Doors and windows missed | Not there |
-|---|---|---|---|---|---|
-| Captain Sheldon House | 46 mm, 101 mm | 23 of 117 m | 5 m | 5 of 40 | 8 |
-| Union Wharf | 17 mm, 65 mm | 0 of 98 m | 0 m | 4 of 11 | 4 |
-| Field-Pacheco Complex | 6 mm, 100 mm | 3 of 120 m | 0 m | 9 of 24 | 1 |
-| Kent Healy House | 28 mm, 139 mm | 22 of 100 m | 8 m | 10 of 31 | 7 |
-| Newport Steam Factory | 48 mm, 127 mm | 74 of 122 m | 187 m | 12 of 27 | 0 |
+| Survey sheet | Walls: half within, 95% within | Wall missed | Wall that is not there | Doors and windows, the middle: half within, 95% within | Missed | Not there |
+|---|---|---|---|---|---|---|
+| Captain Sheldon House | 46 mm, 101 mm | 23 of 117 m | 5 m | 88 mm, 463 mm | 5 of 40 | 8 |
+| Union Wharf | 17 mm, 65 mm | 0 of 98 m | 0 m | 58 mm, 117 mm | 4 of 11 | 4 |
+| Field-Pacheco Complex | 6 mm, 100 mm | 3 of 120 m | 0 m | 37 mm, 67 mm | 9 of 24 | 1 |
+| Kent Healy House | 28 mm, 139 mm | 22 of 100 m | 8 m | 37 mm, 169 mm | 10 of 31 | 7 |
+| Newport Steam Factory | 48 mm, 127 mm | 74 of 122 m | 187 m | 309 mm, 372 mm | 12 of 27 | 0 |
+
+Their widths are off by at most 38 mm for half of them and 477 mm for 95%.
 
 So on a sheet it has never seen, expect no floor more often than a good one. Each score is for one floor. The answers were drawn over the scans by Claude before it saw any reading, and nobody has checked them. In Newport the planks of the floor are still taken for walls. Of the eight sets it was made with, two floors of the [Tate House](https://www.loc.gov/item/me0030/) score 0.88 and 0.91. On [Dumbarton House](https://www.loc.gov/item/dc0413/) both round ends come out as the curved walls they are. [Kingscote](https://www.loc.gov/item/ri0060/) comes out as half a floor, and the page says that something is missing.
 
