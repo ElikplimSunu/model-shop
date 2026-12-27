@@ -582,8 +582,38 @@ def evened(L):
     return [(*l[:4], float(w)) for l, w in zip(L, out)]
 
 
+def hatching(L, shape):
+    """Where a page is hatched, as a picture: the ground between lines that run aslant beside each other, a few millimetres apart. They end on the faces of
+    the wall they are drawn in, so that the ground between them is the wall. Three in a row at least, or it is a stair or a letter."""
+    import cv2
+    out = np.zeros(shape, np.uint8)
+    L = np.asarray(L, float).reshape(-1, 5)[:, :4] if len(L) else np.zeros((0, 4))
+    L = np.where((L[:, 3] < L[:, 1])[:, None], L[:, [2, 3, 0, 1]], L)  # all run down the page
+    long = np.hypot(L[:, 2] - L[:, 0], L[:, 3] - L[:, 1])
+    way = np.degrees(np.arctan2(L[:, 3] - L[:, 1], L[:, 2] - L[:, 0]))
+    slant = (abs((way + 45) % 90 - 45) > 20) & (long > 1.5 * MM)
+    L, long, way = L[slant], long[slant], way[slant]
+    if len(L) < 3:
+        return out
+    mid, u = (L[:, :2] + L[:, 2:]) / 2, np.c_[L[:, 2] - L[:, 0], L[:, 3] - L[:, 1]] / long[:, None]
+    links = []
+    for i in range(len(L)):
+        d = mid - mid[i]
+        off, along = d[:, 0] * -u[i, 1] + d[:, 1] * u[i, 0], d @ u[i]
+        shared = np.minimum(long[i] / 2, along + long / 2) - np.maximum(-long[i] / 2, along - long / 2)
+        near = np.flatnonzero((abs(way - way[i]) < 7) & (off > 0.5 * MM) & (off < 4 * MM) & (shared > 0.25 * np.minimum(long[i], long)))
+        if len(near):
+            links.append((i, int(near[np.argmin(off[near])])))
+    count = np.bincount(np.array(links).ravel(), minlength=len(L)) if links else np.zeros(len(L))
+    for i, j in links:
+        if max(count[i], count[j]) >= 2:
+            cv2.fillPoly(out, [np.round([L[i, :2], L[i, 2:], L[j, 2:], L[j, :2]]).astype(np.int32)], 1)
+    return cv2.morphologyEx(out, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+
+
 def traced(white, on, words):
-    """The ink of a page as (lines, arcs, edges of filled shapes): x0, y0, x1, y1, width and x, y, radius, from, to, width, all in dots."""
+    """The ink of a page as (lines, arcs, edges of filled shapes, the shapes): x0, y0, x1, y1, width and x, y, radius, from, to, width, all in dots.
+    A shape is its corners and whether it is ink or a hole in another."""
     import cv2
     on = on.copy()
     n, label, box, _ = cv2.connectedComponentsWithStats(on, connectivity=8)
@@ -597,7 +627,7 @@ def traced(white, on, words):
     k = int(SOLID) | 1
     solid = cv2.morphologyEx(on, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (k, k)))
     faint = pale(white, on)
-    edges = []
+    edges, full = [], solid
     for ring_ in cv2.findContours(solid, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)[0]:
         q = cv2.approxPolyDP(ring_, 1.8, True).reshape(-1, 2).astype(float)
         if len(q) >= 3:
@@ -638,7 +668,15 @@ def traced(white, on, words):
     lines = [(*l, of_line(*l) / (2 if b else 1)) for l, b in zip(lines, two)]  # what lies across one of two is the ink of both
     lines = evened(lines) if lines else lines
     arcs = [(*c, of_arc(*c)) for c in arcs]
-    return lines, arcs, mended(edges, 3) if edges else []
+    return lines, arcs, mended(edges, 3) if edges else [], filled(full | hatching(lines, full.shape))
+
+
+def filled(solid):
+    """The shapes of what is filled in: [(corners, whether it is ink or a hole in another)]."""
+    import cv2
+    rings, inside = cv2.findContours(solid, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+    shapes = [(cv2.approxPolyDP(r, 1.8, True).reshape(-1, 2).astype(float), inside[0][i][3] < 0) for i, r in enumerate(rings)]
+    return [q for q in shapes if len(q[0]) >= 3 and cv2.contourArea(q[0].astype(np.float32)) > MM * MM]
 
 
 def redraw(source, out, note=lambda i, words, lines, turned: None):
@@ -667,7 +705,7 @@ def redraw(source, out, note=lambda i, words, lines, turned: None):
         if see_text.upside_down(Image.fromarray(clean(white, on)), words):
             grey, white, on = (np.ascontiguousarray(v[::-1, ::-1]) for v in (grey, white, on))
             words = look()
-        lines, arcs, edges = traced(white, on, [(w['l'], w['t'], w['r'], w['b']) for w in words])
+        lines, arcs, edges, shapes = traced(white, on, [(w['l'], w['t'], w['r'], w['b']) for w in words])
         h, w = grey.shape
         k = 1 / scale
         c.setPageSize((w * k, h * k))
@@ -678,7 +716,13 @@ def redraw(source, out, note=lambda i, words, lines, turned: None):
         for x, y, r, a, z, wide in arcs:
             c.setLineWidth(wide * k); x += 0.5; y += 0.5
             c.arc((x - r) * k, up(y + r), (x + r) * k, up(y - r), -math.degrees(z), math.degrees(z - a))
-        c.drawImage(ImageReader(Image.fromarray(grey)), 0, 0, w * k, h * k)
+        for q, ink_ in shapes:  # what is filled in: walls are, on many a drawing made by hand (read_lines.solids)
+            path = c.beginPath()
+            for j, (x, y) in enumerate(q):
+                (path.lineTo if j else path.moveTo)((x + 0.5) * k, up(y + 0.5))
+            path.close()
+            c._code.append(f"/{'Solid' if ink_ else 'Hole'} BMC"); c.drawPath(path, stroke=0, fill=1); c._code.append('EMC')
+        c._code.append('/Scan BMC'); c.drawImage(ImageReader(Image.fromarray(grey)), 0, 0, w * k, h * k); c._code.append('EMC')
         c.showPage()
         told.append((words, scale))
         note(i, len(words), len(lines) + len(arcs) + len(edges), turned)

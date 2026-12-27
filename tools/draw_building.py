@@ -116,7 +116,7 @@ def in_pens(c, pens):
 
 
 def draw_level(c, b, lv, level, sheet, scale, how={}):
-    # how: another office's habits (tools/benchmark.py): hatch, fill, weight, finish, swings, tags, every, columns, units (mm, cm, ft, ft spaced, ft signs), dims (walls: from wall to wall, not grid to grid; both), inner_dims, crowd, outlined, pens (a colour for each layer), views (elevations and a section), marks (False: no level mark on the plans), turn (degrees the plan stands at on its sheet, its words level unless words is 'along'), glass (3: a window is three lines), posts (metres: two posts in every wide window), tags 'along' (turned to run along their wall), panels (walls of 6 cm or less stand as closed panels between their doors, those of 3 cm or less as one line), pale (the outside walls drawn in grey), beams, bands (a floor pattern in the first room), pictured (the door schedule drawn, not a table), stated (no grid and no dimensions, only words that give the scale), frame (millimetres: the sheet's frame is two lines, so far apart), skins (metres in from the outer face: the lines between the layers of the outside walls), scale (100 for 1:100, when it is not to be the largest that fits), zones (letters and numbers along the sheet's border)
+    # how: another office's habits (tools/benchmark.py): hatch, fill, weight, finish, swings, tags, every, columns, units (mm, cm, ft, ft spaced, ft signs), dims (walls: from wall to wall, not grid to grid; both), inner_dims, crowd, outlined, pens (a colour for each layer), views (elevations and a section), marks (False: no level mark on the plans), turn (degrees the plan stands at on its sheet, its words level unless words is 'along'), glass (3: a window is three lines), posts (metres: two posts in every wide window), tags 'along' (turned to run along their wall), panels (walls of 6 cm or less stand as closed panels between their doors, those of 3 cm or less as one line), pale (the outside walls drawn in grey), beams, bands (a floor pattern in the first room), pictured (the door schedule drawn, not a table), stated (no grid and no dimensions, only words that give the scale), bar (nor those: only a scale bar in feet, in the corner of the sheet; 'rows': and under the plan two rows of dimensions as surveyors letter them, each line broken for its number and the rows as far apart as the two lines of a wall), frame (millimetres: the sheet's frame is two lines, so far apart), skins (metres in from the outer face: the lines between the layers of the outside walls), scale (100 for 1:100, when it is not to be the largest that fits), zones (letters and numbers along the sheet's border)
     heavy = how.get('weight', WALL)
     if how.get('pens') and type(c) is Canvas:
         in_pens(c, how['pens'])
@@ -316,7 +316,7 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
 
     c.layer = 'A-GRID'
     # grid lines in their bubbles, and the dimensions between them
-    grids = [] if how.get('stated') else b.get('grids') or []
+    grids = [] if how.get('stated') or how.get('bar') else b.get('grids') or []
     ups = sorted((g for g in grids if g.get('x') is not None), key=lambda g: g['x'])
     across = sorted((g for g in grids if g.get('y') is not None), key=lambda g: g['y'])
     bx, by = LEFT, H - TOP
@@ -355,6 +355,19 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
             dims(near, stops, vertical)
             dims(far, [stops[0], stops[-1]], vertical)
 
+    if how.get('bar') == 'rows':
+        low = P(0, y0)[1]
+        stops = sorted({round(p[0] + d, 3) for a, z, t in walls if abs(a[0] - z[0]) < 1e-6 and min(a[1], z[1]) < y0 + 1e-6 for p, d in ((a, -t / 2), (a, t / 2))})
+        c.setLineWidth(THIN)
+        for row, ends in ((5 * mm, [stops[0], *stops[2:-2:2], stops[-1]]), (11 * mm, [stops[0], stops[-1]])):
+            for s in ends:
+                c.line(P(s, 0)[0], low - 2 * mm, P(s, 0)[0], low - row - 1.5 * mm)
+            for s, e in zip(ends, ends[1:]):
+                p, q, words = P(s, 0)[0], P(e, 0)[0], written(e - s, {'units': 'ft'})
+                half = 2.4 * len(words)
+                c.line(p, low - row, (p + q) / 2 - half, low - row); c.line((p + q) / 2 + half, low - row, q, low - row)
+                text((p + q) / 2, low - row, words, 7)
+
     c.layer = 'S-COLS'
     if how.get('columns'):  # one at every crossing of the grid inside the building
         for g in ups:
@@ -391,6 +404,15 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
     text(stand[0] if how.get('turn') else middle[0], foot, f"{lv['name'].upper()} PLAN", 12, font='Helvetica-Bold')
     if how.get('stated'):  # no grid and no dimensions: only words say how large it is
         text(stand[0] if how.get('turn') else middle[0], foot - 5 * mm, f'SCALE 1:{scale}', 8)
+    if how.get('bar'):  # 0 to 15 feet, the pieces black by turns
+        ft = 0.3048 * 1000 / scale * mm
+        x, y = W - 105 * mm - 15 * ft, 16 * mm
+        c.setLineWidth(WALL); c.rect(x, y, 15 * ft, 2 * mm)
+        for lo, hi, up in ((0, 1, 0), (1, 2, 1), (2, 3, 0), (3, 4, 1), (4, 5, 0), (5, 10, 1), (10, 15, 0)):
+            c.rect(x + lo * ft, y + up * mm, (hi - lo) * ft, mm, fill=1)
+        for n in (0, 5, 10, 15):
+            text(x + n * ft, y + 5 * mm, str(n), 8)
+        text(x + 7.5 * ft, y - 3 * mm, 'SCALE OF FEET', 7)
     if how.get('marks', True):
         text(stand[0] - 60 * mm if how.get('turn') else P(x0 + 1.5, 0)[0], foot, '\u00b10.00' if abs(level) < 1e-9 else ('+' if level > 0 else '-') + written(abs(level), how) if str(how.get('units')).startswith('ft') else f'{level:+.2f}', 9)
     if how.get('zones'):  # A to D down the sheet and 6 to 1 along it, as on many American sheets
@@ -403,7 +425,7 @@ def draw_level(c, b, lv, level, sheet, scale, how={}):
     c.setLineWidth(WALL); c.rect(10 * mm, 10 * mm, W - 20 * mm, H - 20 * mm); c.line(tx, 10 * mm, tx, H - 10 * mm)
     if how.get('frame'):  # its two lines stand as far apart as those of a wall
         c.setLineWidth(1.2 * WALL); c.rect(*(v * mm for v in (10 - how['frame'], 10 - how['frame'])), W - (20 - 2 * how['frame']) * mm, H - (20 - 2 * how['frame']) * mm)
-    for i, (label, value) in enumerate((('PROJECT', b['name']), ('DRAWING', f"{lv['name']} plan"), ('SCALE', f'1:{scale} at A2'), ('SHEET', f'A-{101 + sheet}'),
+    for i, (label, value) in enumerate((('PROJECT', b['name']), ('DRAWING', f"{lv['name']} plan"), ('SCALE', 'as the bar shows' if how.get('bar') else f'1:{scale} at A2'), ('SHEET', f'A-{101 + sheet}'),
                                         ('NOTE', 'A made-up building, drawn by Model Shop'), ('UNITS', f"Dimensions in {how.get('units', 'mm')}, levels in {'feet' if str(how.get('units')).startswith('ft') else 'm'}"))):
         y = H - 25 * mm - i * 16 * mm
         if how.get('outlined'):

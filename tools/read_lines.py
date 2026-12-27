@@ -6,7 +6,9 @@ glass drawn along it and no hatching. Frame as the reader's: metres, x = (px - X
 
     uv run --quiet tools/test_drawings.py      # checked on the demo clinic, whose exact numbers are known
 """
+import bisect
 import math
+import re
 from functools import cached_property
 
 import numpy as np
@@ -14,6 +16,7 @@ from shapely import unary_union
 from shapely.geometry import LineString, Point, Polygon
 
 import pdf_walls
+import scale
 from curves import Curve
 from pdf_walls import seg_dist
 
@@ -25,6 +28,7 @@ OPEN = 4.0  # the widest window or door that joins two pieces of one wall
 SIDES = 'left', 'bottom', 'right', 'top'
 SHORT = 'the outline: it does not reach the outer grid lines'
 REACH = 1.5  # an outline further than this from the outermost grid lines is doubtful
+FULL = 8.0  # m of walls blacked in, from which a drawing is taken to black in its walls
 LONG = 2.0  # an inside wall this long may end in the open; a shorter one must meet something at both ends
 
 
@@ -33,6 +37,8 @@ def rounds(page, box, X0, Y0, ppm):
     M = lambda p: ((p[0] - X0) / ppm, (Y0 - p[1]) / ppm)
     out = []
     for o in page.crop(box).objects.get('curve', []):
+        if o.get('tag') in ('Solid', 'Hole'):  # what is filled in on a scan: its edges are lines of their own
+            continue
         path, runs, run, cur = o.get('path') or [], [], [], None
         for op in path:
             if op[0] == 'c':
@@ -60,8 +66,44 @@ def circle(P):
     return fit[:2] + at, r, float(np.abs(np.hypot(*(Q - fit[:2]).T) - r).max())
 
 
+def scanned(page):
+    """Whether the page is a picture whose lines were traced (tools/scans.py)."""
+    return any(o.get('tag') in ('Scan', 'Solid', 'Hole') for k in ('image', 'curve', 'rect') for o in page.objects.get(k, []))
+
+
+def by_hand(arcs):
+    """The door swings among the traced bits of circles of a scanned sheet: [(hinge, end, end, radius)]. A swing drawn by hand is not quite round and may come
+    in pieces, and where it meets the wall it is often lost. A door opens square to its wall, and walls stand level or upright: the quarter is made whole by that."""
+    arcs, out = sorted(arcs, key=lambda q: q[2] - q[3]), []
+    while arcs:
+        C, r, a, z = arcs.pop(0)
+        for q in list(arcs):
+            for turn_ in (-360, 0, 360):
+                lo, hi = q[2] + turn_, q[3] + turn_
+                if math.dist(C, q[0]) < 0.25 and abs(q[1] / r - 1) < 0.25 and lo < z + 15 and hi > a - 15 and max(z, hi) - min(a, lo) <= 110:
+                    a, z = min(a, lo), max(z, hi)
+                    arcs.remove(q)
+                    break
+        if not 50 <= z - a <= 110:
+            continue
+        first, last = (round(v / 90) * 90 for v in (a, z))
+        if last - first != 90:  # one end is a piece short of the wall, or of the leaf
+            first, last = (first, first + 90) if abs(a - first) < abs(z - last) else (last - 90, last)
+        if max(first - a, z - last) < 20 and min(abs(a - first), abs(z - last)) < 15:
+            out.append((C, *((C[0] + r * math.cos(math.radians(v)), C[1] + r * math.sin(math.radians(v))) for v in (first, last)), r))
+    return out
+
+
 def swings(page, box, X0, Y0, ppm):
     """[(hinge, end, end, radius)] for every quarter circle of a door's size."""
+    if scanned(page):
+        arcs = []
+        for P, _ in rounds(page, box, X0, Y0, ppm):
+            C, r, off = circle(P)
+            a = np.degrees(np.unwrap(np.arctan2(P[:, 1] - C[1], P[:, 0] - C[0])))
+            if 0.4 <= r <= 1.4 and off <= 0.03 * r:
+                arcs.append((tuple(map(float, C)), r, *map(float, sorted((a[0], a[-1])))))
+        return by_hand(arcs)
     out = []
     for P, _ in rounds(page, box, X0, Y0, ppm):
         C, rad, off = circle(P)
@@ -76,10 +118,108 @@ def swings(page, box, X0, Y0, ppm):
 BENT = 0.9  # m: the middle of a curved wall lies on a circle at least this wide
 
 
-def curved(page, box, X0, Y0, ppm, sw):
+def curved_by_hand(lines, solid, straight=()):
+    """The curved walls of a scanned sheet, as `curved` gives them: [(Curve, thickness)]. An arc drawn by hand and traced from a picture says only roughly
+    where its middle is, so those of one circle are found together and measured as one; and how far the wall runs is told by what is filled in between its two faces.
+    straight: the straight walls, into which a curved one may run without a corner."""
+    left, rings = sorted((P for P in lines if BENT - 0.3 <= circle(P)[1] <= 30), key=lambda P: -math.dist(P[0], P[-1])), []
+    even = lambda P: np.concatenate([P[i] + np.linspace(0, 1, max(2, round(math.dist(P[i], P[i + 1]) / 0.05)))[:, None] * (P[i + 1] - P[i]) for i in range(len(P) - 1)])
+    while left:
+        one = even(left.pop(0))
+        more = True
+        while more:
+            C, r, _ = circle(one)
+            more = False
+            for k, P in enumerate(left):
+                if np.abs(np.hypot(*(P - C).T) - r).max() < 0.15:
+                    both = np.concatenate([one, even(P)])
+                    if circle(both)[2] < 0.04:
+                        one, more = both, True
+                        left.pop(k)
+                        break
+        C, r, _ = circle(one)
+        a = np.unwrap(np.sort(np.arctan2(one[:, 1] - C[1], one[:, 0] - C[0])))
+        if r * (a[-1] - a[0]) >= 0.6 and a[-1] - a[0] > 0.25 and r >= BENT - 0.3:
+            rings.append((C, r, a[0] % (2 * math.pi), a[0] % (2 * math.pi) + a[-1] - a[0]))
+    found = []
+    for c, r, first, last in rings:
+        seen = []
+        for look in range(5):  # what the pieces of a face say of the circle can be rough, and then the wall comes out smeared, thicker than it is anywhere: the ink itself says it better
+            if look == 4:
+                _, c, r, first, last = min(seen, key=lambda q: q[0])
+            turn_ = np.arange(0, 4 * math.pi, 0.03 / r)  # twice round, so that no wall is cut in two where the count begins
+            out = np.arange(-0.8, 0.8, 0.02) + r
+            out = out[out > BENT - 0.3]
+            x, y = c[0] + out[:, None] * np.cos(turn_), c[1] + out[:, None] * np.sin(turn_)
+            ink = solid.there(x, y)
+            for a, b, k in straight:  # not where it lies in one of those, going the same way
+                L = math.dist(a, b)
+                if L < 1.5 and max(abs(math.dist(e, c) - r) for e in (a, b)) < k / 2 + 0.1:  # a flat stretch of this very curve
+                    continue
+                ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+                ink &= ~((abs((y - a[1]) * ux - (x - a[0]) * uy) < k / 2 + 0.1) & ((x - a[0]) * ux + (y - a[1]) * uy > 0) & ((x - a[0]) * ux + (y - a[1]) * uy < L) & (abs(uy * np.cos(turn_) - ux * np.sin(turn_)) > 0.94))
+            here = (turn_ > first - 0.3) & (turn_ < last + 0.3)
+            full = ink[:, here].sum(1) * 0.03  # m filled in at each distance from the middle: the wall is where that is most
+            best = int(full.argmax())
+            lo, hi = best, best
+            while lo > 0 and full[lo - 1] > 0.5 * full[best]:
+                lo -= 1
+            while hi < len(full) - 1 and full[hi + 1] > 0.5 * full[best]:
+                hi += 1
+            t, mid = float(out[hi] - out[lo]) + 0.02, float(out[hi] + out[lo]) / 2
+            if look == 4:
+                break
+            rows = np.arange(len(out))[:, None]
+            band = ink & (abs(out[:, None] - mid) < max(0.25, t)) & here
+            thick = band.sum(0) * 0.02
+            some = (thick > 0.06) & (thick < 1.5 * max(np.median(thick[thick > 0.06]), 0.08) if (thick > 0.06).any() else False) & ((np.where(band, rows, -1).max(0) - np.where(band, rows, 999).min(0) + 1) * 0.02 < thick + 0.03)  # one piece, and no other wall that it runs into
+            seen.append((t / np.median(thick[some]) if some.any() else 9, c, r, first, last))
+            if seen[-1][0] < 1.8 or some.sum() * 0.03 < 0.6:
+                continue
+            far = (band * out[:, None]).sum(0)[some] / band.sum(0)[some]
+            pts = np.stack([c[0] + far * np.cos(turn_[some]), c[1] + far * np.sin(turn_[some])], 1)
+            for _ in range(3):
+                d, q, _ = circle(pts)
+                off = np.abs(np.hypot(*(pts - d).T) - q)
+                pts = pts[off <= max(0.02, 2.5 * np.median(off))]
+            if not BENT - 0.3 <= q <= 30 or math.dist(d, c) > 0.5 or abs(q - mid) > 0.5:
+                continue
+            a = [float(v) for v in (first, last)]
+            ends = [math.atan2(c[1] + r * math.sin(v) - d[1], c[0] + r * math.cos(v) - d[0]) for v in a]
+            first = ends[0] % (2 * math.pi)
+            last, c, r = first + (ends[1] - ends[0]) % (2 * math.pi), d, q
+        if full[best] >= max(0.8, 0.25 * (last - first) * r) and 0.08 <= t <= pdf_walls.MAX_T + 0.05 and mid >= BENT:
+            on = (ink[lo:hi + 1].mean(0) > 0.7) & (((turn_ > first - 0.7) & (turn_ < last + 0.7)) | ((turn_ > first - 0.7 + 2 * math.pi) & (turn_ < last + 0.7 + 2 * math.pi)))
+            runs = []
+            for k in np.flatnonzero(on):
+                if runs and (turn_[k] - runs[-1][1]) * mid <= 2.5:  # a window, or a door
+                    runs[-1][1] = turn_[k]; runs[-1][2] += 1
+                else:
+                    runs.append([turn_[k], turn_[k], 1])
+            for lo, hi, n in runs:
+                bits = np.split(np.flatnonzero(on & (turn_ >= lo) & (turn_ <= hi)), np.flatnonzero(np.diff(np.flatnonzero(on & (turn_ >= lo) & (turn_ <= hi))) > 1) + 1)
+                while len(bits) > 1 and len(bits[0]) * 0.03 < 0.8 * t:  # where it only crosses another wall
+                    bits.pop(0)
+                while len(bits) > 1 and len(bits[-1]) * 0.03 < 0.8 * t:
+                    bits.pop()
+                lo, hi, n = turn_[bits[0][0]], turn_[bits[-1][-1]], sum(map(len, bits))
+                if 0 < lo <= 2 * math.pi and hi < 4 * math.pi - 0.03 / r and 0.5 < hi - lo < 1.9 * math.pi and n * 0.03 >= max(0.8, 0.25 * (hi - lo) * mid):
+                    P = lambda k: (float(c[0] + mid * math.cos(k)), float(c[1] + mid * math.sin(k)))
+                    found.append((n, Curve(P(lo), P(hi), -mid * (1 - math.cos((hi - lo) / 2))), round(t, 3)))
+    keep = []
+    for _, w, t in sorted(found, key=lambda f: -f[0]):
+        there = np.array(w.points(step=0.1))
+        if not any(np.mean(np.abs(np.hypot(*(there - v.c).T) - v.r) < (t + u) / 2) > 0.5 for v, u in keep):  # the same one, measured from another of its pieces
+            keep.append((w, t))
+    return keep
+
+
+def curved(page, box, X0, Y0, ppm, sw, solid=None, straight=()):
     """[(Curve, thickness)] for every pair of arcs round one middle, a wall's thickness apart, and every arc on the drawing as (middle, radius, points).
     A curved wall is found as a straight one is: by its two faces. Doors and windows cut the faces, so the pieces of one circle count together."""
     lines = [(P, pdf_walls.dark(o.get('stroking_color')), o.get('linewidth') or 0) for P, o in rounds(page, box, X0, Y0, ppm) if o.get('stroke')]
+    if solid:
+        return curved_by_hand([P for P, *_ in lines] + solid.rims(), solid, straight), [(C, r, P) for P, *_ in lines for C, r, off in [circle(P)] if off < 0.02]
     hinges = {(round(C[0], 2), round(C[1], 2)) for C, *_ in sw}
     bent = lambda P: float(np.abs((P - P[0]) @ np.array([-(P[-1] - P[0])[1], (P[-1] - P[0])[0]]) / max(np.hypot(*(P[-1] - P[0])), 1e-9)).max())
     everything = [(*circle(P), P) for P, *_ in lines]
@@ -290,7 +430,7 @@ def curved_too(lv, lines):
     return {**lv, 'outline': [[round(v, 3) for v in p] for p, _ in ring], 'walls': walls, 'openings': out, **({'curves': bows} if bows else {})}, inner, doubts
 
 
-def in_curve(w, t, sw, segs, glass, seen, rings, outer):
+def in_curve(w, t, sw, segs, glass, seen, rings, outer, solid=None):
     """The doors and windows of a curved wall, found as in a straight one once the wall and what is drawn round it are laid out straight."""
     close = lambda p: -1.5 < w.along(p)[0] < w.length + 1.5 and abs(w.along(p)[1]) < t / 2 + 1.5
     flat = lambda lines: [(w.along(a), w.along(b), *more) for a, b, *more in lines if close(a) and close(b)]
@@ -306,6 +446,13 @@ def in_curve(w, t, sw, segs, glass, seen, rings, outer):
         add(s0, s1, height=2.1, kind='door')
     for s0, s1, _ in glazing(*line, flat(glass) + arcs) if outer else []:
         add(s0, s1, height=1.5, sill=0.9, kind='window')
+    if solid and outer:  # where a wall that is blacked in is left white across all its thickness, with no door in it, there is glass
+        steps = np.arange(0.025, w.length, 0.05)
+        x, y = np.array([w.at(s) for s in steps]).T
+        white = np.concatenate([[False], ~np.any([solid.there(w.c[0] + (x - w.c[0]) * k, w.c[1] + (y - w.c[1]) * k) for d in (-0.3, -0.15, 0.15, 0.3) for k in [1 + d * t / w.r]], 0), [False]]).astype(int)
+        for i, j in zip(np.flatnonzero(np.diff(white) == 1), np.flatnonzero(np.diff(white) == -1)):
+            if 0.4 <= (j - i) * 0.05 <= 4 and i and j < len(steps):
+                add(i * 0.05, j * 0.05, height=1.5, sill=0.9, kind='window')
     hang(out, [line], doors)
     return out
 
@@ -315,6 +462,107 @@ class Lines(list):
     @cached_property
     def ends(self):
         return np.array([(*p, *q) for p, q, *_ in self], float).reshape(-1, 4)
+
+
+class Ink:
+    """What is filled in on a scanned sheet, as tools/scans.py marks it, on a grid of 1 cm: draughtsmen black in the walls they cut through."""
+    STEP = 0.01
+
+    def __init__(self, page, box, X0, Y0, ppm):
+        self.at = (box[0] - X0) / ppm, (Y0 - box[3]) / ppm  # of its lower left corner
+        size = math.ceil((box[3] - box[1]) / ppm / self.STEP) + 1, math.ceil((box[2] - box[0]) / ppm / self.STEP) + 1
+        shapes = [(o['tag'] == 'Solid', np.array([((x - X0) / ppm - self.at[0], (Y0 - y) / ppm - self.at[1]) for x, y in o['pts']]) / self.STEP)
+                  for o in page.objects.get('curve', []) + page.objects.get('rect', []) if o.get('tag') in ('Solid', 'Hole') and len(o.get('pts') or []) >= 3]
+        self.on = np.zeros(size if shapes and max(size) < 12000 else (1, 1), np.uint8)
+        if shapes and max(size) < 12000:
+            import cv2
+            large = lambda P: abs(np.dot(P[:, 0], np.roll(P[:, 1], 1)) - np.dot(P[:, 1], np.roll(P[:, 0], 1)))
+            for ink, P in sorted(shapes, key=lambda q: -large(q[1])):  # a hole lies in a larger shape, and may hold a smaller one
+                cv2.fillPoly(self.on, [np.round(P * 16).astype(np.int32)], int(ink), shift=4)
+            for x0, top, x1, low in rulers(page):
+                (x0, y0), (x1, y1) = (np.maximum(((x - X0) / ppm - self.at[0], (Y0 - y) / ppm - self.at[1]), 0) / self.STEP for x, y in ((x0, low), (x1, top)))
+                self.on[int(y0):int(y1), int(x0):int(x1)] = 0
+
+    def along(self, w):
+        """How much of a wall's length is filled in from face to face."""
+        a, b, t = w[:3]
+        L = math.dist(a, b)
+        s, d = np.meshgrid(np.arange(0.025, L, 0.05), (-0.35 * t, 0, 0.35 * t))
+        ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+        return float(self.there(a[0] + ux * s - uy * d, a[1] + uy * s + ux * d).all(0).mean()) if s.size else 0
+
+    def there(self, x, y):
+        """Whether it is filled in at each of some places."""
+        x, y = (np.round((v - o) / self.STEP).astype(int) for v, o in zip((x, y), self.at))
+        ok = (x >= 0) & (y >= 0) & (x < self.on.shape[1]) & (y < self.on.shape[0])
+        return ok & (self.on[np.where(ok, y, 0), np.where(ok, x, 0)] > 0)
+
+    def at_all(self, a, b, t, n, step):
+        """For each of n steps along a line, whether anything is filled in there within t of thickness."""
+        L, s = math.dist(a, b), (np.arange(n) + 0.5) * step
+        ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+        return np.any([self.there(a[0] + ux * s - uy * d, a[1] + uy * s + ux * d) for d in (-0.35 * t, 0, 0.35 * t)], axis=0)
+
+    def walls(self):
+        """[(start, end, thickness)] of what is filled in and longer than it is thick: level and upright, as nearly all are, and the pairs of its sides that run aslant."""
+        import cv2
+        out, least, most = [], round(0.3 / self.STEP), round(0.75 / self.STEP)
+        for turned in (False, True):
+            on = np.ascontiguousarray(self.on.T if turned else self.on)
+            long = cv2.morphologyEx(on, cv2.MORPH_OPEN, np.ones((1, least), np.uint8))
+            long[cv2.morphologyEx(on, cv2.MORPH_OPEN, np.ones((most, least), np.uint8)) > 0] = 0  # a chimney is no wall
+            n, label, stats, _ = cv2.connectedComponentsWithStats(long, connectivity=4)
+            for k in range(1, n):
+                x, y, wide, high = stats[k][:4]
+                part = label[y:y + high, x:x + wide] == k
+                top, low = part.argmax(0), high - 1 - part[::-1].argmax(0)
+                i = 0
+                while i < wide:  # stretches of one thickness in one line
+                    j = i + 1
+                    while j < wide and abs(top[j] - np.median(top[i:j][-40:])) <= 3 and abs(low[j] - np.median(low[i:j][-40:])) <= 3:
+                        j += 1
+                    y0, y1 = np.median(top[i:j]), np.median(low[i:j]) + 1
+                    p, q = i, j
+                    while p > 0 and top[p - 1] <= y0 + 2 and low[p - 1] >= y1 - 3:  # it runs on through what stands thicker: a pier, a corner
+                        p -= 1
+                    while q < wide and top[q] <= y0 + 2 and low[q] >= y1 - 3:
+                        q += 1
+                    if j - i >= 10 and max(least, 1.2 * (y1 - y0)) <= q - p < 0.95 * on.shape[1] and y1 - y0 >= 0.04 / self.STEP:  # no pen line is that thick, and a line right across is the sheet's own
+                        c, ends = y + (y0 + y1) / 2, (x + p, x + q)
+                        P = [[self.at[0] + v * self.STEP, self.at[1] + c * self.STEP] if not turned else [self.at[0] + c * self.STEP, self.at[1] + v * self.STEP] for v in ends]
+                        out.append([[round(float(v), 3) for v in P[0]], [round(float(v), 3) for v in P[1]], round(float(y1 - y0) * self.STEP, 3)])
+                    i = j
+        return once([w for w in out if w[2] >= BOARD]) + once([w for w in out if w[2] < BOARD])
+
+    def rims(self):
+        """The stretches of its edges that bend steadily: the faces of curved walls, where they are blacked in and have no lines of their own."""
+        import cv2
+        n, near, out = round(BOARD / self.STEP), round(0.12 / self.STEP), []
+        on = cv2.morphologyEx(self.on, cv2.MORPH_OPEN, np.ones((n, n), np.uint8))
+        for C in cv2.findContours(on, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0]:
+            P = C.reshape(-1, 2) * self.STEP + self.at
+            if len(P) < 8 * near:
+                continue
+            P = np.stack([np.convolve(np.r_[v[-4:], v, v[:4]], np.ones(9) / 9, 'valid') for v in P.T], 1)
+            ahead = np.roll(P, -near, 0) - np.roll(P, near, 0)
+            way = np.arctan2(ahead[:, 1], ahead[:, 0])
+            bend_ = (np.roll(way, -near) - np.roll(way, near) + math.pi) % (2 * math.pi) - math.pi
+            bend_ /= np.linalg.norm(np.roll(P, -near, 0) - P, axis=1) + np.linalg.norm(np.roll(P, near, 0) - P, axis=1)
+            steady = (abs(bend_) > 1 / 15) & (abs(bend_) < 1 / (BENT - 0.3))
+            first = int(np.argmin(steady))  # not in the middle of one
+            steady, P, bend_ = np.roll(steady, -first), np.roll(P, -first, 0), np.roll(bend_, -first)
+            edge = np.flatnonzero(np.diff(np.r_[False, steady & (bend_ > 0), False].astype(int))), np.flatnonzero(np.diff(np.r_[False, steady & (bend_ < 0), False].astype(int)))
+            for a, z in [(a, z) for e in edge for a, z in e.reshape(-1, 2)]:
+                if math.dist(P[a], P[z - 1]) >= 0.5 and circle(P[a:z:4])[2] < 0.02:
+                    out.append(P[a:z:4])
+        return out
+
+    def masses(self):
+        """The outlines of all that is filled in and too thick for a line: walls, and the piers and chimneys between them."""
+        import cv2
+        n = round(BOARD / self.STEP)
+        on = cv2.morphologyEx(self.on, cv2.MORPH_OPEN, np.ones((n, n), np.uint8))
+        return [P.reshape(-1, 2) * self.STEP + self.at for P in cv2.findContours(on, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0] if len(P) >= 3 and cv2.contourArea(P) * self.STEP ** 2 > 0.03]
 
 
 def close_to(a, b, lines, off, past=0.6):
@@ -332,6 +580,68 @@ def close_to(a, b, lines, off, past=0.6):
 def is_leaf(a, b, sw):
     """Is the line from a to b an open door's leaf: from a hinge to one end of its swing?"""
     return any(min(math.dist(a, C) + math.dist(b, e), math.dist(b, C) + math.dist(a, e)) < 0.3 * r for C, e1, e2, r in sw for e in (e1, e2))
+
+
+MEASURE = re.compile(r"""(?=.*\d)[\dOoIl'"\-\u2013/%.,:\u00bc-\u00be\u2019\u201d\u2032\u2033#\u00b0]{2,}""")  # what a dimension lettered by hand is made of, however badly it was read
+
+
+def rulers(page):
+    """Where the scale bars of a scanned sheet are drawn, in its points: black blocks between two long lines, which would pass for a bit of wall."""
+    if not hasattr(page, 'rulers'):
+        page.rulers = []
+        for _, _, _, (x0, top, x1, low) in scale.bars(page, pdf_walls.words_on(page)) if scanned(page) else []:
+            tall, wide = low - top, x1 - x0
+            page.rulers.append((x0 - 0.35 * wide, top - 2.5 * tall, x1 + 0.35 * wide, low + 2.5 * tall))  # a first foot cut into inches stands before the nought
+    return page.rulers
+
+
+def unmeasured(page, segs, X0, Y0, ppm):
+    """The lines of a scanned plan without its scale bars and its dimension lines, two of which side by side look like a wall: a line that is broken for a number, that
+    has one over its middle, or that runs under a row of them. (A file from a drawing program is cleaner, and says which is which by the weight of its lines.)"""
+    if not scanned(page):
+        return segs
+    within = lambda p: any(x0 < p[0] * ppm + X0 < x1 and top < Y0 - p[1] * ppm < low for x0, top, x1, low in rulers(page))
+    out, drop = list(segs), {i for i, (a, b, *_) in enumerate(segs) if within(a) and within(b)}
+    for k in (0, 1):  # those across the sheet, then those up it
+        nums = []
+        for w in pdf_walls.words_on(page):
+            tall = w['bottom'] - w['top'] > 1.3 * (w['x1'] - w['x0'])
+            if MEASURE.fullmatch(w['text']) and (tall == bool(k) or len(w['text']) < 3):
+                x0, x1, y0, y1 = (w['x0'] - X0) / ppm, (w['x1'] - X0) / ppm, (Y0 - w['bottom']) / ppm, (Y0 - w['top']) / ppm
+                nums.append((x0, x1, y0, y1, len(w['text'])) if not k else (y0, y1, -x1, -x0, len(w['text'])))  # turned, so that its foot is the lower side
+        nums.sort()
+        for i, q in enumerate(nums):  # 12'-6 and its 1/2" are one number
+            j = next((j for j in range(i + 1, len(nums)) if -0.2 * (q[3] - q[2]) < nums[j][0] - q[1] < 0.9 * (q[3] - q[2]) and abs(nums[j][2] + nums[j][3] - q[2] - q[3]) < 0.8 * (q[3] - q[2])), None)
+            if j:
+                nums[j], nums[i] = (q[0], max(q[1], nums[j][1]), min(q[2], nums[j][2]), max(q[3], nums[j][3]), q[4] + nums[j][4]), (*q[:4], 0)
+        nums = [q[:4] for q in nums if q[4] > 2]
+        level = [(sum((a[1], b[1])) / 2 if not k else -sum((a[0], b[0])) / 2, *sorted((a[k], b[k])), i) for i, (a, b, *_) in enumerate(segs) if abs(a[1 - k] - b[1 - k]) < 0.03 * math.dist(a, b)]
+        level.sort()
+        ys = [l[0] for l in level]
+        rows = {}
+        for n, (x0, x1, y0, y1) in enumerate(nums):
+            size, mid = y1 - y0, (y0 + y1) / 2
+            near = level[bisect.bisect_left(ys, y0 - size):bisect.bisect_right(ys, y1)]
+            broken = [l for l in near if abs(l[0] - mid) < 0.35 * size and (0 <= x0 - l[2] < 1.5 * size or 0 <= l[1] - x1 < 1.5 * size)]
+            if any(l[2] <= x0 for l in broken) and any(l[1] >= x1 for l in broken):
+                drop |= {l[3] for l in broken}
+            for l in near:
+                if abs((l[1] + l[2] - x0 - x1) / 2) < 0.02 * (l[2] - l[1]) and l[0] < y1:  # over the middle of its own line
+                    drop.add(l[3])
+                if l[0] < mid and l[1] < x1 + size and l[2] > x0 - size:
+                    rows.setdefault(round(l[0] / 0.05), {}).setdefault(n, []).append(l[3])
+        for r in rows:
+            both = {n: v for q in (r, r + 1) for n, v in rows.get(q, {}).items()}
+            if len(both) >= 2:
+                drop |= {i for v in both.values() for i in v}
+        found = [l for l in level if l[3] in drop]
+        while found:  # what goes on from it in the same line, end to end, where a number was not made out
+            y, a, b, _ = found.pop()
+            for l in level[bisect.bisect_left(ys, y - 0.03):bisect.bisect_right(ys, y + 0.03)]:
+                if l[3] not in drop and min(abs(l[1] - b), abs(a - l[2])) < 0.15:
+                    drop.add(l[3])
+                    found.append(l)
+    return type(segs)(s for i, s in enumerate(out) if i not in drop)
 
 
 def in_line(p, w):
@@ -609,13 +919,16 @@ def pattern(walls):
     return out
 
 
-def connected(walls, fixed, doors):
+def connected(walls, fixed, doors, sure=()):
     """Leave out walls that hang free (furniture edges): each end must meet a wall across it, the outside, or a door. A long wall may stop short of
-    the next at both ends, at a column or a lining; a door that stands in it holds it too."""
+    the next at both ends, at a column or a lining; a door that stands in it holds it too. sure: those that are walls whatever they meet."""
     held = lambda w: any(max(seg_dist(p, *w[:2]) for p in d[:2]) < w[2] / 2 + 0.15 and turn(*d[:2], *w[:2]) < 0.17 for d in doors)
     while True:
         keep = []
         for w in walls:
+            if w in sure:
+                keep.append(w)
+                continue
             met = sum(any(v is not w and seg_dist(e, v[0], v[1]) <= (v[2] + w[2]) / 2 + 0.12 and turn(*w[:2], *v[:2]) > 0.5 for v in walls + fixed)
                       or any(math.dist(e, p) < 0.3 for d in doors for p in d[:2]) for e in w[:2])
             if met == 2 or math.dist(w[0], w[1]) >= LONG and (met or held(w)):
@@ -627,6 +940,8 @@ def connected(walls, fixed, doors):
 
 def filled(w, segs):
     """How many strokes a metre lie inside the wall's body: its hatching. A desk or a stair drawn as two lines has none."""
+    if (solid := getattr(segs, 'solid', None)) and solid.along(w) >= 0.35:
+        return 9
     a, b, t = w[:3]
     L = math.dist(a, b)
     u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
@@ -678,7 +993,7 @@ def proven(walls, sides, doors, segs, fronts=()):
     fill = [filled(w, segs) for w in walls]
     length = [math.dist(*w[:2]) for w in walls]
     aslant = [h >= 1 and filled(w, [s for s in close_to(*w[:2], segs, w[2] / 2) if turn(*s[:2], *w[:2]) < 0.98]) >= 1 for w, h in zip(walls, fill)]  # what stands square across a wall is the end of a door or the side of a column
-    hatches = sum(l for l, h in zip(length, aslant) if h) > 0.25 * sum(length)  # desks can outnumber the walls
+    hatches = getattr(segs, 'solid', None) is not None or sum(l for l, h in zip(length, aslant) if h) > 0.25 * sum(length)  # desks can outnumber the walls
     close = [w for w, h, l in zip(walls, fill, length) if h >= 4 and l >= 2 * w[2]] if hatches else []
     out = []
     for w, h, l in zip(walls, fill, length):
@@ -687,7 +1002,7 @@ def proven(walls, sides, doors, segs, fronts=()):
         mid = ((w[0][0] + w[1][0]) / 2, (w[0][1] + w[1][1]) / 2)
         beside = h < 4 and any(turn(*w[:2], *v[:2]) < 0.05 and seg_dist(mid, *v[:2]) < (w[2] + v[2]) / 2 + 0.06 for v in close)
         cubicle = met == 2 and w[2] <= 0.12 and any(turn(*w[:2], *v[:2]) > 0.9 and min(seg_dist(e, *v[:2]) for e in w[:2]) < 0.12 for v in fronts) and whole(w, segs) >= 0.45
-        stays = door or cubicle or not hatches or (l >= 1.5 * w[2] and not beside and (h >= 0.5 and met >= 1 and whole(w, segs) >= 0.45 or h >= 4 and l >= LONG))
+        stays = door or cubicle or not hatches or h == 9 or (l >= 1.5 * w[2] and not beside and (h >= 0.5 and met >= 1 and whole(w, segs) >= 0.45 or h >= 4 and l >= LONG))
         out.append((door or (h >= 4 if hatches else met == 2), not stays))
     return out
 
@@ -864,6 +1179,8 @@ def glazing(a, b, t, segs, step=0.05, solid=lambda *_: False):
                 short.append((s0 + s1) / 2)
         elif max(abs(d0), abs(d1)) <= t / 2 + 0.05:
             hatch[lo:hi] = True
+    if solid_ := getattr(segs, 'solid', None):
+        hatch |= solid_.at_all(a, b, t, N, step)
     end = 0  # two windows side by side: every line of glass stops, a frame's short lines stand on both sides, and it all goes on
     for s0, s1 in sorted(long):
         if end and 0.015 < s0 - end < 0.1 and all(any(abs(j - e) < 0.03 for j in short) for e in (end, s0)):
@@ -1063,13 +1380,91 @@ def look_out(face, windows):
             return face
 
 
+def outline_by_ink(walls, curves, masses, close):
+    """find_outline for a scanned sheet, whose walls are a little crooked and rough: on a grid of 2.5 cm, where nothing grows spikes. Its walls stand level or
+    upright, so what closes the gaps between them is a square. curves: the curved walls; the bay behind one belongs to the building."""
+    import cv2
+    step = 0.025
+    P = np.array([p for w in walls for p in w[:2]] + [p for w, _ in curves for p in w.points(step=0.35)], float)
+    near = P.min(0) - 1, P.max(0) + 1
+    masses = [M for M in masses if (M.min(0) > near[0]).all() and (M.max(0) < near[1]).all()]
+    low = P.min(0) - close - 2
+    size = np.ceil((P.max(0) + close + 2 - low) / step).astype(int)
+    if max(size) > 8000:
+        return None
+    on = np.zeros((size[1], size[0]), np.uint8)
+    draw = lambda Q: cv2.fillPoly(on, [np.round((np.array(Q) - low) / step * 16).astype(np.int32)], 1, shift=4)
+    for a, b, t in (w[:3] for w in walls):
+        L = math.dist(a, b)
+        if L > 0.01:
+            u, e = ((b[0] - a[0]) / L, (b[1] - a[1]) / L), t / 2
+            draw([(p[0] + u[0] * q * e - u[1] * d * e, p[1] + u[1] * q * e + u[0] * d * e) for p, q, d in ((a, -1, -1), (b, 1, -1), (b, 1, 1), (a, -1, 1))])
+    bays = [[(w.c[0] + (x - w.c[0]) * (1 + t / 2 / w.r), w.c[1] + (y - w.c[1]) * (1 + t / 2 / w.r)) for x, y in w.points(step=0.1)] for w, t in curves]
+    for Q in bays + masses:
+        draw(Q)
+    n = 2 * round(close / step) + 1
+    on = cv2.morphologyEx(on, cv2.MORPH_CLOSE, np.ones((n, n), np.uint8))
+    whole_ = max(cv2.findContours(on, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)
+    on = cv2.drawContours(np.zeros_like(on), [whole_], -1, 1, cv2.FILLED)
+    on = cv2.morphologyEx(on, cv2.MORPH_OPEN, np.ones((2 * round(1.2 / step) + 1,) * 2, np.uint8))  # drops walls that run on outside: ramps, stairs
+    for Q in bays:  # a square does not reach into what is round
+        draw(Q)
+    found = cv2.findContours(on, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0]
+    ring = cv2.approxPolyDP(max(found, key=cv2.contourArea), 0.06 / step, True).reshape(-1, 2) if found else ()
+    return Polygon(ring * step + low).buffer(0) if len(ring) >= 4 else None
+
+
+BOARD = 0.065  # m: what is filled in and thinner than this is a wall of boards, or only a heavy line: it needs a door to be a wall
+
+
+def by_ink(solid, full, boards, pairs, sw, glass, curves, face):
+    """The building's outer face and its walls where the drawing blacks its walls in: those walls first, since two bare lines beside them are more often
+    a step, a shelf or a hearth. Of the bare ones, and of walls as thin as boards, stay those with a door in them; and of the bare ones those round a room
+    that was added to the building and drawn open."""
+    bare = [w for w in pairs if w[2] <= 0.25 and pdf_walls._cover(*w[:2], [v[:2] for v in full if turn(*w[:2], *v[:2]) < 0.05], w[2] / 2 + 0.1) < 0.3]
+    doors = find_doors(sw, full, glass)[0]
+    closed = full + [b[:3] for b in bridges(full, doors, glass)]
+    ours, masses = None, solid.masses()
+    most, length = 0, sum(math.dist(*w[:2]) for w in full)
+    for close in (CLOSE, 0.75, 1, 1.5, 2):  # nothing but walls here, so wide gaps may be closed too, until nearly all of them lie on the outline or inside it
+        if (wider := outline_by_ink(closed, curves, masses, close)) and (held := sum(LineString(w[:2]).intersection(wider.buffer(0.2)).length for w in full)) > most + 0.03 * length:
+            ours, most = wider, held
+        if most > 0.97 * length:
+            break
+    if not ours or face and ours.area < 0.4 * face.area or most < 0.7 * length:  # only some of its walls are filled in: all that may be walls, then
+        every = closed + pairs + [b[:3] for b in bridges(pairs, find_doors(sw, pairs, glass)[0], glass)]
+        smooth = next((g for close in (CLOSE, 0.75, 1) for g in [outline_by_ink(every, curves, masses, close)] if g and (not face or g.area > 0.9 * face.area)), None)
+        if not ours or ours.area < 0.4 * (smooth or face or ours).area or smooth and sum(LineString(w[:2]).intersection(smooth.buffer(0.2)).length for w in full) > 1.3 * most:
+            return smooth or face, full + bare
+    held, rest = [], sw
+    for some, far in (boards, min), (bare, max):  # a door in a wall of boards is no door in the two treads beside it; and there the wall stops at the door
+        hung = find_doors(rest, some, glass)[0]
+        held += [w for w in some if any(far(seg_dist(p, *w[:2]) for p in d[:2]) < w[2] / 2 + 0.15 and turn(*d[:2], *w[:2]) < 0.17 for d in hung)]
+        rest = [s for s in rest if not any(math.dist(s[0], p) < 0.05 for d in hung for p in d[:2])]
+    if face := outline_by_ink(closed + bare + [b[:3] for b in bridges(bare, find_doors(sw, bare, glass)[0], glass)], curves, masses, CLOSE):  # a room added on
+        more = face.difference(ours.buffer(0.05)).buffer(-1, join_style='mitre').buffer(1.05, join_style='mitre').intersection(face)
+        for p in getattr(more, 'geoms', [more]):
+            own = p.exterior.difference(ours.buffer(0.2))
+            if p.area > 5 and any(p.buffer(0.3).contains(LineString(w[:2])) for w in held) and own.intersection(unary_union([LineString(w[:2]).buffer(w[2] / 2 + 0.2) for w in bare])).length > 0.7 * own.length:
+                held += [w for w in bare if w not in held and p.buffer(0.3).contains(LineString(w[:2]))]
+                ours = Polygon(max(getattr(u := unary_union([ours, p.buffer(0.1, join_style='mitre')]), 'geoms', [u]), key=lambda g: g.area).exterior).simplify(0.1)
+    return ours, full + held
+
+
 def outside(page, box, X0, Y0, ppm):
     """The first look at a plan: its door swings, its walls' lines, all its lines, the pairs of them that may be walls, the lines that would fill a gap in one, and the building's outer face, or None."""
     sw = swings(page, box, X0, Y0, ppm)
-    segs = Lines(s for s in pdf_walls.strokes(page, box, X0, Y0, ppm) if not is_leaf(s[0], s[1], sw))
-    curves, rings = curved(page, box, X0, Y0, ppm, sw)
+    segs = unmeasured(page, Lines(s for s in pdf_walls.strokes(page, box, X0, Y0, ppm) if not is_leaf(s[0], s[1], sw)), X0, Y0, ppm)
+    solid = Ink(page, box, X0, Y0, ppm) if scanned(page) else None
+    full = solid.walls() if solid and solid.on.any() else []
+    full, boards = [w for w in full if w[2] >= BOARD], [w for w in full if w[2] < BOARD]
+    if sum(math.dist(*w[:2]) for w in full) < FULL:
+        solid = None
+    curves, rings = curved(page, box, X0, Y0, ppm, sw, solid, full)
+    if solid and curves:
+        full = [w for w in full if not on_curve(w, curves)]
     round_ = [c for w, t in curves for c in chords(w, t)]
-    glass = Lines(pdf_walls.strokes(page, box, X0, Y0, ppm, colours=lambda c: True))  # glass is often drawn in a colour; walls are not
+    glass = unmeasured(page, Lines(pdf_walls.strokes(page, box, X0, Y0, ppm, colours=lambda c: True)), X0, Y0, ppm)  # glass is often drawn in a colour; walls are not
     for least in (pdf_walls.MIN_W, 0):  # hairlines are left out, unless the whole plan is drawn in them
         pairs = [w[:3] for w in pdf_walls.pair_walls(segs, min_w=least)]
         doors = find_doors(sw, pairs, glass)[0]
@@ -1090,6 +1485,17 @@ def outside(page, box, X0, Y0, ppm):
         if whole_ and whole_.area > face.area + 1 and whole_.intersection(face).area > 0.98 * face.area:
             face = whole_
     face = face and look_out(face, panes)
+    if solid:
+        face, pairs = by_ink(solid, full, boards, pairs, sw, glass, curves, face)
+        segs.solid = glass.solid = solid
+    elif not face and scanned(page):  # walls drawn as two bare lines, too rough or with doorways too wide to close by their ends
+        every, most = pairs + round_ + [b[:3] for b in bridges(pairs, find_doors(sw, pairs, glass)[0], glass)], 0
+        for close in (CLOSE, 0.75, 1, 1.5, 2, 2.5) if pairs else ():
+            if (wider := outline_by_ink(every, curves, [], close)) and (held := sum(LineString(w[:2]).intersection(wider.buffer(0.2)).length for w in pairs) / sum(math.dist(*w[:2]) for w in pairs)) > most + 0.03:
+                face, most = wider, held
+            if most > 0.9:
+                break
+        face = face if most > 0.6 else None
     other = in_colour(page, box, X0, Y0, ppm, sw, pairs)
     if other:
         segs, pairs = other
@@ -1108,8 +1514,9 @@ def outside(page, box, X0, Y0, ppm):
 def clusters(page, box, ppm):
     """Where walls hang together on a sheet with no grid to say it: the bounds of each group at least 3 m wide and deep, in metres
     from the sheet's top left corner, y up."""
+    blacked = [LineString(M).buffer(1) for M in Ink(page, box, 0, 0, ppm).masses() if max(M.max(0) - M.min(0)) >= 1] if scanned(page) else []  # curved ones too, which are no pair of lines
     for least in (pdf_walls.MIN_W, 0):
-        pairs = [LineString(w[:2]).buffer(1) for w in pdf_walls.pair_walls(pdf_walls.strokes(page, box, 0, 0, ppm), min_w=least)]
+        pairs = blacked + [LineString(w[:2]).buffer(1) for w in pdf_walls.pair_walls(unmeasured(page, pdf_walls.strokes(page, box, 0, 0, ppm), 0, 0, ppm), min_w=least)]
         groups = unary_union(pairs) if pairs else Polygon()
         out = [g.buffer(-1).bounds for g in getattr(groups, 'geoms', [groups]) if not g.buffer(-1).is_empty]
         out = [b for b in out if b[2] - b[0] >= 3 and b[3] - b[1] >= 3]
@@ -1122,6 +1529,7 @@ def read(page, box, X0, Y0, ppm, span=None):
     """The floor as the reader's level (outline, walls, openings), the outside wall's thickness, and what is doubtful.
     span: the outermost grid lines (left, bottom, right, top), read from the drawing's text, to check the outline against."""
     sw, segs, glass, pairs, seen, (curves, rings), face = outside(page, box, X0, Y0, ppm)
+    solid = getattr(segs, 'solid', None)
     if curves:
         pairs = [w for w in pairs if not on_curve(w, curves)]  # a flat stretch of a curve
     # a DXF says which lines lie on a layer named for walls. Its word is taken only when those lines alone close the same outside
@@ -1159,9 +1567,10 @@ def read(page, box, X0, Y0, ppm, span=None):
     inside = [w for w in carried(pairs, find_doors(sw, pairs, glass)[0], segs) if pdf_walls._cover(w[0], w[1], [s[:2] for s in sides], 0.25) < 0.6 and inner.buffer(0.3).contains(LineString(w[:2]))]
     bands = pattern(inside)
     inside = [cut_back(w, sides) for w in inside if w not in bands]
+    black = [w for w in inside if solid and solid.along(w) >= 0.6]  # filled in: a wall, however short
     beside = lambda w, walls: any(turn(*w[:2], *v[:2]) < 0.05 and max(seg_dist(e, *v[:2]) for e in w[:2]) < (w[2] + v[2]) / 2 for v in walls)
     doors, lost = find_doors(sw, inside + sides, glass)
-    walls = connected(once(inside), sides + round_, doors)
+    walls = connected(once(inside), sides + round_, doors, black)
     built = [w for w, (_, out) in zip(walls, proven(walls, sides, doors, segs)) if not out]
     longer = run_on(built, [d for q in sw for d in shut(q, glass)], sides)
     more = [w for w, v in zip(longer, built) if math.dist(*w[:2]) > math.dist(*v[:2]) + 0.1]
@@ -1170,7 +1579,7 @@ def read(page, box, X0, Y0, ppm, span=None):
     if more:  # with these in place, look again at what hangs together
         inside = [w for w in inside if not beside(w, more)] + more
         doors, lost = find_doors(sw, inside + sides, glass)
-        walls = connected(once(inside), sides + round_, doors)
+        walls = connected(once(inside), sides + round_, doors, black)
     meets = lambda e, k: any(seg_dist(e, *v[:2]) <= (v[2] + k) / 2 + 0.12 for v in walls + sides)
     inner_curves = [(w, k, met) for w, k in inner_curves for met in [sum(meets(e, k) for e in (w.a, w.z))] if met == 2 or met == 1 and w.length >= LONG or hung[id(w)]]
     inner_curves = [(q, k, met, w) for w, k, met in inner_curves for q in [run_in(w, k, walls + sides)]]
@@ -1188,6 +1597,10 @@ def read(page, box, X0, Y0, ppm, span=None):
         doubts.append(f"{SHORT} ({', '.join(short)})")
     if wide := [side for side, by in past if by > REACH]:
         doubts.append(f"the outline: it stands out past the outer grid lines ({', '.join(wide)})")
+    if solid:
+        long = [(math.dist(*w[:2]), face.buffer(0.5).contains(LineString(w[:2]))) for w in solid.walls() if w[2] >= BOARD]
+        if sum(l for l, there in long if not there) > 0.3 * sum(l for l, _ in long):
+            doubts.append('the outline: it goes round only part of the walls that are drawn, so part of the building may be missing')
     loose = []  # doors that are drawn, with no wall to put them in: listed for a person, never dropped without a word
     for q in sw:
         if q[0] in lost and face.buffer(0.5).contains(Point(q[0])):
@@ -1226,6 +1639,8 @@ def read(page, box, X0, Y0, ppm, span=None):
         inside_ = lambda lo, hi: sorted(w for w in seen_ if w[0] < hi - 0.1 and w[1] > lo + 0.1)
         single = [w for w in single if not any(q[0] - p[1] > POST for p, q in zip(inside_(*w), inside_(*w)[1:]))]  # a wide post makes two windows of it
         for s0, s1, framed in [(*w, True) for w in single] + [w for w in seen_ if not any(w[0] < hi - 0.1 and w[1] > lo + 0.1 for lo, hi in single)]:
+            if s1 - s0 > 3 and not framed and scanned(page):  # a wall drawn open, with a floorboard or a sill between its lines
+                continue
             if not any(o['wall'] == i and o['at'] < s1 - 0.1 and o['at'] + o['width'] > s0 + 0.1 for o in openings):
                 openings.append({'wall': i, 'at': round(max(0, s0), 3), 'width': round(min(math.dist(a, b), s1) - max(0, s0), 3), 'height': 1.5, 'sill': 0.9, 'kind': 'window', 'framed': framed})
     hang(openings, lines, doors)
@@ -1233,7 +1648,7 @@ def read(page, box, X0, Y0, ppm, span=None):
     for i, w, k, outer_ in bent:
         if outer_:  # as it stands in the outline: from corner to corner, and the way round the outline goes
             w = Curve(level_sides[i][0], level_sides[i][1], bows[i])
-        openings += [{**o, 'wall': i} for o in in_curve(w, k, hung.get(id(took[i][0] if outer_ else w), []), segs, glass, seen, rings, outer_)]
+        openings += [{**o, 'wall': i} for o in in_curve(w, k, hung.get(id(took[i][0] if outer_ else w), []), segs, glass, seen, rings, outer_, solid)]
     walls += [[[round(v, 3) for v in w.a], [round(v, 3) for v in w.z], k] for w, k, *_ in inner_curves]
     sure += [met == 2 or bool(hung[id(w)]) for w, _, met, _ in inner_curves]
     bows |= {i: round(w.bow, 3) for i, w, _, outer_ in bent if not outer_}
