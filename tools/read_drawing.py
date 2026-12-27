@@ -15,7 +15,7 @@ After step 2 it stops, so nothing costly starts unseen: started again with a go.
 Every finished step, floor and answer of a model is kept in the job dir (steps.json, floor-<n>.json, answer-<hash>.json) and used again,
 so a reading that was stopped, cancelled or failed picks up where it was, and nothing is asked or paid for twice.
 --lines reads walls, doors and windows from the drawing's own lines instead (tools/read_lines.py): no model, no key, no
-cost, no furniture. It needs --boxes, since sorting the pages still takes Claude.
+cost, no furniture. It finds the floor plans itself too, so --boxes is only for a sheet where that goes wrong.
 Dev flags: --boxes <json> skips step 1 with known plan boxes; --only <names>; --stop-after sort|find; --yes; --cap <dollars>.
 The PDF is a stranger's file, so two processes share the work: this one holds the key and talks to the models, and starts the
 one that opens the PDF, shut in with no key and no network (tools/shut_in.py). That one asks for each reading over a pipe.
@@ -226,8 +226,9 @@ box: fractions from 0 to 1 of the page width and height, enclosing the whole pla
 def sort_pages(job, pdf, only):
     """What the model makes of the pages numbered in `only`: the ones their own text does not settle."""
     pages, project = [], None
-    for start in range(0, len(only), 20):
-        content, some = [], only[start:start + 20]
+    step = 1 if 'sort' in job.models else 20  # a small model on a server of your own has room for one sheet at a time
+    for start in range(0, len(only), step):
+        content, some = [], only[start:start + step]
         for i in (n - 1 for n in some):
             p = pdf.pages[i]
             im = p.to_image(resolution=1200 * 72 / max(p.width, p.height)).original

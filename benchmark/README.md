@@ -95,22 +95,22 @@ The result on the published floors in full:
 
 `uv run --quiet tools/benchmark.py ours --scan 200` prints the same drawings, lays them on a pretend scanner (200 dots per inch, up to 1.6 degrees askew, with folds, uneven light, grain and dust, saved as JPEG) and reads the pictures. No text and no lines are left to go by.
 
-| Style | Fresh floors (401 to 404) | Before (201 to 208) |
+| Style | Fresh floors (405 to 408) | The version before (401 to 404) |
 |---|---|---|
-| plain | 0.99 | 0.94 |
-| hatched | 1.00 | 0.98 |
-| solid | 0.84 | 0.86 |
-| busy | 1.00 | 0.88 |
-| bare | 0.97 | 0.66 |
-| patchy | 0.95 | 0.82 |
-| coloured | 0.96 | 0.66 |
-| outlined | 0.99 | 0.92 |
-| office | 0.76 | not run |
-| All | 0.94 | 0.84 |
+| plain | 1.00 | 0.99 |
+| hatched | 1.00 | 1.00 |
+| solid | 1.00 | 0.84 |
+| busy | 1.00 | 1.00 |
+| bare | 0.98 | 0.97 |
+| patchy | 0.96 | 0.95 |
+| coloured | 0.96 | 0.96 |
+| outlined | 1.00 | 0.99 |
+| office | 0.81 | 0.76 |
+| All | 0.97 | 0.94 |
 
-`ours --scan 200 --floors 401-404` gives the first column again: 36 drawings, scored once, after the last change to the scan reader. Nobody had looked at scans of these floors, and all 36 were read. As CAD files they score 1.00. *Before* is the reader as it was before *office* was added, on eight other fresh floors, 64 drawings. The two columns are not the same floors, so read small differences as noise. On the published *solid* drawings, which the reader was worked on with, it went up from 0.83 to 0.98.
+`ours --scan 200 --floors 405-408` gives the first column again: 36 drawings, scored once, after the last change to the scan reader. Nobody had looked at scans of these floors, and all 36 were read. As CAD files they score 1.00. The second column was measured the same way, on the four floors before them, which were then worked on. The two are not the same floors, so read small differences as noise. The first version of the scan reader scored 0.84 on fresh floors, without the *office* style.
 
-Half of the walls that were found lie within 15 mm of their place, and 95% within 39 mm. One twentieth of the wall length was missed, and a tenth of the doors and windows. Most of what is missed is in two styles. In *solid*, a fold in the paper over a wall filled in grey looks like the edge of the wall. In *office*, the thin panels of toilet cubicles and their doors are only a few dots wide.
+Half of the walls that were found lie within 17 mm of their place, and 95% within 41 mm. About 3% of the wall length was missed, and 5% of the doors and windows. Most of that is in *office*, the only style that is far behind its CAD files. It is uneven there: on the published floors that style scores 0.98 as scans, because what went wrong on those was looked at and mended.
 
 A sheet that was fed in sideways or upside down is turned first, by which way round its words can be read. At 150 dots per inch the loss is larger: with the reader as it was before, 0.75 on four drawings that score 0.97 at 200.
 

@@ -23,8 +23,8 @@ test('every number in the page\'s text is backed by the README', () => {
   // what each number on the page claims, as the README says it; a new number needs a line here
   const said: Record<string, RegExp> = {
     '1': /1 is perfect/, '0': /from 0 \(nothing matches\)/,
-    '1.00': /0\.94 on 36 benchmark drawings of floors it had never been given, against 1\.00/, '200': /200 dots per inch/,
-    '$0.50': /About \$0\.50 a floor/, '12': /A whole 12-floor drawing set \| 11 minutes, \$5\.91/, '11': /11 minutes, \$5\.91/, '0.94': /today those ten score 0\.94[^]*0\.94 on 36 benchmark drawings/, '96': /were right \(96%\)/, '73': /marked in doubt \(73%\)/, '$5.91': /11 minutes, \$5\.91/,
+    '1.00': /0\.97 on 36 benchmark drawings of floors it had never been given, against 1\.00/, '200': /200 dots per inch/,
+    '$0.50': /About \$0\.50 a floor/, '12': /A whole 12-floor drawing set \| 11 minutes, \$5\.91/, '11': /11 minutes, \$5\.91/, '0.94': /today those ten score 0\.94/, '0.97': /0\.97 on 36 benchmark drawings/, '96': /were right \(96%\)/, '73': /marked in doubt \(73%\)/, '$5.91': /11 minutes, \$5\.91/,
   };
   const found = text.match(/\$?\d+(\.\d+)?/g)!;
   expect(found.length).toBeGreaterThan(5);

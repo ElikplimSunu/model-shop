@@ -63,8 +63,6 @@ jobs:
       - run: uv run --quiet tools/test_drawings.py
       - run: uv run --quiet tools/test_grids.py # odd grid names, a grid at an angle, and none
       - run: uv run --quiet tools/test_curves.py # curved walls, from a PDF and a DXF
-      - run: uv run --quiet tools/test_scans.py # scanned drawings, scored against exact answers
-      - run: uv run --quiet tools/test_seen.py # words that are shapes and not text
       - run: uv run --quiet tools/test_office.py # an office's habits: pictured schedules, cubicles, glass screens, grey walls
       - run: uv run --quiet tools/test_levels.py # storeys, sills and heads from elevations and a section
       - run: uv run --quiet tools/test_dxf.py # the same building from a DXF as from a PDF
@@ -77,6 +75,15 @@ jobs:
       - run: uv run --quiet tools/check_gbxml.py # in OpenStudio and EnergyPlus
       - run: uv run --quiet tools/check_outlines.py
       - run: uv run --quiet tools/check_licences.py # of everything installed, and LICENCES.md against the code
+
+  scans: # on their own, as they take as long as all the other drawings together
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv run --quiet tools/test_scans.py # scanned drawings, scored against exact answers
+      - run: uv run --quiet tools/test_seen.py # words that are shapes and not text
 
   mac: # the reader is shut in by other means on a Mac
     runs-on: macos-latest
