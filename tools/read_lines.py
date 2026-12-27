@@ -769,29 +769,84 @@ def fronts(sw, lost, walls, segs):
     return out + [[[round(v, 3) for v in a], [round(v, 3) for v in b], round(t, 3)] for a, b, t in between]
 
 
-def glazing(a, b, t, segs, step=0.05):
+def drawn_along(a, b, t, segs, way):
+    """[(from, to, how far out, pen)] for each line that runs along the outside wall a-b within its thickness. way: 1 when out is to the left of it, -1 to the right."""
+    L = math.dist(a, b)
+    u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+    out = []
+    for p, q, pen, *_ in close_to(a, b, segs, t / 2 + 0.03):
+        (s0, d0), (s1, d1) = (((v[0] - a[0]) * u[0] + (v[1] - a[1]) * u[1], way * ((v[1] - a[1]) * u[0] - (v[0] - a[0]) * u[1])) for v in (p, q))
+        if abs(s1 - s0) >= 0.3 and abs(d1 - d0) < 0.02 * abs(s1 - s0) and max(abs(d0), abs(d1)) <= t / 2 + 0.03:
+            out.append((min(s0, s1), max(s0, s1), (d0 + d1) / 2, pen))
+    return out
+
+
+def below(lines, s, t):
+    """The lines at one place along the wall: how far in from the outermost each lies, and its pen. And whether any runs between the two faces."""
+    here = [l for l in lines if l[0] <= s <= l[1]]
+    return [(max(l[2] for l in here) - d, pen) for *_, d, pen in here], any(abs(l[2]) < t / 2 - 0.03 for l in here)
+
+
+def alike(p, q):
+    """The same line of a wall's build-up: as far in to 4 mm, and drawn with the same pen."""
+    return abs(p[0] - q[0]) < 0.004 and abs(p[1] - q[1]) <= 0.1 * max(p[1], q[1])
+
+
+def layers(sides, segs, way):
+    """For each outside wall, a test of whether a line along it (from, to, how far to its left, pen) is part of what the wall is built of: a line between its
+    layers, brick and block and plaster, or one drawn with the heavy pen that cuts through walls. In a wall with no hatching such a line looks like glass. It is told by the corners of the building, which are solid: where most of them have such lines, what is seen at a
+    wall's own ends, or at three ends or more, is how walls are built here. Where few have, it is glass that reaches a corner."""
+    ends, pens = [], []
+    for i, (a, b, t) in enumerate(sides):
+        if (L := math.dist(a, b)) >= 1.5:
+            lines = drawn_along(a, b, t, segs, way)
+            for s in (t / 2 + 0.2, L - t / 2 - 0.2):
+                ends.append((i, *below(lines, s, t)))
+                pens += [l[3] for l in lines if l[0] <= s <= l[1]]
+    if len(ends) < 4 or sum(within for *_, within in ends) < 0.6 * len(ends):
+        return [lambda *_: False for _ in sides]
+    often = [p for _, e, _ in ends for p in e if sum(any(alike(p, q) for q in f) for _, f, _ in ends) >= 3]
+    heavy = 0.9 * max(pens) if max(pens) > 1.3 * min(pens) else math.inf
+
+    def test(i):
+        a, b, t = sides[i]
+        lines, known = drawn_along(a, b, t, segs, way), often + [p for j, e, _ in ends if j == i for p in e]
+        out = lambda s, d: max((l[2] for l in lines if l[0] <= s <= l[1]), default=way * d)
+        return lambda lo, hi, d, pen: pen >= heavy or any(alike(k, (out((lo + hi) / 2, d) - way * d, pen)) for k in known)
+    return [test(i) for i in range(len(sides))]
+
+
+def glazing(a, b, t, segs, step=0.05, solid=lambda *_: False):
     """[(from, to, framed)] along the outside wall a-b where glass is drawn: a line inside the wall's thickness, no hatching. Panes with
     a thin post between them are one window when one line of glass runs through them all, and so are those a chair stands in front of.
+    solid: whether a line is part of the wall itself (see layers).
     framed: a line across the wall closes it at both ends, as a window is drawn."""
     L = math.dist(a, b)
     u, n = ((b[0] - a[0]) / L, (b[1] - a[1]) / L), (-(b[1] - a[1]) / L, (b[0] - a[0]) / L)
     N = int(L / step)
-    glass, hatch, jambs, long, past = np.zeros(N, bool), np.zeros(N, bool), [], [], []
-    for p, q, *_ in close_to(a, b, segs, t / 2 + 0.03):
+    glass, hatch, jambs, long, past, short = np.zeros(N, bool), np.zeros(N, bool), [], [], [], []
+    for p, q, pen, *_ in close_to(a, b, segs, t / 2 + 0.03):
         (s0, d0), (s1, d1) = (((v[0] - a[0]) * u[0] + (v[1] - a[1]) * u[1], (v[0] - a[0]) * n[0] + (v[1] - a[1]) * n[1]) for v in (p, q))
         if min(s0, s1) < -0.5 or max(s0, s1) > L + 0.5 or min(abs(d0), abs(d1)) > t / 2 + 0.03:
             continue  # off this wall, or running on past its end as a grid line does
         lo, hi = max(0, int(min(s0, s1) / step + EPS)), max(0, int(max(s0, s1) / step + EPS) + 1)  # a line that ends before the wall starts covers none of it
         if abs(d1 - d0) < 0.02 * abs(s1 - s0):  # along the wall
-            if max(abs(d0), abs(d1)) < t / 2 - 0.03 and abs(s1 - s0) >= 0.3:
+            if max(abs(d0), abs(d1)) < t / 2 - 0.03 and abs(s1 - s0) >= 0.3 and not solid(*sorted((s0, s1)), (d0 + d1) / 2, pen):
                 glass[lo:hi] = True
                 long.append((min(s0, s1), max(s0, s1)))
         elif abs(s1 - s0) < 0.02:  # straight across it
             if abs(d1 - d0) >= 0.6 * t:
                 jambs.append((s0 + s1) / 2)
                 past += [jambs[-1]] if max(abs(d0), abs(d1)) > t / 2 + 0.05 else []
+            else:
+                short.append((s0 + s1) / 2)
         elif max(abs(d0), abs(d1)) <= t / 2 + 0.05:
             hatch[lo:hi] = True
+    end = 0  # two windows side by side: every line of glass stops, a frame's short lines stand on both sides, and it all goes on
+    for s0, s1 in sorted(long):
+        if end and 0.015 < s0 - end < 0.1 and all(any(abs(j - e) < 0.03 for j in short) for e in (end, s0)):
+            jambs += [end, s0]
+        end = max(end, s1)
     out, i, open_ = [], 0, glass & ~hatch
     cuts = {int(j / step + EPS) for j in jambs}
     while i < N:
@@ -945,7 +1000,7 @@ def windows_alone(segs):
                     if abs(off) > 0.02 and not any(abs(off - o) < 0.01 for o in beside):
                         beside.append(off)
             half = max(map(abs, beside), default=0)
-            if len(beside) == 2 and abs(sum(beside)) < 0.02 and 0.04 <= half <= min(0.225, L / 5) and not any(max(seg_dist(a, *w[:2]), seg_dist(b, *w[:2])) < 0.02 for w in out):
+            if len(beside) == 2 and abs(sum(beside)) < 0.02 and 0.04 <= half <= min(0.225, L / 4) and not any(max(seg_dist(a, *w[:2]), seg_dist(b, *w[:2])) < 0.02 for w in out):
                 out.append((a, b, 2 * half))
     return out
 
@@ -1134,12 +1189,15 @@ def read(page, box, X0, Y0, ppm, span=None):
         for s0, s1 in gaps(a, b, th, seen):
             if not any(o['wall'] == i and o['at'] < s1 - 0.1 and o['at'] + o['width'] > s0 + 0.1 for o in openings):
                 openings.append({'wall': i, 'at': round(max(0, s0), 3), 'width': round(min(math.dist(a, b), s1) - max(0, s0), 3), 'height': 2.1, 'kind': 'door'})
-    alone = windows_alone(glass)
+    alone, pens = windows_alone(glass), {(p, q): pen for p, q, pen, *_ in glass}
+    skins = layers(level_sides, glass, -1 if Polygon(outline).exterior.is_ccw else 1)
     for i, (a, b, th) in [(i, w) for i, w in enumerate(level_sides) if i not in bows]:
         L = math.dist(a, b)
         along = lambda p: ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / L
-        single = [tuple(sorted(map(along, w[:2]))) for w in alone if turn(a, b, *w[:2]) < 0.03 and max(seg_dist(p, a, b) for p in w[:2]) < 0.1 + th / 2 and abs(w[2] - th) < 0.1]
-        seen_ = glazing(a, b, th, glass)
+        left = lambda p: ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / L
+        single = [tuple(sorted(map(along, w[:2]))) for w in alone if turn(a, b, *w[:2]) < 0.03 and max(seg_dist(p, a, b) for p in w[:2]) < 0.1 + th / 2 and abs(w[2] - th) < 0.1
+                  and not skins[i](*sorted(map(along, w[:2])), left(w[0]), pens[tuple(w[:2])])]
+        seen_ = glazing(a, b, th, glass, solid=skins[i])
         inside_ = lambda lo, hi: sorted(w for w in seen_ if w[0] < hi - 0.1 and w[1] > lo + 0.1)
         single = [w for w in single if not any(q[0] - p[1] > POST for p, q in zip(inside_(*w), inside_(*w)[1:]))]  # a wide post makes two windows of it
         for s0, s1, framed in [(*w, True) for w in single] + [w for w in seen_ if not any(w[0] < hi - 0.1 and w[1] > lo + 0.1 for lo, hi in single)]:
