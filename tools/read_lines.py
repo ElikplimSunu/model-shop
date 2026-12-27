@@ -29,6 +29,7 @@ SIDES = 'left', 'bottom', 'right', 'top'
 SHORT = 'the outline: it does not reach the outer grid lines'
 REACH = 1.5  # an outline further than this from the outermost grid lines is doubtful
 FULL = 8.0  # m of walls blacked in, from which a drawing is taken to black in its walls
+FILLED = 'Solid', 'Hole', 'Hatched', 'Clear'  # the marks of tools/scans.py: ink and the holes in it, hatched ground and the holes in that
 LONG = 2.0  # an inside wall this long may end in the open; a shorter one must meet something at both ends
 
 
@@ -37,7 +38,7 @@ def rounds(page, box, X0, Y0, ppm):
     M = lambda p: ((p[0] - X0) / ppm, (Y0 - p[1]) / ppm)
     out = []
     for o in page.crop(box).objects.get('curve', []):
-        if o.get('tag') in ('Solid', 'Hole'):  # what is filled in on a scan: its edges are lines of their own
+        if o.get('tag') in FILLED:  # what is filled in on a scan: its edges are lines of their own
             continue
         path, runs, run, cur = o.get('path') or [], [], [], None
         for op in path:
@@ -68,7 +69,7 @@ def circle(P):
 
 def scanned(page):
     """Whether the page is a picture whose lines were traced (tools/scans.py)."""
-    return any(o.get('tag') in ('Scan', 'Solid', 'Hole') for k in ('image', 'curve', 'rect') for o in page.objects.get(k, []))
+    return any(o.get('tag') in ('Scan', *FILLED) for k in ('image', 'curve', 'rect') for o in page.objects.get(k, []))
 
 
 def by_hand(arcs):
@@ -471,31 +472,36 @@ class Ink:
     def __init__(self, page, box, X0, Y0, ppm):
         self.at = (box[0] - X0) / ppm, (Y0 - box[3]) / ppm  # of its lower left corner
         size = math.ceil((box[3] - box[1]) / ppm / self.STEP) + 1, math.ceil((box[2] - box[0]) / ppm / self.STEP) + 1
-        shapes = [(o['tag'] == 'Solid', np.array([((x - X0) / ppm - self.at[0], (Y0 - y) / ppm - self.at[1]) for x, y in o['pts']]) / self.STEP)
-                  for o in page.objects.get('curve', []) + page.objects.get('rect', []) if o.get('tag') in ('Solid', 'Hole') and len(o.get('pts') or []) >= 3]
-        self.on = np.zeros(size if shapes and max(size) < 12000 else (1, 1), np.uint8)
+        shapes = [(o['tag'], np.array([((x - X0) / ppm - self.at[0], (Y0 - y) / ppm - self.at[1]) for x, y in o['pts']]) / self.STEP)
+                  for o in page.objects.get('curve', []) + page.objects.get('rect', []) if o.get('tag') in FILLED and len(o.get('pts') or []) >= 3]
+        self.on = np.zeros(size if shapes and max(size) < 12000 else (1, 1), np.uint8)  # what is black, or hatched
+        self.black = self.on
         if shapes and max(size) < 12000:
             import cv2
             large = lambda P: abs(np.dot(P[:, 0], np.roll(P[:, 1], 1)) - np.dot(P[:, 1], np.roll(P[:, 0], 1)))
-            for ink, P in sorted(shapes, key=lambda q: -large(q[1])):  # a hole lies in a larger shape, and may hold a smaller one
-                cv2.fillPoly(self.on, [np.round(P * 16).astype(np.int32)], int(ink), shift=4)
+            self.black = np.zeros_like(self.on)
+            hatched_ = np.zeros_like(self.on)
+            for name, P in sorted(shapes, key=lambda q: -large(q[1])):  # a hole lies in a larger shape, and may hold a smaller one
+                cv2.fillPoly(self.black if name in FILLED[:2] else hatched_, [np.round(P * 16).astype(np.int32)], int(name in ('Solid', 'Hatched')), shift=4)
+            self.on = self.black | hatched_
             for x0, top, x1, low in rulers(page):
                 (x0, y0), (x1, y1) = (np.maximum(((x - X0) / ppm - self.at[0], (Y0 - y) / ppm - self.at[1]), 0) / self.STEP for x, y in ((x0, low), (x1, top)))
                 self.on[int(y0):int(y1), int(x0):int(x1)] = 0
 
-    def along(self, w):
+    def along(self, w, on=None):
         """How much of a wall's length is filled in from face to face."""
         a, b, t = w[:3]
         L = math.dist(a, b)
         s, d = np.meshgrid(np.arange(0.025, L, 0.05), (-0.35 * t, 0, 0.35 * t))
         ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
-        return float(self.there(a[0] + ux * s - uy * d, a[1] + uy * s + ux * d).all(0).mean()) if s.size else 0
+        return float(self.there(a[0] + ux * s - uy * d, a[1] + uy * s + ux * d, on).all(0).mean()) if s.size else 0
 
-    def there(self, x, y):
+    def there(self, x, y, on=None):
         """Whether it is filled in at each of some places."""
+        on = self.on if on is None else on
         x, y = (np.round((v - o) / self.STEP).astype(int) for v, o in zip((x, y), self.at))
-        ok = (x >= 0) & (y >= 0) & (x < self.on.shape[1]) & (y < self.on.shape[0])
-        return ok & (self.on[np.where(ok, y, 0), np.where(ok, x, 0)] > 0)
+        ok = (x >= 0) & (y >= 0) & (x < on.shape[1]) & (y < on.shape[0])
+        return ok & (on[np.where(ok, y, 0), np.where(ok, x, 0)] > 0)
 
     def at_all(self, a, b, t, n, step):
         """For each of n steps along a line, whether anything is filled in there within t of thickness."""
@@ -1460,6 +1466,24 @@ def outside(page, box, X0, Y0, ppm):
     full, boards = [w for w in full if w[2] >= BOARD], [w for w in full if w[2] < BOARD]
     if sum(math.dist(*w[:2]) for w in full) < FULL:
         solid = None
+    length = lambda walls: sum(math.dist(*w[:2]) for w in walls)
+    look = first_look(page, box, X0, Y0, ppm, sw, segs, solid, full, boards)
+    if solid and length([w for w in full if solid.along(w, solid.black) >= 0.6]) < length(full) / 2:  # hatched, not blacked in: its faces are lines too, and may say it better
+        plain = first_look(page, box, X0, Y0, ppm, sw, Lines(segs), None, [], [])
+        if plain[-1] and (not look[-1] or filled_in(plain[-1], solid) >= filled_in(look[-1], solid)):
+            return plain
+    return look
+
+
+def filled_in(face, solid):
+    """How much of a building's outer wall is hatched or black, just inside its face."""
+    inside = face.buffer(-0.12, join_style='mitre')
+    ring = [p for g in getattr(inside, 'geoms', [inside]) for p in zip(g.exterior.coords, g.exterior.coords[1:]) if math.dist(*p) > 0.01]
+    return sum(solid.along((*p, 0.1)) * math.dist(*p) for p in ring) / (sum(math.dist(*p) for p in ring) or 1)
+
+
+def first_look(page, box, X0, Y0, ppm, sw, segs, solid, full, boards):
+    """The rest of `outside`: by the ink where `solid` is given, else by the lines."""
     curves, rings = curved(page, box, X0, Y0, ppm, sw, solid, full)
     if solid and curves:
         full = [w for w in full if not on_curve(w, curves)]
@@ -1518,7 +1542,7 @@ def clusters(page, box, ppm):
     for least in (pdf_walls.MIN_W, 0):
         pairs = blacked + [LineString(w[:2]).buffer(1) for w in pdf_walls.pair_walls(unmeasured(page, pdf_walls.strokes(page, box, 0, 0, ppm), 0, 0, ppm), min_w=least)]
         groups = unary_union(pairs) if pairs else Polygon()
-        out = [g.buffer(-1).bounds for g in getattr(groups, 'geoms', [groups]) if not g.buffer(-1).is_empty]
+        out = [(a + 1, b + 1, c - 1, d - 1) for g in getattr(groups, 'geoms', [groups]) if not g.is_empty for a, b, c, d in [g.bounds]]  # not by buffer(-1), which can lose a whole building
         out = [b for b in out if b[2] - b[0] >= 3 and b[3] - b[1] >= 3]
         if out:
             return out

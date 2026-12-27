@@ -426,6 +426,29 @@ def lines_of(page):
     return page.extract_words(extra_attrs=['size'], keep_blank_chars=True, x_tolerance_ratio=0.6)
 
 
+def storeys_on(page):
+    """The lines that name a storey. By hand a title is often spaced so wide that its words stand apart, so on a scan they are joined."""
+    import read_lines
+    lines = lines_of(page)
+    titles = [t for t in lines if STOREY.search(t['text'])]
+    if not read_lines.scanned(page):
+        return titles
+    out = []
+    for t in titles or [t for t in lines if re.fullmatch(r'\W*(floor|storey|story|level|plan)\W*', t['text'], re.I)]:
+        row, last = [t], None
+        while last != len(row):  # its neighbours of about the same size, no further off than twice that
+            last = len(row)
+            row += [w for w in lines if not any(w is r for r in row) and 0.7 < w['size'] / t['size'] < 1.4 and abs(w['bottom'] - t['bottom']) < 0.4 * t['size']
+                    and any(-0.2 * t['size'] < max(w['x0'] - r['x1'], r['x0'] - w['x1']) < 2 * t['size'] for r in row)]
+        row.sort(key=lambda w: w['x0'])
+        whole = {**t, 'text': ' '.join(w['text'] for w in row), 'x0': row[0]['x0'], 'x1': row[-1]['x1'], 'top': min(w['top'] for w in row), 'bottom': max(w['bottom'] for w in row)}
+        if len(row) == 1 or len(whole['text']) > 60 or not STOREY.search(whole['text']):
+            whole = t
+        if STOREY.search(whole['text']) and not any(whole['text'] == o['text'] and whole['x0'] == o['x0'] for o in out):
+            out.append(whole)
+    return out
+
+
 KIND = [(k, re.compile(w, re.I)) for k, w in (  # a CAD program can leave the spaces out: FRONTSIDEELEVATION
     ('cover', r'\b(cover|title) sheet\b|\b(list|index|register) of drawings\b|\bdrawings? (list|index|register)\b'), ('schedule', r'schedules?\b'), ('legend', r'legends?\b|\babbreviations\b'),
     ('site', r'\b(site|block|location|key|master) ?plans?\b'), ('details', r'\bdetails?\b|\benlarged\b|\bpart(ial)? plans?\b'), ('elevations', r'elevations?\b'), ('sections', r'(?<!inter)(?<!cross-)sections?\b|\bsection ?[a-z0-9]'),
@@ -503,11 +526,11 @@ def find_plans(pdf, path):
         lines = lines_of(pdf.pages[n - 1]) if found and not how.get('turn') else []
         for t, box in found:
             says = scale.written(pdf.pages[n - 1], lines, t)
-            plans.append({'page': n, 'name': re.sub(r'\s+', ' ', t['text']).strip()[:80], 'level': None, 'box': box, 'title': t['size'], **({'says': says} if says else {}), **how})
+            plans.append({'page': n, 'name': re.sub(r'\b[DR](?=LANS?\b)', 'P', re.sub(r'\s+', ' ', t['text']).strip()[:80]), 'level': None, 'box': box, 'title': t['size'], **({'says': says} if says else {}), **how})
 
     for i in say:
         page = pdf.pages[i]
-        titles = [w for w in lines_of(page) if STOREY.search(w['text'])]
+        titles = storeys_on(page)
         if not titles:
             continue
         titled.append((page, titles))

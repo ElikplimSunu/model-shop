@@ -14,6 +14,7 @@ tools/benchmark.py ours --scan 200 does the same with all 72 benchmark drawings.
 import argparse, contextlib, io, json, tempfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pdfplumber
@@ -120,6 +121,23 @@ def ruler():
     print('ok  the scale from a scale bar: with a number of it missing, and with its unit from the words beside it, but never from a row of numbers alone')
 
 
+def titles():
+    """A title lettered by hand, its words so far apart that each stands alone, still names its storey on a scan. On a CAD sheet nothing is joined."""
+    def sheet(*words, tag='Scan'):
+        at, out = 100, []
+        for text in words:
+            out.append({'text': text, 'size': 25, 'x0': at, 'x1': at + 15 * len(text), 'top': 500, 'bottom': 525})
+            at = out[-1]['x1'] + 38
+        return SimpleNamespace(objects={'image': [{'tag': tag}]}, extract_words=lambda **_: [*out, {'text': 'STORE', 'size': 15, 'x0': 400, 'x1': 470, 'top': 300, 'bottom': 315}])
+    names = lambda page: [t['text'] for t in rd.storeys_on(page)]
+    assert names(sheet('FIRST', 'FLOOR', 'PLAN,', 'MAIN BUILDING')) == ['FIRST FLOOR PLAN, MAIN BUILDING']
+    assert names(sheet('SECOND', 'FLOOR PLAN')) == ['SECOND FLOOR PLAN']
+    assert names(sheet('ROOF', 'PLAN')) == names(sheet('FLOOR', 'TILES')) == []
+    assert names(sheet('SECOND', 'FLOOR PLAN', tag=None)) == ['FLOOR PLAN']
+    print('ok  a title whose words stand far apart names its storey')
+
+
+
 if __name__ == '__main__':
     sheet = np.full((400, 400), 250, np.uint8)
     sheet[100:103, 50:200] = sheet[200:203, 50:90] = 188  # as pale as a grey wall's face in the shadow of a fold: one long line, and one short mark
@@ -127,6 +145,7 @@ if __name__ == '__main__':
     assert kept[101, 60:190].all() and not kept[195:210].any(), 'a long pale line is a line, and a short one is dirt'
     print('ok  a long pale line is kept as a line, and a short pale mark is not')
     ruler()
+    titles()
     for name, title in (('01-plain', True), ('02-office', False)):
         b, s = photo(name, title)
         true = {o['tag']: o for lv in json.loads(benchmark.answer(name).read_text())['levels'] for o in lv['openings'] if o.get('tag')}
