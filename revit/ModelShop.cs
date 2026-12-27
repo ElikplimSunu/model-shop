@@ -34,7 +34,7 @@ public record Building(string Name, double WallThickness, double? Slab, double? 
         Building? b;
         try { b = JsonSerializer.Deserialize<Building>(File.ReadAllText(file), Web); }
         catch (JsonException) { b = null; }
-        return b is { Levels.Length: > 0, WallThickness: > 0 } ? b : throw new InvalidDataException("This is not a building saved by Model Shop. In Model Shop, open the drawing and choose Download the reading.");
+        return b is { Levels.Length: > 0, WallThickness: > 0 } ? b : throw new InvalidDataException("This is not a building saved by Model Shop. In Model Shop, open the building and choose Revit add-in .json under Download for.");
     }
 }
 
