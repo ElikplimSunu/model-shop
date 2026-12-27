@@ -420,11 +420,11 @@ The 0.61 is from the first version of the rules, the only one those ten floors w
 
 | Drawings | First try | After mending |
 |---|---|---|
-| A clinic, 2 floors, CAD PDF: the sample project of the Whole Building Design Guide | No floor plan found | 0.85 and 0.90 |
+| A clinic, 2 floors, CAD PDF: the sample project of the Whole Building Design Guide | No floor plan found | 0.87 and 0.90 |
 | An old building on Ellis Island, 2 floors, a real scan | No floor plan found | 0.29 and 0.59 |
-| A school-age care centre, 1 floor, CAD PDF: an Army standard design | Wrong size, 2 of 38 doors | Right size, 26 of 38 doors, 16 of 17 windows, but 28 windows that are not there; counted by eye, not scored |
+| A school-age care centre, 1 floor, CAD PDF: an Army standard design | Wrong size, 2 of 38 doors | Right size, 28 of 38 doors, 16 of 17 windows and none that is not there; counted by eye, not scored |
 
-The clinic is large: 286 inside walls and 149 doors on its first sheet. It still misses 31 of those doors, 29 of them in walls that it did not find. On Ellis Island floorboards are taken for walls, and the outside wall for a thin line. The clinic's answers come from the project's own building model, those of Ellis Island were drawn over the scan with Claude's help, and nobody else has checked either.
+The clinic is large: 286 inside walls and 149 doors on its first sheet. It still misses 18 of those doors, and takes 14 other things for one. On Ellis Island floorboards are taken for walls, and the outside wall for a thin line. The clinic's answers come from the project's own building model, those of Ellis Island were drawn over the scan with Claude's help, and nobody else has checked either.
 
 **How far to trust "sure".** On all 12 of those floors, 438 of the 454 parts marked sure were right (96%), against 49 of the 67 walls marked in doubt (73%). Of 181 pairs of lines left out, 34 were walls after all. The rules were written with these floors in view, so expect less on another office's drawings.
 

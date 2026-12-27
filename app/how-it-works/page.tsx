@@ -74,7 +74,7 @@ export default function HowItWorks() {
           says little about another building. The no-AI way still takes some desks, ramps and wall finishes for walls. Claude
           has been scored on two floors only, of one office building, and the answers were first drafted with Claude&apos;s
           help, which may flatter it. Drawings from three other offices were
-          tried since, all of public buildings, and none could be read at first. Mended, the no-AI way scores 0.85 and 0.90
+          tried since, all of public buildings, and none could be read at first. Mended, the no-AI way scores 0.87 and 0.90
           on the two floors of a clinic, and 0.29 and 0.59 on a scan of an old building’s drawings.
         </p>
         <p>

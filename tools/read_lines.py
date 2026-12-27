@@ -590,13 +590,15 @@ def pattern(walls):
 
 
 def connected(walls, fixed, doors):
-    """Leave out walls that hang free (furniture edges): each end must meet a wall across it, the outside, or a door."""
+    """Leave out walls that hang free (furniture edges): each end must meet a wall across it, the outside, or a door. A long wall may stop short of
+    the next at both ends, at a column or a lining; a door that stands in it holds it too."""
+    held = lambda w: any(max(seg_dist(p, *w[:2]) for p in d[:2]) < w[2] / 2 + 0.15 and turn(*d[:2], *w[:2]) < 0.17 for d in doors)
     while True:
         keep = []
         for w in walls:
             met = sum(any(v is not w and seg_dist(e, v[0], v[1]) <= (v[2] + w[2]) / 2 + 0.12 and turn(*w[:2], *v[:2]) > 0.5 for v in walls + fixed)
                       or any(math.dist(e, p) < 0.3 for d in doors for p in d[:2]) for e in w[:2])
-            if met == 2 or (met == 1 and math.dist(w[0], w[1]) >= LONG):
+            if met == 2 or math.dist(w[0], w[1]) >= LONG and (met or held(w)):
                 keep.append(w)
         if len(keep) == len(walls):
             return keep
@@ -798,7 +800,7 @@ def layers(sides, segs, way):
     wall's own ends, or at three ends or more, is how walls are built here. Where few have, it is glass that reaches a corner."""
     ends, pens = [], []
     for i, (a, b, t) in enumerate(sides):
-        if (L := math.dist(a, b)) >= 1.5:
+        if (L := math.dist(a, b)) >= 1.5 and t >= 0.1:  # a side read thinner than that is its outer skin alone, with nothing between its faces to go by
             lines = drawn_along(a, b, t, segs, way)
             for s in (t / 2 + 0.2, L - t / 2 - 0.2):
                 ends.append((i, *below(lines, s, t)))
