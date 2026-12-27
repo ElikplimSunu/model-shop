@@ -31,6 +31,21 @@ const drawn = (d: string) => {
   return rings[0] - rings.slice(1).reduce((s, a) => s + a, 0);
 };
 
+test('a door that swings out past the building stays on the plan, at any size', () => {
+  let past = 0;
+  for (const b of ALL) b.levels.forEach((lv, level) => {
+    for (const zoom of [1, 2, 4]) {
+      const { container, unmount } = render(<FloorPlan b={b} level={level} rule="faces" picked={null} onPick={() => {}} zoom={zoom} />);
+      const svg = container.querySelector('svg')!, numbers = (d: string) => [...d.matchAll(/(?:M|L|A\S+ \S+ 0 0 \d )(\S+?) (-?[\d.]+)/g)].map((m) => [+m[1], +m[2]]);
+      const wall = numbers(container.querySelector('.wall')!.getAttribute('d')!), leaf = numbers(container.querySelector('.leaf')!.getAttribute('d')!);
+      const right = Math.max(...wall.map(([x]) => x));
+      for (const [x, y] of leaf) { expect(x >= 0 && y >= 0 && x <= +svg.getAttribute('width')! && y <= +svg.getAttribute('height')!, `${b.name}, ${lv.name}, ${x} ${y}`).toBe(true); if (x > right) past++; }
+      unmount();
+    }
+  });
+  expect(past).toBeGreaterThan(0); // or nothing was tried
+});
+
 test('every room is drawn to scale: its shape on the plan has the area in the list', () => {
   for (const b of ALL) b.levels.forEach((lv, level) => {
     const { container, unmount } = render(<FloorPlan b={b} level={level} rule="faces" picked={null} onPick={() => {}} zoom={2} />);

@@ -38,8 +38,9 @@ export default function FloorPlan({ b, level, rule, picked, onPick, zoom, part, 
   const plan = useMemo(() => planOf(b, lv), [b, lv]);
   const e = useMemo(() => extents({ ...b, levels: [lv] }), [b, lv]);
   const x0 = e.left, y1 = e.high;
-  const k = Math.max(1, Math.min((size.w - 2 * PAD) / e.width, (size.h - 2 * PAD - FOOT) / e.depth) * zoom); // px to a metre
-  const W = Math.max(size.w, e.width * k + 2 * PAD), H = Math.max(size.h, e.depth * k + 2 * PAD + FOOT);
+  const out = Math.max(0, ...plan.leaves.flatMap(({ tip: [x, y] }) => [x0 - x, x - x0 - e.width, y - y1, y1 - e.depth - y])); // how far a door swings out past the building
+  const k = Math.max(1, Math.min((size.w - 2 * PAD) / e.width, (size.w - 8) / (e.width + 2 * out), (size.h - 2 * PAD - FOOT) / e.depth, (size.h - 8 - FOOT) / (e.depth + 2 * out)) * zoom); // px to a metre
+  const edge = 2 * Math.max(PAD, out * k + 4), W = Math.max(size.w, e.width * k + edge), H = Math.max(size.h, e.depth * k + edge + FOOT);
   const ox = (W - e.width * k) / 2, oy = (H - FOOT - e.depth * k) / 2;
   const X = (x: number) => +(ox + (x - x0) * k).toFixed(2), Y = (y: number) => +(oy + (y1 - y) * k).toFixed(2);
   const ring = (pts: Point[]) => `M${pts.map(([x, y]) => `${X(x)} ${Y(y)}`).join('L')}Z`;
