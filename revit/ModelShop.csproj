@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- dotnet build revit -c Release, for Revit 2026; add -p:Revit=2025 for 2025. Autodesk's own files are only read while building. -->
+  <PropertyGroup>
+    <Revit Condition="'$(Revit)' == ''">2026</Revit>
+    <Api>2026.0.4</Api><!-- the oldest of each year, so that every update of that year can run what is built here -->
+    <Api Condition="'$(Revit)' == '2025'">2025.0.2</Api>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <LangVersion>12</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DebugType>none</DebugType>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="ModelShop.cs" />
+    <Compile Include="Check.cs" Condition="'$(Check)' == 'true'" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(Api)" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="$(Api)" ExcludeAssets="runtime" PrivateAssets="all" />
+    <None Include="ModelShop.addin" CopyToOutputDirectory="Always" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(Check)' == 'true'">
+    <DefineConstants>$(DefineConstants);CHECK</DefineConstants>
+  </PropertyGroup>
+</Project>

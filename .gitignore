@@ -21,6 +21,10 @@
 # production
 /build
 
+# the Revit add-in
+/revit/bin/
+/revit/obj/
+
 # misc
 .DS_Store
 *.pem
