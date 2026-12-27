@@ -181,6 +181,11 @@ def extras(b, f):
         shown = lambda el: {tuple(round(v, 4) for v in (m.diffuse.r(), m.diffuse.g(), m.diffuse.b())) for m in ifcopenshell.geom.create_shape(settings, el).geometry.materials}
         for el, names in [(walls_of(f)[0], ['outside'])] + [(w, ['frame', 'glass']) for w in f.by_type('IfcWindow')[:1]] + [(d, ['wood']) for d in f.by_type('IfcDoor')[:1]]:
             assert shown(el) == {tuple(b['look'][k]) for k in names}, (el.Name, shown(el), names)
+        if not four:  # Revit colours the walls by their material
+            for name, k in (('Masonry', 'outside'), ('Masonry, interior', 'inside')):
+                material, = [m for m in f.by_type('IfcMaterial') if m.Name == name]
+                style = material.HasRepresentation[0].Representations[0].Items[0].Styles[0].Styles[0]
+                assert np.allclose(tuple(style.Styles[0].SurfaceColour)[1:], b['look'][k], atol=1e-4), (name, style)
     else:
         assert not f.by_type('IfcStyledItem')
     return n + len(round_roof)
@@ -267,12 +272,12 @@ def check(b, version='IFC2X3'):
         own = sorted((el for el in ue.get_decomposition(storey) if el in walls_of(f)), key=lambda el: int(el.Name.split()[-1]))  # wall N is the spec's wall N - 1
         thick = (lv.get('sides') or [t0] * len(lv['outline'])) + [w[2] if len(w) > 2 else t0 for w in lv.get('walls') or []]
         assert len(own) == len(thick)
-        for el, t in zip(own, thick):
+        for i, (el, t) in enumerate(zip(own, thick)):
             a, z = box(el)
             assert abs(a[2] - floor) < 1e-6 and abs(z[2] - floor - lv['height']) < 1e-6, (el.Name, a[2], z[2], floor)
             layers = ue.get_material(el)
             assert four or abs(layers.ForLayerSet.MaterialLayers[0].LayerThickness - t) < 1e-9 and abs(layers.OffsetFromReferenceLine + t / 2) < 1e-9, el.Name
-            assert ue.get_type(el).Name == f'Wall {round(t * 1000)} mm'
+            assert ue.get_type(el).Name == f"{'Exterior' if i < len(lv['outline']) else 'Interior'} wall {round(t * 1000)} mm"
         for c in lv.get('curves') or []:
             four or bent_wall(own[c['wall']], c['bow'], thick[c['wall']], lv, c['wall'])
         walls += len(own)

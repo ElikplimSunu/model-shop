@@ -114,22 +114,21 @@ def build(b, schema='IFC2X3'):
     for p in (site, building):
         api.geometry.edit_object_placement(f, product=p)
 
-    # a wall type per thickness, like Revit's wall types: the thickness lives in its material layer, for which the Reference View has no place
-    masonry = api.material.add_material(f, name='Masonry')
+    # a wall type per thickness, for outside and inside walls, like Revit's wall types: the thickness lives in its material layer, for which the Reference View has no place
+    masonry, plaster = (api.material.add_material(f, name=n) for n in ('Masonry', 'Masonry, interior'))
     types = {}
 
-    def wall_type(t):
-        if t not in types:
-            name = f'Wall {round(t * 1000)} mm'
+    def wall_type(t, ext):
+        if (t, ext) not in types:
+            name, material = f'{"Exterior" if ext else "Interior"} wall {round(t * 1000)} mm', masonry if ext else plaster
+            types[t, ext] = made = api.root.create_entity(f, 'IfcWallType', name=name, predefined_type='STANDARD')
             if four:
-                types[t] = api.root.create_entity(f, 'IfcWallType', name=name, predefined_type='STANDARD')
-                api.material.assign_material(f, products=[types[t]], material=masonry)
-                return types[t]
-            layers = api.material.add_material_set(f, name=name, set_type='IfcMaterialLayerSet')
-            api.material.edit_layer(f, layer=api.material.add_layer(f, layer_set=layers, material=masonry), attributes={'LayerThickness': t})
-            types[t] = api.root.create_entity(f, 'IfcWallType', name=name, predefined_type='STANDARD')
-            api.material.assign_material(f, products=[types[t]], type='IfcMaterialLayerSet', material=layers)
-        return types[t]
+                api.material.assign_material(f, products=[made], material=material)
+            else:
+                layers = api.material.add_material_set(f, name=name, set_type='IfcMaterialLayerSet')
+                api.material.edit_layer(f, layer=api.material.add_layer(f, layer_set=layers, material=material), attributes={'LayerThickness': t})
+                api.material.assign_material(f, products=[made], type='IfcMaterialLayerSet', material=layers)
+        return types[t, ext]
 
     # a door style per way of opening, which is where IFC2X3 keeps it and where Revit looks for it. IFC4 calls it a door type
     styles = {}
@@ -161,18 +160,23 @@ def build(b, schema='IFC2X3'):
     # colours: one style per material of the 3D view, so a viewer shows the building as the app does
     look, painted = b.get('look') or {}, {}
 
+    def colour(name):
+        if name not in painted:
+            painted[name] = api.style.add_style(f, name=f'Model Shop {name}')
+            r, g, bl = look[name]
+            api.style.add_surface_style(f, style=painted[name], ifc_class='IfcSurfaceStyleRendering', attributes={
+                'SurfaceColour': {'Name': None, 'Red': r, 'Green': g, 'Blue': bl}, 'Transparency': 0.5 if name == 'glass' else 0.0, 'ReflectanceMethod': 'NOTDEFINED'})
+        return painted[name]
+
     def paint(rep, *names):
         """Colour a body: one name for all of it, or one for each solid."""
-        if not look:
-            return rep
-        for name in names:
-            if name not in painted:
-                painted[name] = api.style.add_style(f, name=f'Model Shop {name}')
-                r, g, bl = look[name]
-                api.style.add_surface_style(f, style=painted[name], ifc_class='IfcSurfaceStyleRendering', attributes={
-                    'SurfaceColour': {'Name': None, 'Red': r, 'Green': g, 'Blue': bl}, 'Transparency': 0.5 if name == 'glass' else 0.0, 'ReflectanceMethod': 'NOTDEFINED'})
-        api.style.assign_representation_styles(f, shape_representation=rep, styles=[painted[n] for n in (names if len(names) > 1 else names * len(rep.Items))])
+        if look:
+            api.style.assign_representation_styles(f, shape_representation=rep, styles=[colour(n) for n in (names if len(names) > 1 else names * len(rep.Items))])
         return rep
+
+    if look and not four:  # Revit builds a wall it opens anew from the wall's type, in the colour of the type's material and not of the body
+        for material, name in ((masonry, 'outside'), (plaster, 'inside')):
+            api.style.assign_material_style(f, material=material, style=colour(name), context=body)
 
     def indexed(pts, *parts):
         """A line in the plan through the numbered points: IFC4's one curve for straight stretches (two numbers or more) and arcs (three: start, any point on it, end)."""
@@ -318,7 +322,7 @@ def build(b, schema='IFC2X3'):
             curve = bend(a, z, bows[wi]) if bows.get(wi) else None
             w = api.root.create_entity(f, 'IfcWall' if four else 'IfcWallStandardCase', name=f'{"Exterior" if ext else "Interior"} wall {wi + 1}')
             api.spatial.assign_container(f, products=[w], relating_structure=storey)
-            api.type.assign_type(f, related_objects=[w], relating_type=wall_type(t))
+            api.type.assign_type(f, related_objects=[w], relating_type=wall_type(t, ext))
             if not four:
                 ifcopenshell.util.element.get_material(w).OffsetFromReferenceLine = -t / 2  # the layer centred on the axis, like the body
             api.geometry.edit_object_placement(f, product=w, matrix=place(a[0], a[1], floor, th))
