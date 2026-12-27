@@ -68,7 +68,7 @@ static class Check
                     twin.SaveAs(cache, new SaveAsOptions { OverwriteExistingFile = true }); // the same twin that Link IFC makes beside a file
                     twin.Close(false);
                     In(doc, () => { var r = RevitLinkType.CreateFromIFC(doc, file, cache, false, new RevitLinkOptions(false)); RevitLinkInstance.Create(doc, r.ElementId); });
-                    if (new FilteredElementCollector(doc).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>().FirstOrDefault()?.GetLinkDocument() is { } inside) Measure(inside);
+                    if (new FilteredElementCollector(doc).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>().FirstOrDefault()?.GetLinkDocument() is { } inside) { Measure(inside); Spaces(inside); }
                     else Say("  the link has no document");
                     break;
                 case "dxf":
@@ -103,6 +103,7 @@ static class Check
         foreach (var g in Of(BuiltInCategory.OST_Grids).Cast<Grid>()) Say($"  grid {g.Name} through {M(g.Curve.GetEndPoint(0).X):F3}, {M(g.Curve.GetEndPoint(0).Y):F3}");
         foreach (var g in Of(BuiltInCategory.OST_Walls).GroupBy(w => (Name: (w as Wall)?.WallType.Name ?? w.GetType().Name + " " + w.Name, Wide: w is Wall x ? M(x.Width) : 0)).OrderBy(g => g.Key.Name))
             Say($"  {g.Count()} walls {g.Key.Name}, {g.Key.Wide * 1000:F0} mm, {g.Sum(w => w.Location is LocationCurve c ? M(c.Curve.Length) : 0):F3} m along, {g.Sum(w => M2(w.get_Parameter(BuiltInParameter.HOST_AREA_COMPUTED)?.AsDouble() ?? 0)):F3} m2");
+        foreach (var w in Of(BuiltInCategory.OST_Walls)) if (w.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.AsString() is { Length: > 0 } said) Say($"  wall {w.Name}: {said}");
         foreach (var (c, word) in new[] { (BuiltInCategory.OST_Doors, "door"), (BuiltInCategory.OST_Windows, "window") })
             foreach (var g in Of(c).GroupBy(d => $"{(doc.GetElement(d.GetTypeId()) as FamilySymbol)?.FamilyName ?? d.GetType().Name}: {d.Name}, {Size(doc, d)}").OrderBy(g => g.Key)) Say($"  {g.Count()} {word}s {g.Key}");
         foreach (var d in Of(BuiltInCategory.OST_Doors).OfType<FamilyInstance>().Where(d => d.Location is LocationPoint)) Say($"  door {d.Symbol.get_Parameter(BuiltInParameter.WINDOW_TYPE_ID)?.AsString()} at {At(((LocationPoint)d.Location).Point)} faces {Way(d.FacingOrientation)} hand {Way(d.HandOrientation)} from {d.FromRoom?.Number} to {d.ToRoom?.Number}; {d.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.AsString()}");
@@ -113,6 +114,15 @@ static class Check
         Say("  materials: " + string.Join(", ", new FilteredElementCollector(doc).OfClass(typeof(Material)).Cast<Material>().Take(40).Select(m => $"{m.Name} {m.Color.Red}/{m.Color.Green}/{m.Color.Blue}{(m.Transparency > 0 ? $" {m.Transparency}% clear" : "")}")));
         var warned = doc.GetWarnings();
         Say($"  {warned.Count} warnings kept in the file{string.Concat(warned.GroupBy(w => w.GetDescriptionText()).Select(g => $"\n    {g.Count()} x {g.Key}"))}");
+    }
+
+    /// <summary>The rooms of a linked .ifc: Revit keeps each as a plain shape, and what the file says of it as parameters.</summary>
+    static void Spaces(Document doc)
+    {
+        static string Told(Parameter p) => p.AsValueString() ?? p.AsString() ?? "";
+        var spaces = new FilteredElementCollector(doc).WhereElementIsNotElementType().OfType<DirectShape>().Where(e => e.Parameters.Cast<Parameter>().Any(p => p.HasValue && Told(p).Contains("IfcSpace", StringComparison.OrdinalIgnoreCase))).ToList();
+        Say($"  {spaces.Count} rooms as shapes");
+        foreach (var e in spaces) Say($"  room shape {e.Category?.Name}: {string.Join("; ", e.Parameters.Cast<Parameter>().Where(p => p.HasValue && Told(p) != "").OrderBy(p => p.Definition.Name).Select(p => $"{p.Definition.Name}={Told(p)}"))}");
     }
 
     static string At(XYZ p) => $"{M(p.X):F3}, {M(p.Y):F3}, {M(p.Z):F3}";
