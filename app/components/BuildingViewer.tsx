@@ -11,7 +11,7 @@ import FloorPlan, { keyOf, titleOf, type Picked } from './FloorPlan';
 import { In3D, pointers, Studio, useCan3D, useDark } from './ModelViewer';
 import { Pad, Rooms, startAt, useStill, Walker, Where, type Way } from './Walk';
 import SheetView, { nextAfter, type Tool } from './SheetView';
-import { extents, grounds, outlineOf, pointOn, wallsOf, type Building, type Piece, type Point } from '@/lib/building';
+import { extents, facesOf, grounds, outlineOf, pointOn, wallsOf, type Building, type Piece, type Point } from '@/lib/building';
 import { accept, ends, exists, floorsOf, heightOf, loose, markOf, nameOf, partAt, remove, setBow, setOpening, setThickness, why, type Part } from '@/lib/edit';
 import Metres from './Metres';
 import { energyOf, toGbXml } from '@/lib/gbxml';
@@ -278,12 +278,12 @@ export default function BuildingViewer({ b, roof, setRoof, hidden, setHidden, ru
   const low = Math.min(...land.map((g) => g.y));
   const under = e.ground - (b.base ?? 0); // how far the lowest floor is below the main ground
 
-  // dimension labels on the ground-floor exterior walls, pushed 0.8 m outside the wall
+  // the length of each ground-floor outside wall along its outer face, 0.8 m outside the wall
   const ground = b.levels[0];
   const edge = outlineOf(ground), ccw = edge.reduce((s, [x, y], i) => { const [x2, y2] = edge[(i + 1) % edge.length]; return s + x * y2 - x2 * y; }, 0) > 0;
-  const labels = wallsOf(ground).filter((w) => w.exterior).map((w) => {
+  const labels = facesOf(ground, b.wallThickness).map((w) => {
     const [mx, my] = pointOn(w, w.length / 2, ccw ? -0.8 : 0.8);
-    return { pos: [mx, (b.base ?? 0) + 0.02, -my] as [number, number, number], text: `${w.length.toFixed(2)} m` };
+    return { pos: [mx, (b.base ?? 0) + 0.02, -my] as [number, number, number], text: `${w.face.toFixed(2)} m` };
   });
 
   const save = (what: Parameters<typeof download>[0], ext: FileKind) => download(what, slug(b.name), ext);

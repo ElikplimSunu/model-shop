@@ -151,18 +151,18 @@ h2 + :is(.go, .second) { margin-top: 4px; }
 .go kbd { font: inherit; font-size: 13px; font-weight: 400; opacity: 0.85; }
 :is(.viewbar button, .quality button, .second)[aria-pressed="true"], .quality button[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
-.field { position: relative; display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink-2); white-space: nowrap; }
+.field { --field: 34px; position: relative; display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink-2); white-space: nowrap; }
 .field.stack { flex-direction: column; align-items: stretch; gap: 6px; margin-top: 14px; white-space: normal; }
-.field.stack::after { top: auto; bottom: 14px; }
 .filebutton:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .field select {
-  flex: 1; min-width: 0; min-height: 34px; appearance: none; padding: 0 32px 0 10px; text-overflow: ellipsis;
+  flex: 1; min-width: 0; min-height: var(--field); appearance: none; padding: 0 34px 0 10px; text-overflow: ellipsis;
   border: 1px solid var(--edge); border-radius: var(--r); background: var(--sheet); color: var(--ink);
 }
 .field select:hover:not(:disabled) { border-color: var(--ink); }
 .field select:disabled { opacity: 0.6; }
-.field::after { content: ''; position: absolute; right: 13px; top: 50%; width: 7px; height: 7px; margin-top: -6px; border-right: 1.5px solid var(--ink-2); border-bottom: 1.5px solid var(--ink-2); transform: rotate(45deg); pointer-events: none; }
-.block > .field { margin-top: 16px; }
+.field::after { content: ''; position: absolute; right: 13px; bottom: calc(var(--field) / 2 - 1.5px); width: 7px; height: 7px; border-right: 1.5px solid var(--ink-2); border-bottom: 1.5px solid var(--ink-2); transform: rotate(45deg); pointer-events: none; }
+.block > .field { flex-wrap: wrap; gap: 6px 10px; margin-top: 16px; }
+.block > .field select { flex-basis: auto; } /* a long choice goes under its label rather than under the arrow */
 .block > .field:first-child { margin-top: 0; }
 
 .check { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; font-size: 14px; }
@@ -601,12 +601,13 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
   .bar nav a { height: 44px; border-radius: 0; background: none !important; padding: 0 10px; }
   .bar nav a[aria-current="page"] { box-shadow: inset 0 -2px var(--accent); }
   .gpu-pill { height: 44px; }
-  .viewbar button, .viewbar a, .files button, .quality button, .field select, .rail summary, .examples button, .tabs button, .rooms td button { min-height: 44px; }
+  .viewbar button, .viewbar a, .files button, .quality button, .rail summary, .examples button, .tabs button, .rooms td button { min-height: 44px; }
   .check, .floors label { min-height: 44px; align-items: center; }
   .linkish { display: inline-block; padding: 11px 0; margin: -11px 0; }
   .viewbar .field, .viewbar .get { width: 100%; order: 1; }
   .viewbar .field select { max-width: none; }
   .viewbar .get > button { flex: 1; }
+  .field { --field: 44px; }
   .prompt, .field select { font-size: 16px; } /* under 16px an iPhone zooms the page in */
 }
 @media (prefers-reduced-motion: reduce) {

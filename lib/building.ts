@@ -151,6 +151,24 @@ const outsideOf = (lv: Level) => wallsOf(lv).slice(0, lv.outline.length);
 /** A floor's outline with every curved side as short straight ones. */
 export const outlineOf = (lv: Level): Point[] => (lv.curves?.length ? outsideOf(lv).flatMap((w) => straights(w, 0).map((p) => p.from)) : lv.outline);
 
+/** How far to the left the way turns from the end of one wall to the start of the next, in radians. */
+function bendAt(a: Wall, z: Wall) {
+  const way = (w: Wall, end: 1 | -1) => Math.atan2(w.to[1] - w.from[1], w.to[0] - w.from[0]) + (end * Math.sign(w.bow ?? 0) * (circleOf(w)?.turn ?? 0)) / 2, bend = way(z, 1) - way(a, -1);
+  return bend - 2 * Math.PI * Math.round(bend / 2 / Math.PI);
+}
+
+/** The outside walls of a floor, each with its length along the outer face, from corner to corner: what a tape gives outside. */
+export function facesOf(lv: Level, thickness: number): (Wall & { face: number })[] {
+  const walls = outsideOf(lv), n = walls.length, half = (w: Wall) => (w.thickness ?? thickness) / 2;
+  const left = walls.reduce((sum, w, i) => sum + bendAt(walls[(i + n - 1) % n], w) - (w.bow ? Math.sign(w.bow) * circleOf(w)!.turn : 0), 0) > 0 ? 1 : -1; // once round to the left, or to the right
+  const past = (w: Wall, next: Wall, bend: number) => left * (Math.abs(Math.sin(bend)) > 0.3 ? (half(next) - half(w) * Math.cos(bend)) / Math.sin(bend) // to where the two outer faces cross
+    : Math.cos(bend) > 0 ? half(w) * Math.tan(bend / 2) : 0); // nearly straight on: a thicker neighbour does not move that corner
+  return walls.map((w, i) => {
+    const [a, z] = [walls[(i + n - 1) % n], walls[(i + 1) % n]], o = circleOf(w);
+    return { ...w, face: w.length + (o ? o.side * -left * half(w) * o.turn : 0) + past(w, a, bendAt(a, w)) + past(w, z, bendAt(w, z)) };
+  });
+}
+
 export function wallsOf(level: Level): Wall[] {
   const n = level.outline.length;
   const outer = level.outline.map((p, i) => ({ from: p, to: level.outline[(i + 1) % n], exterior: true, ...(level.sheet && { mark: level.sheet.outline }),
@@ -163,8 +181,7 @@ export function wallsOf(level: Level): Wall[] {
   if (all.some((w) => w.bow && w.exterior)) for (let i = 0; i < n; i++) { // a corner at a curve is seldom square: each wall goes on only to where the two outer faces meet
     const [a, z] = [all[i], all[(i + 1) % n]];
     if (!a.bow && !z.bow) continue;
-    const way = (w: Wall, end: 1 | -1) => Math.atan2(w.to[1] - w.from[1], w.to[0] - w.from[0]) + (end * Math.sign(w.bow ?? 0) * (circleOf(w)?.turn ?? 0)) / 2;
-    const bend = way(z, 1) - way(a, -1), k = Math.min(2, Math.abs(Math.tan((bend - 2 * Math.PI * Math.round(bend / 2 / Math.PI)) / 2)));
+    const k = Math.min(2, Math.abs(Math.tan(bendAt(a, z) / 2)));
     a.meets = [a.meets?.[0] ?? 1, k]; z.meets = [k, z.meets?.[1] ?? 1];
     if (a.run) a.run = [a.run[0], a.run[1] * k];
     if (z.run) z.run = [z.run[0] * k, z.run[1]];

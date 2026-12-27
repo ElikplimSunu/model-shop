@@ -1,7 +1,7 @@
 // pnpm exec vitest run lib/building.test.ts
 // Measures the built pieces, not the spec: the 3D shell must come out exactly as the numbers say.
 import { describe, expect, it } from 'vitest';
-import { area, extents, grounds, leavesOf, pieces, pretty, problems, SAMPLES, wallsOf, type Piece, type Point } from './building';
+import { area, extents, facesOf, grounds, leavesOf, pieces, pretty, problems, SAMPLES, wallsOf, type Piece, type Point } from './building';
 
 type Box = Exclude<Piece, { kind: 'slab' | 'solid' }>;
 
@@ -233,4 +233,17 @@ describe('building from numbers', () => {
     expect(problems({ ...b, grids: [{ name: 'C', x: 1, y: 2 }] })[0]).toMatch(/grid line 1: needs a name and exactly one of x or y/);
     expect(problems({ ...b, grids: [{ name: '', y: 2 }] })[0]).toMatch(/grid line 1/);
   });
+});
+
+it('the length of an outside wall is what a tape gives along its outer face', () => {
+  const faces = (outline: Point[], more = {}) => facesOf({ name: 'G', height: 3, outline, openings: [], ...more }, 0.2).map((w) => Number(w.face.toFixed(3)));
+  const box: Point[] = [[0, 0], [6, 0], [6, 4], [0, 4]];
+  expect(faces(box)).toEqual([6.2, 4.2, 6.2, 4.2]);
+  expect(faces([...box].reverse())).toEqual([6.2, 4.2, 6.2, 4.2]); // whichever way round it was drawn
+  expect(faces([[0, 0], [6, 0], [6, 4], [3, 4], [3, 7], [0, 7]])).toEqual([6.2, 4.2, 3, 3, 3.2, 7.2]); // an inward corner takes half a wall off instead of adding it
+  expect(faces(box, { sides: [0.4, 0.2, 0.2, 0.2] })).toEqual([6.2, 4.3, 6.2, 4.3]); // the south wall is thicker: the two that meet it are longer
+  expect(faces([[0, 0], [3, 0], [6, 0], [6, 4], [0, 4]])).toEqual([3.1, 3.1, 4.2, 6.2, 4.2]); // a point halfway along a straight wall adds nothing
+  expect(faces([[0, 0], [3, 0], [6, 0.3], [6, 4], [0, 4]], { sides: [0.4, 0.2, 0.2, 0.2, 0.2] })[0]).toBeCloseTo(3.11, 2); // nor does a slight bend, where the thickness changes too
+  expect(facesOf({ name: 'G', height: 3, outline: box, openings: [], curves: [{ wall: 1, bow: -2 }] }, 0.2)[1].face).toBeCloseTo(2.1 * Math.PI, 5); // a half circle bulging out, along its outside
+  expect(faces([[0, 0], [6, 0], [3, 5]])[0]).toBeCloseTo(6 + 0.2 * Math.tan((Math.PI - Math.atan2(5, 3)) / 2), 2); // corners that are not square
 });
