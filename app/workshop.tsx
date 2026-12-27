@@ -7,6 +7,7 @@ import type { Engine, GenerationInput, GenerateModelResponse } from '@/types/3d-
 import { AccountMenu, Gate } from './account';
 import type { Quality } from './components/InputHandler';
 import { BASE, OFFLINE, STATIC, OBJECTS } from '@/lib/site';
+import { toView } from '@/lib/to-view';
 
 export type Kind = 'photo' | 'text' | 'file';
 // ponytail: runs live only in this tab's memory (GLBs are 2 to 36 MB each); add storage if people want them back later
@@ -58,7 +59,7 @@ export default function Workshop({ children }: { children: React.ReactNode }) {
     setActiveId(id);
     setError(null);
     // On a phone the view sits below the form. Wait for the job panel to close first, or the scroll overshoots.
-    if (matchMedia('(max-width: 1023px)').matches) setTimeout(() => document.querySelector('.view')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
+    toView(1023);
   };
 
   const submit = async (input: GenerationInput, quality: Quality, engine: Engine) => {

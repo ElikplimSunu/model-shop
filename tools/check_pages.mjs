@@ -139,10 +139,11 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
   p.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
   const button = (n) => p.getByRole('button', { name: n, exact: typeof n === 'string' });
   const tidy = (what, inside) => fits(p, what, inside);
+  const sample = async () => { await button('Try the sample drawing').click(); await p.getByRole('tab', { name: /^Check/, selected: true }).waitFor(); await p.waitForTimeout(400); }; // it turns to Check by itself, and on a phone the page then moves to the view
   const download = async (n) => { const [d] = await Promise.all([p.waitForEvent('download'), button(n).click()]); return { name: d.suggestedFilename(), data: readFileSync(await d.path()) }; };
   const wrong = () => [...new Set(errors)].filter((e) => !(refused && e.includes(`${refused}`)) && !(e.includes('404') && [...gone].some((id) => id && e.includes(`id=${id}&file=sheet-`))) && !(BROWSER !== 'chromium' && LEFT.test(e)));
   try {
-    await work(p, { button, tidy, download });
+    await work(p, { button, tidy, download, sample });
     if (wrong().length) throw new Error('the page reported errors');
     console.log(`ok  ${name} (${took()})`);
   } catch (e) {
@@ -159,7 +160,7 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
 const numbers = (p) => p.getByRole('textbox', { name: 'The building as numbers' });
 const drawn = (p) => p.waitForFunction(() => { const c = document.querySelector('.view canvas'); return c && c.width > 300; });
 
-const looks = Object.keys(SIZES).flatMap((size) => ['light', 'dark'].map((colorScheme) => () => check(`each page fits, ${size}, ${colorScheme}`, async (p, { button, tidy }) => {
+const looks = Object.keys(SIZES).flatMap((size) => ['light', 'dark'].map((colorScheme) => () => check(`each page fits, ${size}, ${colorScheme}`, async (p, { button, tidy, sample }) => {
   for (const [page, title] of [['/', 'Buildings'], ['/buildings/', 'Buildings'], ['/objects/', 'Objects'], ...(STATIC ? [] : [['/projects/', 'Projects'], ['/projects/history/', 'Projects']]), ['/how-it-works/', 'How it works']]) {
     await p.goto(at + page);
     await p.locator(`nav [aria-current="page"]`, { hasText: title }).waitFor();
@@ -167,8 +168,7 @@ const looks = Object.keys(SIZES).flatMap((size) => ['light', 'dark'].map((colorS
     await tidy(title);
   }
   await p.goto(`${at}/buildings/`);
-  await button('Try the sample drawing').click();
-  await p.waitForTimeout(400);
+  await sample();
   assert.ok(await p.locator('.view').evaluate((v) => v.getBoundingClientRect().top < innerHeight / 2), 'the view is on the screen after a building is chosen');
   await button('Plan').click();
   await p.locator('.plan [data-room]').first().waitFor();
@@ -267,9 +267,9 @@ const checks = [
     assert.equal(await p.locator('.view canvas').count(), 1);
   }),
 
-  () => check('the sample drawing: rooms, corrections, acceptance and every download', async (p, { button, download }) => {
+  () => check('the sample drawing: rooms, corrections, acceptance and every download', async (p, { button, download, sample }) => {
     await p.goto(`${at}/buildings/`);
-    await button('Try the sample drawing').click();
+    await sample();
     await button('Drawing').click();
     const walls = p.locator('.sheet [data-kind="wall"]'), n = await walls.count();
     assert.ok(n > 10, `${n} walls on the drawing`);
@@ -305,9 +305,9 @@ const checks = [
     for (const [kind, f] of Object.entries(got)) { assert.ok(f.name.endsWith(`.${kind}`), f.name); assert.match(f.data.toString('latin1'), starts[kind], f.name); }
   }),
 
-  () => check('codes, the COBie tables and a buyer\'s requirements file', async (p, { button, tidy, download }) => {
+  () => check('codes, the COBie tables and a buyer\'s requirements file', async (p, { tidy, download, sample }) => {
     await p.goto(`${at}/buildings/`);
-    await button('Try the sample drawing').click();
+    await sample();
     await p.getByRole('tab', { name: 'Rooms' }).click();
     await p.getByText('Codes and handover').click();
     await p.getByRole('combobox', { name: 'Codes from' }).selectOption('uniclass');
@@ -329,9 +329,9 @@ const checks = [
     await p.getByText(STATIC ? 'They go into the COBie tables.' : 'They go on each part').waitFor();
   }, { size: 'phone' }),
 
-  () => check('two issues of a drawing are compared, and the list is downloaded', async (p, { button, tidy, download }) => {
+  () => check('two issues of a drawing are compared, and the list is downloaded', async (p, { button, tidy, download, sample }) => {
     await p.goto(`${at}/buildings/`);
-    await button('Try the sample drawing').click();
+    await sample();
     await button('See what a second issue of this drawing changed').click();
     await p.getByText(/^3 changes/).waitFor();
     assert.equal(await p.locator('.plan .change').count(), 2); // on the ground floor; the third is above
@@ -344,9 +344,9 @@ const checks = [
     await p.getByText(/^3 changes/).waitFor();
   }, { size: 'phone' }),
 
-  () => check('a scan of the real floor is laid on the drawing, and what differs is taken over or left', async (p, { button, tidy, download }) => {
+  () => check('a scan of the real floor is laid on the drawing, and what differs is taken over or left', async (p, { button, tidy, download, sample }) => {
     await p.goto(`${at}/buildings/`);
-    await button('Try the sample drawing').click();
+    await sample();
     await p.getByRole('tab', { name: 'Changes' }).click();
     await button('Try it with a made-up one').click();
     const list = p.getByLabel('Walls that differ').getByRole('button');
@@ -367,10 +367,10 @@ const checks = [
     await p.getByText('too few points').waitFor(); // and a file with no scan in it says so
   }, { size: 'phone' }),
 
-  () => check('a browser that cannot draw in 3D says so, and the rest works', async (p, { button, tidy, download }) => {
+  () => check('a browser that cannot draw in 3D says so, and the rest works', async (p, { button, tidy, download, sample }) => {
     await p.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...how) { return kind.startsWith('webgl') ? null : get.call(this, kind, ...how); }; });
     await p.goto(`${at}/buildings/`);
-    await button('Try the sample drawing').click();
+    await sample();
     await p.getByText('No 3D view in this browser').waitFor();
     await tidy('no 3D');
     assert.ok(await button('Walk').isDisabled());

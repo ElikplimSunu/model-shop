@@ -22,13 +22,11 @@ import { RULES } from '@/lib/outlines';
 import type { Rule } from '@/lib/rooms';
 import { BASE, STATIC } from '@/lib/site';
 import { filesFrom } from '@/lib/save';
+import { toView } from '@/lib/to-view';
 import { stamp } from '@/lib/when';
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 type Shown = { pick: number; view: string; text: string; good: Building; roof: boolean; hidden: number };
-
-/** On a phone the view is further down or up the page than what was pressed. A new building's view is drawn first. */
-const toView = () => { if (matchMedia('(max-width: 899px)').matches) setTimeout(() => document.querySelector('.view')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 150); };
 
 export default function Buildings() {
   const [pick, setPick] = useState(FIRST);
