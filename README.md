@@ -448,7 +448,7 @@ Measured in millimetres after mending, half of the wall that was found lies with
 | Kent Healy House | 28 mm, 139 mm | 22 of 100 m | 8 m | 37 mm, 169 mm | 10 of 31 | 7 |
 | Newport Steam Factory | 48 mm, 127 mm | 74 of 122 m | 187 m | 309 mm, 372 mm | 12 of 27 | 0 |
 
-Their widths are off by at most 38 mm for half of them and 477 mm for 95%.
+Their widths are off by at most 38 mm for half of them and 477 mm for 95%. A door or window counts as found within 0.5 m of its place, and a wall within 0.2 m. What is further off is counted as missed and as not there, so no distance in the table can be larger than that.
 
 So on a sheet it has never seen, expect no floor more often than a good one. Each score is for one floor. The answers were drawn over the scans by Claude before it saw any reading, and nobody has checked them. In Newport the planks of the floor are still taken for walls. Of the eight sets it was made with, two floors of the [Tate House](https://www.loc.gov/item/me0030/) score 0.88 and 0.91. On [Dumbarton House](https://www.loc.gov/item/dc0413/) both round ends come out as the curved walls they are. [Kingscote](https://www.loc.gov/item/ri0060/) comes out as half a floor, and the page says that something is missing.
 
