@@ -478,7 +478,7 @@ dotnet build revit -c Release -o revit-2026                  # for 2025, add -p:
 
 Copy `ModelShop.dll` and `ModelShop.addin` to `%APPDATA%\Autodesk\Revit\Addins\2026` and start Revit. It asks once whether to load the add-in, because it is not signed: choose *Always Load*. Open a project, go to **Add-Ins**, press **Build from a drawing** and choose the `.json` file. A new project's own first levels become the building's; in one where something is built already, everything of yours stays as it is.
 
-Tried in Revit 2026.5 on 27 Dec 2026, on the demo clinic and the six samples: the areas of the outside walls, less their openings, are those of the `.ifc` file. Not yet tried in Revit 2025 or on anyone else's computer. The build with `-p:Check=true` works through a list of files by itself and writes down what Revit made of them ([`revit/Check.cs`](revit/Check.cs)).
+Tried in Revit 2026.5 on 27 Dec 2026, on the demo clinic and the six samples: the areas of the outside walls, less their openings, are those of the `.ifc` file opened in Revit, but for the house with a round end, where Revit leaves two windows of the `.ifc` uncut. Not yet tried in Revit 2025 or on anyone else's computer. The build with `-p:Check=true` works through a list of files by itself and writes down what Revit made of them ([`revit/Check.cs`](revit/Check.cs)).
 
 ## The assistant
 
