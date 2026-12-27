@@ -83,6 +83,16 @@ describe('a curved wall', () => {
     expect(changes.map((c) => c.text)).toContain('Outside wall: curved, radius 3.00 m, now curved, radius 3.75 m');
   });
 
+  it('closes the rooms on both sides of a curved inside wall that runs into the outside wall at a slant', () => {
+    const floor = { outline: [[0, 0], [9, 0], [9, 7], [0, 7]] as Point[], openings: [], rooms: [] };
+    for (const bow of [-0.8, 0.8, -1.35, 0.2]) {
+      const b = with_(half, { ...floor, walls: [[[5, 0], [5, 4.2]], [[5, 4.2], [0, 4.2]], [[5, 4.2], [5, 7]]], curves: [{ wall: 6, bow }] });
+      const { spaces, doubts } = energyOf(b);
+      expect(doubts).toEqual([]);
+      near(spaces.reduce((s, r) => s + r.area, 0), 63, 0.01);
+    }
+  });
+
   it('says what is wrong with a curve in plain words', () => {
     const say = (curves: object[]) => problems(with_(half, { curves, openings: [] }))[0];
     expect(say([{ wall: 9, bow: 1 }])).toMatch(/there is no wall 9/);

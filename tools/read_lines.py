@@ -130,6 +130,26 @@ def chords(w, t):
     return [(a, b, t) for a, b in zip(p, p[1:])]
 
 
+def run_in(w, t, walls):
+    """A curved inside wall with its ends in the middle of the walls it runs into: it is drawn up to their faces."""
+    ends = []
+    for e in (w.a, w.z):
+        hits = [e]
+        for a, b, k in (v[:3] for v in walls if seg_dist(e, *v[:2]) <= (v[2] + t) / 2 + 0.12):
+            u = (b[0] - a[0]) / math.dist(a, b), (b[1] - a[1]) / math.dist(a, b)
+            m = (w.c[0] - a[0]) * u[0] + (w.c[1] - a[1]) * u[1]  # where the circle's middle is along that wall, and from there to where they cross
+            if (under := w.r ** 2 - math.dist(w.c, (a[0] + u[0] * m, a[1] + u[1] * m)) ** 2) > 0:
+                hits += [p for h in (-math.sqrt(under), math.sqrt(under)) for p in [(a[0] + u[0] * (m + h), a[1] + u[1] * (m + h))] if math.dist(p, e) < k + t and seg_dist(p, a, b) < k]
+        ends.append(min(hits[1:], key=lambda p: math.dist(p, e), default=e))
+    s0, s1 = w.along(ends[0])[0], w.along(ends[1])[0]
+    return Curve(*ends, w.r * (1 - math.cos((s1 - s0) / w.r / 2)) * w.side) if ends != [w.a, w.z] else w
+
+
+def on_curve(w, curves):
+    """Whether a short straight wall is only a flat stretch of a curved one."""
+    return math.dist(*w[:2]) < 1.5 and any(max(abs(c.along(p)[1]) for p in w[:2]) < t / 2 + 0.05 and all(-0.3 < c.along(p)[0] < c.length + 0.3 for p in w[:2]) for c, t in curves)
+
+
 def bend(outline, curves, walls):
     """The outline with one curved side wherever its corners run along a curved wall: (outline, {side: bow}, which curves it took)."""
     bows, took = {}, {}
@@ -186,6 +206,87 @@ def bend(outline, curves, walls):
     low = min(range(len(outline)), key=lambda i: (round(sum(outline[i]), 1), outline[i][0]))
     shift = lambda d: {(k - low) % len(outline): v for k, v in d.items()}
     return [[round(float(v), 3) for v in p] for p in outline[low:] + outline[:low]], shift(bows), shift(took)
+
+
+NEAR = 0.6  # m: how far from what a model read an end of a measured curved wall may be
+
+
+def curved_too(lv, lines):
+    """What a model read, with the curved walls that the lines give (`lines`, from read) where it has straight ones: (the level, [(curved inside wall, its openings)], what to check).
+    A model gives a curved side as one straight side or as several short ones. Everything from one end of the curve to the other is taken out for it, and what
+    was read in there goes to the same place along the curve. Its doors and windows are the measured ones, and those of the model that the lines do not show."""
+    o, n = lines['outline'], len(lines['outline'])
+    there = [(o[i], o[(i + 1) % n], (lines.get('sides') or [None] * n)[i]) for i in range(n)] + lines['walls']
+    curves = [(c['wall'], Curve(*there[c['wall']][:2], c['bow'])) for c in lines['curves']]
+    ring, doubts = [(tuple(p), None) for p in lv['outline']], []  # (corner, the curve that starts there)
+    sides = lambda: [(p, q, c) for (p, c), (q, _) in zip(ring, ring[1:] + ring[:1])]
+    path = lambda P: [p for i, (p, c) in enumerate(P) for p in (c[1].points(step=0.1)[:-1] if c and i + 1 < len(P) else [p])]
+    old = [*zip(lv['outline'], lv['outline'][1:] + lv['outline'][:1]), *(w[:2] for w in lv['walls'])]
+    ops = []  # [the opening, its middle, the curve it is on now]
+    for op in lv['openings']:
+        (ax, ay), (bx, by) = old[op['wall']]
+        k = (op['at'] + op['width'] / 2) / math.dist((ax, ay), (bx, by))
+        ops.append([op, (ax + (bx - ax) * k, ay + (by - ay) * k), None])
+    laid = set()
+    for i, w in [c for c in curves if c[0] < n]:
+        def foot(p):  # (how far off, on which straight side)
+            return min((seg_dist(p, a, b), k) for k, (a, b, c) in enumerate(sides()) if c is None)
+        if all(c for _, c in ring) or max(foot(w.a)[0], foot(w.z)[0]) > NEAR:
+            doubts.append(f"a curved outside wall at {w.at(w.length / 2)[0]:.1f}, {w.at(w.length / 2)[1]:.1f}: the lines show it, and the outline that was read is not near its ends")
+            continue
+        ia, iz = foot(w.a)[1], foot(w.z)[1]
+        turned = ring[ia + 1:] + ring[:ia + 1]  # the corners from the one after its start, all the way round
+        fore = turned[:(iz - ia) % len(ring)] if ia != iz else [] if math.dist(w.a, ring[ia][0]) < math.dist(w.z, ring[ia][0]) else turned
+        back = turned[len(fore):]
+        off = lambda P: min(seg_dist(w.at(w.length / 2), *e) for e in zip(P, P[1:]))
+        ways = [((w.a, None), fore, (w.z, None), back, w), ((w.z, None), back, (w.a, None), fore, Curve(w.z, w.a, -w.bow))]
+        first, gone, last, kept, c = min(ways, key=lambda v: off(path([v[0], *v[1], v[2]])))
+        was = path([first, *gone, last])
+        for op in ops:
+            if op[0]['wall'] < len(lv['outline']) and min(seg_dist(op[1], *e) for e in zip(was, was[1:])) < 0.02:
+                op[2] = i
+        kept = [p for p in kept if p[1] or len(kept) < 2 or min(math.dist(p[0], w.a), math.dist(p[0], w.z)) > 0.3]  # its own idea of where the curve ends
+        ring = [(first[0], (i, c)), last, *kept]
+        laid.add(i)
+    if laid:  # beside a measured end, a side runs as it was measured
+        ring = [(next((tuple(q) for q in o if math.dist(p, q) < 0.3), p) if c is None else p, c) for p, c in ring]
+    curves = [(i, next((c[1] for _, c in ring if c and c[0] == i), w)) for i, w in curves if i in laid or i >= n]
+    walls, at = [], {}
+    for k, v in enumerate(lv['walls']):
+        on = next((i for i, w in curves for s, e in [map(w.along, v[:2])] if max(abs(s[1]), abs(e[1])) < 0.35 and -NEAR < min(s[0], e[0]) and max(s[0], e[0]) < w.length + NEAR), None)
+        if on is None:
+            at[len(lv['outline']) + k] = len(ring) + len(walls)
+            walls.append(v)
+        else:
+            for op in ops:
+                if op[0]['wall'] == len(lv['outline']) + k:
+                    op[2] = on
+    out, held = [], {i: [{**op} for op in lines['openings'] if op['wall'] == i] for i, _ in curves}
+    other = {'start': 'end', 'end': 'start', 'left': 'right', 'right': 'left'}
+    for i, w in curves:
+        if math.dist(w.a, there[i][0]) > 0.01:  # the outline that was read goes round the other way
+            held[i] = [{**op, 'at': round(w.length - op['at'] - op['width'], 3), **{k: other[op[k]] for k in ('hinge', 'opens') if k in op}} for op in held[i]]
+    for op, mid, i in ops:
+        if i is not None:
+            w = dict(curves)[i]
+            s = min(max(0, w.along(mid)[0] - op['width'] / 2), w.length - op['width'])
+            if s >= 0 and not any(q['at'] < s + op['width'] - 0.2 and q['at'] + q['width'] > s + 0.2 for q in held[i]):
+                held[i].append({**op, 'at': round(s, 3), 'from': 'ai', 'sure': False})
+        elif op['wall'] < len(lv['outline']):
+            off, k = min((seg_dist(mid, a, b), k) for k, (a, b, c) in enumerate(sides()) if c is None)
+            a, b, _ = sides()[k]
+            L = math.dist(a, b)
+            s = sum((mid[j] - a[j]) * (b[j] - a[j]) for j in (0, 1)) / L - op['width'] / 2
+            if off < NEAR and op['width'] <= L:
+                out.append({**op, 'wall': k, 'at': round(min(max(0, s), L - op['width']), 3)})
+            else:
+                doubts.append(f"a {op.get('kind', 'door')} at {mid[0]:.1f}, {mid[1]:.1f}: it no longer fits its wall, which a curved one took the place of")
+        else:
+            out.append({**op, 'wall': at[op['wall']]})
+    bows = [{'wall': k, 'bow': round(c[1].bow, 3)} for k, (_, c) in enumerate(ring) if c]
+    out += [{**op, 'wall': k} for k, (_, c) in enumerate(ring) if c for op in held[c[0]]]
+    inner = [([*there[i][:3], w.bow, there[i][3]], held[i]) for i, w in curves if i >= n]
+    return {**lv, 'outline': [[round(v, 3) for v in p] for p, _ in ring], 'walls': walls, 'openings': out, **({'curves': bows} if bows else {})}, inner, doubts
 
 
 def in_curve(w, t, sw, segs, glass, seen, rings, outer):
@@ -325,7 +426,8 @@ def bridges(walls, doors, segs):
         L = math.dist(v[0], v[1])
         u = ((v[1][0] - v[0][0]) / L, (v[1][1] - v[0][1]) / L)
         along = lambda p: (p[0] - v[0][0]) * u[0] + (p[1] - v[0][1]) * u[1]
-        off = lambda p: abs((p[1] - v[0][1]) * u[0] - (p[0] - v[0][0]) * u[1])
+        side = lambda p: (p[1] - v[0][1]) * u[0] - (p[0] - v[0][0]) * u[1]
+        off = lambda p: abs(side(p))
         ahead = [(min(along(w[0]), along(w[1])), j) for j, w in enumerate(walls) if j != i and turn(*v[:2], *w[:2]) < 0.03 and max(off(w[0]), off(w[1])) < 0.08]
         ahead = [(s, j) for s, j in ahead if 0 < s - L <= OPEN]
         if not ahead:
@@ -333,10 +435,16 @@ def bridges(walls, doors, segs):
         s, j = min(ahead)
         w = walls[j]
         gap, t = s - L, max(v[2], w[2])
-        shut = any(off(d[0]) < 0.35 and off(d[1]) < 0.35 and min(map(along, d[:2])) > L - 0.3 and max(map(along, d[:2])) < s + 0.3 and math.dist(*d[:2]) > 0.5 * gap for d in doors)
-        drawn = sum(max(0, min(max(along(p), along(q)), s) - max(min(along(p), along(q)), L)) >= 0.8 * gap for p, q, *_ in segs if max(off(p), off(q)) <= t / 2 + 0.03)
+        shut = any(off(d[0]) < 0.35 and off(d[1]) < 0.35 and min(map(along, d[:2])) > L - 0.3 and max(map(along, d[:2])) < s + 0.3 and math.dist(*d[:2]) > 0.4 * gap for d in doors)
+        lies = {}  # lines in one line count together: posts may break the glass
+        for p, q, *_ in segs:
+            if max(off(p), off(q)) <= t / 2 + 0.03 and abs(off(p) - off(q)) < 0.02 and (run := min(max(along(p), along(q)), s) - max(min(along(p), along(q)), L)) > 0:
+                lies[k] = lies.get(k := round(side(p) / 0.02), 0) + run
+        drawn = sum(l + lies.get(k + 1, 0) >= 0.8 * gap for k, l in lies.items())
         at0 = lambda x: (v[0][0] + u[0] * x, v[0][1] + u[1] * x)
-        cut = GAP[0] <= gap <= GAP[1] and any(abs(s0 - 0.5) < 0.1 and abs(s1 - 0.5 - gap) < 0.1 for s0, s1 in gaps(at0(L - 0.5), at0(s + 0.5), t, segs))
+        face = seen_from(at0(L - 0.5), at0(s + 0.5), segs, t)[1] if gap >= GAP[0] else []
+        goes_on = lambda lo, hi: hi - lo < 0.1 or sum(max(0, min(hi, z) - max(lo, a)) for a, z in face) >= 0.8 * (hi - lo)  # up to the door one face may stand alone, where another wall meets the other
+        cut = any(s0 > 0.4 and s1 < gap + 0.6 and goes_on(0.5, s0) and goes_on(s1, gap + 0.5) for s0, s1 in (gaps(at0(L - 0.5), at0(s + 0.5), t, segs) if face else []))
         if shut or drawn or cut:
             at = lambda x: (v[0][0] + u[0] * x, v[0][1] + u[1] * x)
             out.append((at(L), at(s), t, i, j, shut or cut))
@@ -485,6 +593,15 @@ def hatched(w, segs):
     return n / L
 
 
+def unhatched(w, segs):
+    """How many metres of a hatched wall its windows and doors take up: closed off at both ends, with no hatching between."""
+    a, b, t = w[:3]
+    L = math.dist(a, b)
+    u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+    jambs = sorted(seen_from(a, b, segs, t)[0])
+    return sum(z - s for s, z in zip(jambs, jambs[1:]) if 0.3 <= z - s <= OPEN and hatched(((a[0] + u[0] * s, a[1] + u[1] * s), (a[0] + u[0] * z, a[1] + u[1] * z), t), segs) * (z - s) < 1)
+
+
 def whole(w, segs):
     """How much of a wall its longest single line covers, on the side where that is most. A wall's face is drawn in long lines; a beam
     overhead, broken wherever something stands under it, is not."""
@@ -507,7 +624,8 @@ def proven(walls, sides, doors, segs, fronts=()):
     Sure means closely hatched, or with a door. Where walls are not hatched, sure means it meets another at both ends or has a door."""
     fill = [filled(w, segs) for w in walls]
     length = [math.dist(*w[:2]) for w in walls]
-    hatches = sum(l for l, h in zip(length, fill) if h >= 1) > 0.25 * sum(length)  # desks can outnumber the walls
+    aslant = [h >= 1 and filled(w, [s for s in segs if turn(*s[:2], *w[:2]) < 0.98]) >= 1 for w, h in zip(walls, fill)]  # what stands square across a wall is the end of a door or the side of a column
+    hatches = sum(l for l, h in zip(length, aslant) if h) > 0.25 * sum(length)  # desks can outnumber the walls
     close = [w for w, h, l in zip(walls, fill, length) if h >= 4 and l >= 2 * w[2]] if hatches else []
     out = []
     for w, h, l in zip(walls, fill, length):
@@ -812,8 +930,8 @@ def outside(page, box, X0, Y0, ppm):
     # a wall whose lines are partly in another colour or a grey is still a wall when it is closely hatched
     more = []
     for least in (pdf_walls.MIN_W, 0):  # without the hairlines first: a grid line down the middle of a wall would part its two faces
-        grey = [w[:3] for w in pdf_walls.pair_walls(glass, min_w=least) if 0.08 <= w[2] and math.dist(*w[:2]) >= 1 and pdf_walls._cover(*w[:2], [v[:2] for v in pairs + more], 0.2) < 0.5]
-        more += [w for w in grey if hatched(w, glass) >= 4]
+        grey = [w[:3] for w in pdf_walls.pair_walls(glass, min_w=least) if 0.08 <= w[2] and math.dist(*w[:2]) >= 1 and pdf_walls._cover(*w[:2], [v[:2] for v in pairs + more if v[2] > 0.6 * w[2]], 0.2) < 0.5]
+        more += [w for w in grey if (h := hatched(w, glass)) >= 4 or h >= 1 and h * math.dist(*w[:2]) >= 4 * (math.dist(*w[:2]) - unhatched(w, glass))]
     pairs = pairs + more
     panes = windows_alone(glass)
     if face and (front := glass_front(sw, pairs, glass, panes) + more):
@@ -852,9 +970,8 @@ def read(page, box, X0, Y0, ppm, span=None):
     """The floor as the reader's level (outline, walls, openings), the outside wall's thickness, and what is doubtful.
     span: the outermost grid lines (left, bottom, right, top), read from the drawing's text, to check the outline against."""
     sw, segs, glass, pairs, seen, (curves, rings), face = outside(page, box, X0, Y0, ppm)
-    on_curve = lambda w: any(max(abs(c.along(p)[1]) for p in w[:2]) < t / 2 + 0.05 and all(-0.3 < c.along(p)[0] < c.length + 0.3 for p in w[:2]) for c, t in curves) and math.dist(*w[:2]) < 1.5
     if curves:
-        pairs = [w for w in pairs if not on_curve(w)]  # a flat stretch of a curve
+        pairs = [w for w in pairs if not on_curve(w, curves)]  # a flat stretch of a curve
     # a DXF says which lines lie on a layer named for walls. Its word is taken only when those lines alone close the same outside
     named = [w[:3] for w in pdf_walls.pair_walls(pdf_walls.strokes(page, box, X0, Y0, ppm, tag='Wall'), min_w=0)]
     own = named and find_outline(named + [c for w, t in curves for c in chords(w, t)] + [b[:3] for b in bridges(named, find_doors(sw, named, segs)[0], glass)])
@@ -904,6 +1021,8 @@ def read(page, box, X0, Y0, ppm, span=None):
         walls = connected(once(inside), sides + round_, doors)
     meets = lambda e, k: any(seg_dist(e, *v[:2]) <= (v[2] + k) / 2 + 0.12 for v in walls + sides)
     inner_curves = [(w, k, met) for w, k in inner_curves for met in [sum(meets(e, k) for e in (w.a, w.z))] if met == 2 or met == 1 and w.length >= LONG or hung[id(w)]]
+    inner_curves = [(q, k, met, w) for w, k, met in inner_curves for q in [run_in(w, k, walls + sides)]]
+    hung |= {id(q): hung[id(w)] for q, _, _, w in inner_curves}
     ok = proven(walls, sides, doors, segs, [w for w in more if w[2] <= 0.12])
     if named:  # on a wall layer it is a wall; two lines on another are not, unless a door stands in them, and then only perhaps
         on = [pdf_walls._cover(*w[:2], [v[:2] for v in named], 0.1) >= 0.5 for w in walls]
@@ -955,13 +1074,13 @@ def read(page, box, X0, Y0, ppm, span=None):
             if not any(o['wall'] == i and o['at'] < s1 - 0.1 and o['at'] + o['width'] > s0 + 0.1 for o in openings):
                 openings.append({'wall': i, 'at': round(max(0, s0), 3), 'width': round(min(math.dist(a, b), s1) - max(0, s0), 3), 'height': 1.5, 'sill': 0.9, 'kind': 'window', 'framed': framed})
     hang(openings, lines, doors)
-    bent = [(i, w, k, True) for i, (w, k) in took.items()] + [(len(lines) + j, w, k, False) for j, (w, k, _) in enumerate(inner_curves)]
+    bent = [(i, w, k, True) for i, (w, k) in took.items()] + [(len(lines) + j, w, k, False) for j, (w, k, *_) in enumerate(inner_curves)]
     for i, w, k, outer_ in bent:
         if outer_:  # as it stands in the outline: from corner to corner, and the way round the outline goes
             w = Curve(level_sides[i][0], level_sides[i][1], bows[i])
         openings += [{**o, 'wall': i} for o in in_curve(w, k, hung.get(id(took[i][0] if outer_ else w), []), segs, glass, seen, rings, outer_)]
-    walls += [[[round(v, 3) for v in w.a], [round(v, 3) for v in w.z], k] for w, k, _ in inner_curves]
-    sure += [met == 2 or bool(hung[id(w)]) for w, _, met in inner_curves]
+    walls += [[[round(v, 3) for v in w.a], [round(v, 3) for v in w.z], k] for w, k, *_ in inner_curves]
+    sure += [met == 2 or bool(hung[id(w)]) for w, _, met, _ in inner_curves]
     bows |= {i: round(w.bow, 3) for i, w, _, outer_ in bent if not outer_}
     return {'outline': outline, **({'sides': own} if own else {}), **({'curves': [{'wall': i, 'bow': b} for i, b in sorted(bows.items())]} if bows else {}), 'walls': [[list(w[0]), list(w[1]), w[2], {'from': 'lines', 'sure': bool(p)}] for w, p in zip(walls, sure)],
             'openings': [{**o, 'from': 'lines', 'sure': 'door' in o} for o in openings], 'maybe': loose + [[list(w[0]), list(w[1]), w[2]] for w in maybe]}, round(t, 3), doubts
