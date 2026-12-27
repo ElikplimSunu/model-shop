@@ -161,18 +161,22 @@ def build(b, schema='IFC2X3'):
     # colours: one style per material of the 3D view, so a viewer shows the building as the app does
     look, painted = b.get('look') or {}, {}
 
+    def colour(name):
+        if name not in painted:
+            painted[name] = api.style.add_style(f, name=f'Model Shop {name}')
+            r, g, bl = look[name]
+            api.style.add_surface_style(f, style=painted[name], ifc_class='IfcSurfaceStyleRendering', attributes={
+                'SurfaceColour': {'Name': None, 'Red': r, 'Green': g, 'Blue': bl}, 'Transparency': 0.5 if name == 'glass' else 0.0, 'ReflectanceMethod': 'NOTDEFINED'})
+        return painted[name]
+
     def paint(rep, *names):
         """Colour a body: one name for all of it, or one for each solid."""
-        if not look:
-            return rep
-        for name in names:
-            if name not in painted:
-                painted[name] = api.style.add_style(f, name=f'Model Shop {name}')
-                r, g, bl = look[name]
-                api.style.add_surface_style(f, style=painted[name], ifc_class='IfcSurfaceStyleRendering', attributes={
-                    'SurfaceColour': {'Name': None, 'Red': r, 'Green': g, 'Blue': bl}, 'Transparency': 0.5 if name == 'glass' else 0.0, 'ReflectanceMethod': 'NOTDEFINED'})
-        api.style.assign_representation_styles(f, shape_representation=rep, styles=[painted[n] for n in (names if len(names) > 1 else names * len(rep.Items))])
+        if look:
+            api.style.assign_representation_styles(f, shape_representation=rep, styles=[colour(n) for n in (names if len(names) > 1 else names * len(rep.Items))])
         return rep
+
+    if look and not four:  # Revit builds a wall it opens anew from the wall's type, in the colour of the type's material and not of the body
+        api.style.assign_material_style(f, material=masonry, style=colour('outside'), context=body)
 
     def indexed(pts, *parts):
         """A line in the plan through the numbered points: IFC4's one curve for straight stretches (two numbers or more) and arcs (three: start, any point on it, end)."""

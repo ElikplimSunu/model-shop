@@ -181,6 +181,10 @@ def extras(b, f):
         shown = lambda el: {tuple(round(v, 4) for v in (m.diffuse.r(), m.diffuse.g(), m.diffuse.b())) for m in ifcopenshell.geom.create_shape(settings, el).geometry.materials}
         for el, names in [(walls_of(f)[0], ['outside'])] + [(w, ['frame', 'glass']) for w in f.by_type('IfcWindow')[:1]] + [(d, ['wood']) for d in f.by_type('IfcDoor')[:1]]:
             assert shown(el) == {tuple(b['look'][k]) for k in names}, (el.Name, shown(el), names)
+        if not four:  # Revit colours the walls by their material
+            masonry, = [m for m in f.by_type('IfcMaterial') if m.Name == 'Masonry']
+            style = masonry.HasRepresentation[0].Representations[0].Items[0].Styles[0].Styles[0]
+            assert np.allclose(tuple(style.Styles[0].SurfaceColour)[1:], b['look']['outside'], atol=1e-4), style
     else:
         assert not f.by_type('IfcStyledItem')
     return n + len(round_roof)
