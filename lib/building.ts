@@ -482,7 +482,7 @@ export const SAMPLES: Building[] = [
         openings: [
           { wall: 0, at: 1.5, width: 1.2, height: 2.4, kind: 'door', door: 'single', hinge: 'start', opens: 'left' },
           { wall: 0, at: 6, width: 2, height: 1.5, sill: 0.9, kind: 'window' },
-          { wall: 2, at: 1, width: 3, height: 2.2, sill: 0.3, kind: 'window' },
+          { wall: 2, at: 0.6, width: 3, height: 2.2, sill: 0.3, kind: 'window' },
           { wall: 4, at: 3, width: 0.9, height: 2.1, kind: 'door', door: 'single', hinge: 'start', opens: 'right' },
         ],
       },

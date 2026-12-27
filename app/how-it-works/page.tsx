@@ -37,7 +37,7 @@ export default function HowItWorks() {
         <h2>What happens to a drawing</h2>
         <dl className="stages">
           <div><dt>The floor plans are found</dt><dd>The sheets&apos; own titles and grid lines show which pages hold a whole floor. Claude looks at a small picture of any page they leave open.</dd></div>
-          <div><dt>The scale is measured</dt><dd>The app finds the grid bubbles and the dimensions written between them, and works out the scale from those. The scale printed on the sheet is never trusted. No AI takes part in this.</dd></div>
+          <div><dt>The scale is measured</dt><dd>The app finds the grid bubbles and the dimensions written between them, and works out the scale from those. The scale printed on the sheet is used only when nothing on it can be measured, and the page then says so. No AI takes part in this.</dd></div>
           <div><dt>You choose the floors</dt><dd>The page lists what it found with an estimated price, and waits. Nothing costly starts before you say so.</dd></div>
           <div><dt>The walls, doors and windows are read</dt><dd>Claude reads one floor at a time, with the measured grid and scale in front of it.</dd></div>
           <div><dt>The rooms are worked out</dt><dd>Every space closed by walls is a room, and its area is arithmetic. Its name and number come from the text on the drawing. No AI here either.</dd></div>
