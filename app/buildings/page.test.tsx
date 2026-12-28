@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { act, render, screen } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { FIRST, pretty, SAMPLES } from '@/lib/building';
+import { FINISHES, SIDES } from '@/lib/surfaces';
 import { registerActions } from '../../public/site-actions.js';
 import Buildings from './page';
 
@@ -44,6 +45,15 @@ test('the assistant works the Buildings page through its own rules, and can undo
   const bad = page().setBuilding(JSON.stringify({ ...taller, wallThickness: 0 }));
   expect(bad).toMatchObject({ ok: false });
   expect(String(bad.reason)).toMatch(/wallThickness/);
+  expect(numbers()).toBe(pretty(taller));
+
+  // a surface for a room by its name, or for all of its kind; what is not there changes nothing, and undo takes it back
+  const surface = page().setSurface as (ask: object) => object;
+  act(() => { expect(surface({ room: 'kitchen', side: 'floor', surface: 'oak' })).toEqual({ ok: true, side: 'floor', surface: 'Oak boards', rooms: ['Kitchen'] }); });
+  expect(JSON.parse(numbers()).levels[0].finishes).toEqual([{ at: expect.any(Array), floor: 'oak' }]);
+  expect(page().getState()).toMatchObject({ surfaces: [{ room: 'Kitchen', floor: 'Oak boards' }] });
+  for (const wrong of [{ room: 'Cellar', side: 'floor', surface: 'oak' }, { room: 'Kitchen', side: 'floor', surface: 'brick' }, { room: 'Kitchen', side: 'door', surface: 'oak' }]) expect(surface(wrong)).toMatchObject({ ok: false, reason: expect.stringMatching(/^Nothing changed\. /) });
+  run('undo');
   expect(numbers()).toBe(pretty(taller));
 
   // one number named by its place: the rest stays, the same rules hold, and a place that is not there changes nothing
@@ -107,12 +117,13 @@ test('a drawing that must not leave this computer is not shown to the assistant'
   expect(screen.getByText(/no AI · check it/)).toBeTruthy();
   // every action the assistant really has (public/site-actions.js), with good and bad arguments: none tells anything
   const actions: Record<string, (a: object) => unknown> = {};
-  let samples: unknown;
-  registerActions({ register: (a: { name: string; execute: (a: object) => unknown; inputSchema: { properties: { name?: { enum?: string[] } } } }) => { actions[a.name] = a.execute; if (a.name === 'show_sample') samples = a.inputSchema.properties.name?.enum; } });
+  let samples: unknown, surfaces: unknown;
+  registerActions({ register: (a: { name: string; execute: (a: object) => unknown; inputSchema: { properties: { name?: { enum?: string[] }; surface?: { enum: string[]; description: string } } } }) => { actions[a.name] = a.execute; if (a.name === 'set_surface') surfaces = a.inputSchema.properties.surface; if (a.name === 'show_sample') samples = a.inputSchema.properties.name?.enum; } });
   expect(samples).toEqual(SAMPLES.map((s) => s.name));
-  expect(Object.keys(actions).sort()).toEqual(['change_numbers', 'get_building', 'get_reading', 'set_building', 'set_view', 'show_sample', 'take_to', 'undo']);
+  expect(surfaces).toEqual({ type: 'string', enum: [...new Set(SIDES.flatMap((s) => Object.keys(FINISHES[s]))), 'usual'], description: `${SIDES.map((s) => `${s}: ${Object.keys(FINISHES[s]).join(', ')}`).join('; ')}. usual: back to what is assumed.` });
+  expect(Object.keys(actions).sort()).toEqual(['change_numbers', 'get_building', 'get_reading', 'set_building', 'set_surface', 'set_view', 'show_sample', 'take_to', 'undo']);
   const ask = (name: string, args: object = {}) => { let out: unknown; act(() => { out = actions[name](args); }); return JSON.stringify(out); };
-  for (const seen of [ask('get_building'), ask('set_view', { roof: false }), ask('set_view', { floors: 99 }), ask('take_to', { place: 'Kitchen' }), ask('undo'), ask('set_building', { building: '{}' }), ask('change_numbers', { changes: [{ at: 'levels.0.height', to: 3 }] }), ask('change_numbers', { changes: [{ at: 'levels.9.height', to: 3 }] }), ask('get_building', { numbers: true, floor: 1 }), ask('show_sample', { name: 'x' })])
+  for (const seen of [ask('get_building'), ask('set_view', { roof: false }), ask('set_view', { floors: 99 }), ask('take_to', { place: 'Kitchen' }), ask('set_surface', { room: 'Kitchen', side: 'floor', surface: 'oak' }), ask('set_surface', { room: 'Nowhere', side: 'floor', surface: 'oak' }), ask('undo'), ask('set_building', { building: '{}' }), ask('change_numbers', { changes: [{ at: 'levels.0.height', to: 3 }] }), ask('change_numbers', { changes: [{ at: 'levels.9.height', to: 3 }] }), ask('get_building', { numbers: true, floor: 1 }), ask('show_sample', { name: 'x' })])
     expect(seen).not.toMatch(/Secret|Kitchen|height_m|area_m2|from 1 to/);
   status({ lines: true, stage: 'read', log: ['12:00:00 Secret house, Kitchen'], floors: [{ name: 'Kitchen', state: 'walls', note: '' }], warning: 'Secret' }, 'abc123');
   expect(ask('get_reading')).not.toMatch(/Secret|Kitchen|length_m|floors|from_a_drawing/);

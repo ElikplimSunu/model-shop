@@ -198,11 +198,11 @@ export default function Projects() {
           {list && !list.length && adds && <div className="none"><h2>No buildings yet</h2><p>Add a drawing set and its building appears here, with every correction you make kept as a version you can go back to.</p></div>}
           {words && !shown.length && <p className="hint">No project or drawing is called that.</p>}
           {shown.map((p) => (
-            <section key={p.id} className="project" aria-label={p.name}>
+            <div key={p.id} className="project" role="group" aria-label={p.name}>{/* not a section: two projects may have the same name, and the landmarks of a page may not */}
               <Name p={p} onChange={look} />
               {p.people && <People p={p} onChange={look} onError={setErr} />}
               <ul>{p.drawings.map((d) => <Row key={d.id} d={d} role={p.role} others={list!.filter((x) => x.id !== p.id && x.role !== 'view')} onChange={look} onError={setErr} />)}</ul>
-            </section>
+            </div>
           ))}
         </section>
         {adds && <aside className="rail" aria-label="Add drawings"><div className="block"><h2>Add drawings<span>{adding.here ? 'no AI' : 'read by AI'}</span></h2><AddDrawings {...adding} /></div></aside>}

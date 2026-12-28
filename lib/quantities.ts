@@ -2,6 +2,8 @@
 import { onPaper, area, outlineOf, pointOn, roofOf, wallsOf, type Building, type Level, type Mark, type Opening, type Point } from './building.ts';
 import { doubtOf } from './outlines.ts';
 import { roomsOf } from './rooms.ts';
+import { called } from './find.ts';
+import { coverings, FINISHES, SIDES } from './surfaces.ts';
 import type { Cell, Table } from './xlsx.ts';
 
 const len = (r: Point[]) => r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + Math.hypot(q[0] - p[0], q[1] - p[1]); }, 0);
@@ -21,6 +23,7 @@ export const RULES_OF: [string, string][] = [
   ['Rooms', 'Area and edge along the inside faces of the walls, doorways counted as closed. Volume is area times the height to the ceiling. Columns, ducts and fittings are not taken off.'],
   ['Wall types', 'Walls of one thickness, outside and inside apart, curved ones too. Sums of the Walls table.'],
   ['Walls', 'Length along the middle of the wall. Outside walls run from corner to corner; an inside wall runs as it was drawn, and a curved one is measured along its curve. Where two walls meet, the corner is in both. Full area is one side: length times the height to the ceiling. Net area is without doors and windows. Volume is net area times thickness.'],
+  ['Surfaces', 'What each room has on its floor, walls and ceiling, as chosen on the page. Assumed means that nobody chose it: it is what rooms of that kind usually have, and the drawing does not say. Walls are measured to the ceiling, without doors and windows; skirtings and the sides of openings are not in it, and nothing is added for waste.'],
   ['Doors, Windows', 'Width and height of the opening in the wall, not of the leaf or the glass.'],
   ['Where it was drawn', 'The middle of the wall, door or window, or a point inside the room, measured on the paper of the PDF page.'],
 ];
@@ -45,6 +48,13 @@ export function tablesOf(b: Building): Table[] {
       else windows.push([lv.name, o.tag ?? null, side, mm(o.width), mm(o.height), mm(o.sill ?? 0), r3(o.width * o.height), o.wall + 1, HOW(o) + UP(o), ...place(lv, at)]);
     }
   }
+  const SIDE = { floor: 'Floor', wall: 'Walls', ceiling: 'Ceiling' }, laid = coverings(b), sorts = new Map<string, { area: number; assumed: number; rooms: number }>();
+  const surfaces = laid.map(({ level, room, side, look, area: a }): Row => [b.levels[level].name, called(room), SIDE[side], look.is ? FINISHES[side][look.is] : 'Not known', look.is && look.by === 'assumed' ? 'yes' : null, r3(a)]);
+  for (const side of SIDES) for (const { look, area: a } of laid.filter((c) => c.side === side)) {
+    const k = `${SIDE[side]}|${look.is ? FINISHES[side][look.is] : 'Not known'}`, s = sorts.get(k) ?? { area: 0, assumed: 0, rooms: 0 };
+    sorts.set(k, { area: s.area + a, assumed: s.assumed + (look.is && look.by === 'assumed' ? a : 0), rooms: s.rooms + 1 });
+  }
+  const covers = [...sorts].map(([k, s]): Row => [...k.split('|'), s.rooms, r3(s.area), r3(s.assumed)]);
   const sum = (rows: Row[], i: number) => ({ sum: r3(rows.reduce((s, r) => s + (r[i] as number), 0)) });
   const kinds = [...types.values()].sort((a, z) => z.side.localeCompare(a.side) || z.t - a.t).map((k): Row => [k.side, k.t, k.n, r3(k.length), r3(k.full), r3(k.net), r3(k.volume)]);
   const total = (rows: Row[], width: number, ...cols: number[]): Cell[] => Array.from({ length: width }, (_, i) => (i === 0 ? 'Total' : cols.includes(i) ? sum(rows, i) : null));
@@ -55,6 +65,8 @@ export function tablesOf(b: Building): Table[] {
     ...(roof ? [{ name: 'Roof', widths: [28, 12, 14, 12], head: ['Part', 'Pitch, degrees', 'Area on plan, m²', 'Area, m²'], rows: roof, total: total(roof, 4, 2, 3) }] : []),
     { name: 'Floors', widths: [28, 12, 12, 10, 10, 15, 8, 10], head: ['Floor', 'Area, m²', 'Room area, m²', 'Rooms', 'Height, m', 'Height assumed', 'PDF page', 'Sheet'], rows: floors, total: total(floors, 8, 1, 2, 3) },
     { name: 'Rooms', widths: [28, 10, 24, 10, 10, 10, 11, 30, ...WIDE], head: ['Floor', 'Number', 'Name', 'Area, m²', 'Edge, m', 'Height, m', 'Volume, m³', 'To check', ...PLACE], rows: rooms, total: total(rooms, 12, 3, 6) },
+    { name: 'Surfaces', widths: [12, 24, 10, 12, 18], head: ['Side', 'Surface', 'Rooms', 'Area, m²', 'Of it assumed, m²'], rows: covers, total: total(covers, 5, 3, 4) },
+    { name: 'Surfaces by room', widths: [28, 30, 10, 24, 10, 12], head: ['Floor', 'Room', 'Side', 'Surface', 'Assumed', 'Area, m²'], rows: surfaces, total: total(surfaces, 6, 5) },
     { name: 'Wall types', widths: [12, 14, 10, 12, 14, 14, 12], head: ['Side', 'Thickness, mm', 'Walls', 'Length, m', 'Full area, m²', 'Net area, m²', 'Volume, m³'], rows: kinds, total: total(kinds, 7, 2, 3, 4, 5, 6) },
     { name: 'Walls', widths: [28, 8, 10, 12, 10, 12, 14, 12, 12, 34, ...WIDE], head: ['Floor', 'Wall', 'Side', 'Thickness, mm', 'Length, m', 'Full area, m²', 'Doors and windows, m²', 'Net area, m²', 'Volume, m³', 'How it was found', ...PLACE], rows: walls, total: total(walls, 14, 4, 5, 6, 7, 8) },
     { name: 'Doors', widths: [28, 8, 10, 10, 10, 10, 10, 8, 34, ...WIDE], head: ['Floor', 'Tag', 'Wall side', 'Width, mm', 'Height, mm', 'Area, m²', 'Opens', 'In wall', 'How it was found', ...PLACE], rows: doors, total: total(doors, 13, 5) },

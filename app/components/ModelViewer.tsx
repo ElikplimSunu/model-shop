@@ -1,8 +1,8 @@
 'use client';
 
-import { Canvas, events, useLoader, useThree, type CanvasProps } from '@react-three/fiber';
+import { Canvas, events, useFrame, useLoader, useThree, type CanvasProps } from '@react-three/fiber';
 import { ContactShadows, Grid, OrbitControls } from '@react-three/drei';
-import { Component, ComponentRef, ReactNode, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Component, ComponentRef, ReactNode, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -58,13 +58,38 @@ export function Studio() {
   return <primitive object={env} attach="environment" />;
 }
 
+/**
+ * Draws the view only when something in it is different: the camera, a part, a colour. At rest nothing is drawn, so a laptop stays cool,
+ * and where there is no graphics card (a remote desktop) the page round the view stays quick. The clock goes on, for the keys and a controller.
+ * Whatever changes the scene by hand, and not through React, calls `invalidate`. This stands last in its canvas.
+ */
+export function AtRest() {
+  const get = useThree((s) => s.get), drawn = useRef(new THREE.Matrix4()), now = useRef(new THREE.Matrix4()), more = useRef(0);
+  useEffect(() => { get().invalidate(); }); // each time the page gives the canvas anything new, or takes a thing out
+  useEffect(() => {
+    const el = get().gl.domElement, again = () => get().invalidate();
+    el.addEventListener('webglcontextrestored', again); // the graphics card was taken away for a while
+    return () => el.removeEventListener('webglcontextrestored', again);
+  }, [get]);
+  useFrame(({ gl, scene, camera, internal }) => {
+    camera.updateMatrixWorld();
+    const was = drawn.current.elements, is = now.current.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements;
+    if (internal.frames > 0 || is.some((v, i) => Math.abs(v - was[i]) > 1e-5)) more.current = 2; // twice: an effect may come a moment after the change
+    if (!more.current && !gl.xr.isPresenting) return;
+    more.current = Math.max(0, more.current - 1);
+    drawn.current.copy(now.current);
+    gl.render(scene, camera);
+  }, 1);
+  return null;
+}
+
 function Model({ url, wireframe, onStats }: { url: string; wireframe: boolean; onStats: (s: Stats) => void }) {
   const gltf = useLoader(GLTFLoader, url);
   const camera = useThree((s) => s.camera);
-  const controls = useThree((s) => s.controls) as unknown as Controls | null;
+  const controls = useThree((s) => s.controls) as unknown as Controls | null, invalidate = useThree((s) => s.invalidate);
 
-  // Stand the model on the grid, scale it to SIDE, aim the camera, and remember that view for Reset.
-  useEffect(() => {
+  // Stand the model on the grid, scale it to SIDE, aim the camera, and remember that view for Reset. Before the first picture, because its shadow is worked out only once.
+  useLayoutEffect(() => {
     const root = gltf.scene;
     root.scale.setScalar(1);
     root.position.set(0, 0, 0);
@@ -99,7 +124,8 @@ function Model({ url, wireframe, onStats }: { url: string; wireframe: boolean; o
       const m = (o as THREE.Mesh).material;
       if (m) (Array.isArray(m) ? m : [m]).forEach((x) => { (x as THREE.MeshStandardMaterial).wireframe = wireframe; });
     });
-  }, [gltf, wireframe]);
+    invalidate();
+  }, [gltf, wireframe, invalidate]);
 
   return <primitive object={gltf.scene} />;
 }
@@ -178,11 +204,12 @@ export default function ModelViewer({ url, name, bytes, reference, busy, waiting
           <Guard key={url} onError={() => onError('That file could not be opened as a 3D model.')}>
             <Suspense fallback={null}>
               <Model url={url} wireframe={wire} onStats={setStats} />
-              <ContactShadows position={[0, 0, 0]} scale={5} blur={2.4} far={2.5} opacity={dark ? 0.6 : 0.4} resolution={256} />
+              <ContactShadows position={[0, 0, 0]} scale={5} blur={2.4} far={2.5} opacity={dark ? 0.6 : 0.4} resolution={256} frames={1} />
             </Suspense>
           </Guard>
           <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.08}
             minDistance={1.2} maxDistance={14} autoRotate={spin} autoRotateSpeed={1.2} />
+          <AtRest />
         </Canvas>
         </In3D>
         </div>

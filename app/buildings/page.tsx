@@ -24,6 +24,7 @@ import type { Rule } from '@/lib/rooms';
 import { BASE, STATIC } from '@/lib/site';
 import { filesFrom } from '@/lib/save';
 import { toView } from '@/lib/to-view';
+import { choose as chooseSurface, type Side } from '@/lib/surfaces';
 import { stamp } from '@/lib/when';
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -178,6 +179,14 @@ export default function Buildings() {
           const { view: shown } = state(set({ ...(on !== undefined && { roof: on }), ...(floors !== undefined && { hidden: n - floors }) }));
           return { view: shown }; // nothing else changed
         },
+        setSurface: (ask: { room: string; side: Side; surface: string; all?: boolean }) => {
+          if (now.current.view.startsWith('drawing-lines-')) return state(); // whether a room is there would tell what is in it
+          const { b, rooms, now: is, reason } = chooseSurface(now.current.good, ask);
+          if (!b) return { ok: false, reason: `Nothing changed. ${reason}` };
+          undo.current.push(now.current);
+          set({ pick: -1, text: pretty(b), good: b });
+          return { ok: true, side: ask.side, surface: is, rooms: rooms.length > 12 ? `${rooms.length} rooms` : rooms };
+        },
         takeTo: (place: string) => {
           if (now.current.view.startsWith('drawing-lines-')) return state(); // whether a room is there would tell what is in it
           setPlan(null);
@@ -211,7 +220,7 @@ export default function Buildings() {
         <BuildingViewer ref={hands} key={view} real={{ all: held, model, tape, setTape }} b={good} roof={roof} setRoof={setRoof} hidden={hidden} setHidden={setHidden}
           without={without} schema={schema} codes={codes} comparing={found && { changes: found.changes, on: change === null ? undefined : found.changes[change], ...(scan && real && typeof real === 'object' && { dots: real.dots, level: scan.level }) }}
           rule={rule} plan={floor} setPlan={(n) => { setPlan(n); if (n !== picked?.level) setPicked(null); }} picked={picked} setPicked={(p) => { setPicked(p); if (p) setPart(null); }}
-          onNorth={(north) => { const b = { ...good, north }; if (checks) fix(b); else edit(pretty(b)); }}
+          onChange={(b) => { if (checks) fix(b); else edit(pretty(b)); }}
           reading={!checks ? null : {
             src: (n) => (own ? own.sheets[n] : sampled ? `${folder}/sheet-${n}.jpg` : `/api/read-drawing?id=${job}&file=sheet-${n}.jpg`),
             onSheet, setOnSheet, part: exists(good, part) ? part : null, setPart: (p) => { setPart(p); if (p) setPicked(null); }, onEdit: fix, undo: past.length ? undoFix : null,
@@ -307,7 +316,7 @@ export default function Buildings() {
               <summary>What each part means</summary>
               <p id="spec-help">
                 <b>outline</b>: wall centrelines, corner by corner. <b>sides</b>: a thickness for each outside wall, when they differ. <b>walls</b>: inside walls, each with an optional third number for its own thickness. <b>openings</b>: wall number (outline sides from 0, then inside walls),
-                distance along it, width, height, and sill for windows. A door can also say how it opens: <b>door</b> (single, double, sliding or folding), <b>hinge</b> (the jamb nearer the wall&apos;s start or end) and <b>opens</b> (to the left or right of the wall, seen from its start); <b>tag</b> is its mark on the drawing. <b>rooms</b> (optional): a name, a number, and a point inside the room. <b>grids</b> (optional): grid lines, like {'{ "name": "A", "x": 0 }'}. <b>north</b> (optional): degrees clockwise from up the plan.
+                distance along it, width, height, and sill for windows. A door can also say how it opens: <b>door</b> (single, double, sliding or folding), <b>hinge</b> (the jamb nearer the wall&apos;s start or end) and <b>opens</b> (to the left or right of the wall, seen from its start); <b>tag</b> is its mark on the drawing. <b>rooms</b> (optional): a name, a number, and a point inside the room. <b>grids</b> (optional): grid lines, like {'{ "name": "A", "x": 0 }'}. <b>north</b> (optional): degrees clockwise from up the plan. <b>finishes</b> (optional): the floor, wall and ceiling that were chosen: in a floor, for the room around a point; after the floors, for all rooms of a kind.
               </p>
             </details>
           </div>

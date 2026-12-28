@@ -9,9 +9,10 @@ import type { Change } from '@/lib/compare';
 import type { Extra, Kind } from '@/lib/ifc';
 import FloorPlan, { keyOf, titleOf, type Picked } from './FloorPlan';
 import { areaOf, matsOf, objectOf, Solid, Whole } from './Solids';
-import { In3D, pointers, Studio, useCan3D, useDark } from './ModelViewer';
-import { go, newWay, Pad, Rooms, useFull, useMouse, useStill, Walker, Where } from './Walk';
+import { AtRest, In3D, pointers, Studio, useCan3D, useDark } from './ModelViewer';
+import { go, newWay, InRoom, Pad, Rooms, useFull, useMouse, useStill, Walker, Where } from './Walk';
 import { Aim, Find, FloorMap, Trail, useTrip } from './Finding';
+import { Finishes, Surfaces, surfacesFor } from './Surfaces';
 import { Headset, putOn, useHeadset } from './Headset';
 import { Captured, TapeLine } from './Captured';
 import { lengthOf, type Held, type Tape } from './Captures';
@@ -23,7 +24,7 @@ import Metres from './Metres';
 import { energyOf, toGbXml } from '@/lib/gbxml';
 import { doubtOf } from '@/lib/outlines';
 import { tablesOf } from '@/lib/quantities';
-import { roomsOf, type Rule } from '@/lib/rooms';
+import { roomsOf, type Room, type Rule } from '@/lib/rooms';
 import { STATIC } from '@/lib/site';
 import { openPieces, placeOf, roomAt, stands } from '@/lib/walk';
 import { solidOf, startIn, together } from '@/lib/capture';
@@ -68,10 +69,23 @@ function Sun({ e }: { e: ReturnType<typeof extents> }) {
   );
 }
 
-/** Nothing moves in the building while someone walks in it: its shadows are worked out once, and not again for every picture. */
-function Shade({ of: [parts, captured] }: { of: [Piece[], Held[]] }) {
+/** Daylight round someone who stands in the building: a pale sky and the ground up to the horizon. In a headset there is no page behind the view, and without this there would be nothing but black outside the windows. */
+function Outdoors({ at: [x, y, z] }: { at: [number, number, number] }) {
+  const geo = useMemo(() => {
+    const g = new THREE.SphereGeometry(1, 32, 48), p = g.attributes.position, paint = new Float32Array(p.count * 3), c = new THREE.Color(), [land, haze, sky] = ['#c9ccc5', '#e6eaea', '#a3bed2'].map((v) => new THREE.Color(v));
+    for (let i = 0; i < p.count; i++) { const up = p.getY(i); c.copy(haze).lerp(up < 0 ? land : sky, Math.min(1, up < 0 ? -up * 14 : up * 1.5)).toArray(paint, i * 3); }
+    return g.setAttribute('color', new THREE.BufferAttribute(paint, 3));
+  }, []);
+  useEffect(() => () => geo.dispose(), [geo]);
+  return <mesh geometry={geo} position={[x, y, z]} scale={FAR_OFF} renderOrder={-10} frustumCulled={false}><meshBasicMaterial vertexColors side={THREE.BackSide} depthWrite={false} toneMapped={false} /></mesh>;
+}
+const FAR_OFF = 300; // metres
+
+/** Inside, where someone walks. Nothing moves in the building, so its shadows are worked out once, and not again for every picture; and with a roof on, less of the light from all round comes in. */
+function Indoors({ of: [parts, captured] }: { of: [Piece[], Held[]] }) {
   const get = useThree((s) => s.get);
   useEffect(() => { const { shadowMap } = get().gl; shadowMap.autoUpdate = false; shadowMap.needsUpdate = true; return () => { shadowMap.autoUpdate = true; }; }, [get, parts, captured]);
+  useEffect(() => { const { scene } = get(); scene.environmentIntensity = 0.62; return () => { scene.environmentIntensity = 1; }; }, [get]);
   return null;
 }
 
@@ -84,14 +98,15 @@ const BUILD = 3; // seconds to put up a building, whatever its size
  * crew spreads round the building instead of chasing one point. They fly in from outside and leave when done.
  * Runs once per building, not on every edit, and not at all for people who ask for reduced motion.
  */
-function Crew({ run, name, children }: { run: string; name: string; children: React.ReactNode }) {
-  const group = useRef<THREE.Group>(null);
+function Crew({ run, name, late, onDone, children }: { run: string; name: string; late: React.ReactNode; onDone: (run: string) => void; children: React.ReactNode }) {
+  const group = useRef<THREE.Group>(null), after = useRef<THREE.Group>(null);
   const crew = useRef<(THREE.Group | null)[]>([]);
   const look = useRef<(HTMLDivElement | null)[]>([]); // drei's Html ignores a hidden parent, so the cursors fade by style
   const state = useRef({ run: '', t: 0, done: true, jobs: [] as { obj: THREE.Object3D; at: THREE.Vector3 }[][], home: [] as THREE.Vector3[], built: [] as number[] });
-  useFrame(({ gl }, dt) => {
+  useFrame(({ gl, invalidate }, dt) => {
     const g = group.current, s = state.current;
     if (!g) return;
+    if (s.run !== run || !s.done) invalidate(); // pieces come and cursors move without React
     if (s.run !== run) { // a new building: hide it all, share it out, and start
       s.run = run; s.t = 0;
       s.done = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -108,7 +123,9 @@ function Crew({ run, name, children }: { run: string; name: string; children: Re
         crew.current.forEach((c, k) => { if (c) { c.position.copy(s.home[k]); c.userData.to = s.home[k]; } });
         look.current.forEach((d) => { if (d) d.style.opacity = '1'; });
       } else s.done = true;
+      if (s.done) onDone(run);
     }
+    if (after.current) after.current.visible = s.done || s.t > BUILD; // floors are laid when the walls stand
     if (s.done) { look.current.forEach((d) => { if (d && d.style.opacity !== '0') d.style.opacity = '0'; }); return; }
     s.t += dt;
     const f = Math.min(1, s.t / BUILD);
@@ -122,12 +139,13 @@ function Crew({ run, name, children }: { run: string; name: string; children: Re
     if (f >= 1) { // all up: each cursor heads back out the way it came, fading as it goes
       crew.current.forEach((c, k) => { if (c) c.userData.to = s.home[k]; });
       if (s.t > BUILD + 0.3) look.current.forEach((d) => { if (d) d.style.opacity = '0'; });
-      if (s.t > BUILD + 0.8) s.done = true;
+      if (s.t > BUILD + 0.8) { s.done = true; onDone(run); }
     }
     crew.current.forEach((c) => { if (c?.userData.to) c.position.lerp(c.userData.to, Math.min(1, dt * 7)); });
   });
   return <>
     <group ref={group} name={name}>{children}</group>
+    <group ref={after}>{late}</group>
     {CREW.map((color, i) => (
     <group key={i} ref={(el) => { crew.current[i] = el; }}>
       <Html zIndexRange={[20, 10]} style={{ pointerEvents: 'none' }}>
@@ -225,14 +243,14 @@ const TOOLS = { wall: 'Drag from one end of the wall to the other. It jumps to w
 export type Real = { all: Held[]; model: boolean; tape: Tape | null; setTape: Dispatch<SetStateAction<Tape | null>> };
 export type Hands = { walkIn: (capture: number) => unknown; walkTo: (name: string) => { ok: boolean; reason?: string; to?: string; floor?: string; metres?: number } };
 
-export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, comparing, onNorth, without = [], schema = 'IFC2X3', codes = null }: { ref?: Ref<Hands>; real: Real; b: Building; without?: Extra[]; schema?: Kind; codes?: Codes | null;  reading: Reading | null; comparing?: { changes: Change[]; on?: Change; dots?: Point[]; level?: number } | null; onNorth: (degrees: number) => void } & Look & Above) {
+export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, comparing, onChange, without = [], schema = 'IFC2X3', codes = null }: { ref?: Ref<Hands>; real: Real; b: Building; without?: Extra[]; schema?: Kind; codes?: Codes | null;  reading: Reading | null; comparing?: { changes: Change[]; on?: Change; dots?: Point[]; level?: number } | null; onChange: (b: Building) => void } & Look & Above) {
   const [tool, setTool] = useState<Tool>(null);
   const part = reading && exists(b, reading.part) ? reading.part : null, sheet = reading && plan !== null ? b.levels[plan].sheet : undefined;
   const onSheet = !!sheet && reading!.onSheet, anySheet = !!reading && b.levels.some((lv) => lv.sheet);
   const here = part && (plan === null || part.level === plan) ? part : null, mark = here && markOf(b.levels[here.level], here), size = here && ends(b.levels[here.level], here);
   const outer = here?.kind === 'wall' && here.i < b.levels[here.level].outline.length;
   const settle = (next: Building) => { reading!.onEdit(next); reading!.setPart(nextAfter(b, next, here!)); };
-  const [zoom, setZoom] = useState(1);
+  const [zoom, setZoom] = useState(1), [alike, setAlike] = useState(false), [dress, setDress] = useState(false); // alike: a surface is chosen for all rooms of a kind; dress: choosing them while walking
   const room = plan === null || !picked ? undefined : roomsOf(b, b.levels[plan], rule).find((r) => keyOf(r) === picked.at);
   const doubt = room && doubtOf(b, b.levels[plan!], room);
   const dark = useDark(), can3D = useCan3D();
@@ -284,7 +302,9 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
     if (all.length) go(way.current, all[(Math.max(i, by < 0 ? 0 : -1) + by + all.length) % all.length]);
   };
   const parts = useMemo(() => (!model && captured.length ? [] : walk ? openPieces(b, true) : openPieces(shown, true).filter((p) => roof || !p.roof)), [b, walk, shown, roof, model, captured.length]);
-  const colors = JSON.stringify(b.colors ?? {}), mats = useMemo(() => matsOf(JSON.parse(colors)), [colors]);
+  const [built, setBuilt] = useState(''), run = `${b.name}|${b.levels.length}`; // built: which building the crew has put up
+  const levels = walk ? b.levels.length : shownLevels, open = !walk && (!roof || hidden > 0); // open: looked into from above
+  const colors = JSON.stringify(b.colors ?? {}), mats = useMemo(() => matsOf(JSON.parse(colors), walk), [colors, walk]);
   useEffect(() => () => Object.values(mats).forEach((m) => m.dispose()), [mats]);
   const e = extents(b);
   const sun = sunFor(e);
@@ -307,7 +327,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
   const long = tape && lengthOf(tape);
   const save = (what: Parameters<typeof download>[0], ext: FileKind) => download(what, slug(b.name), ext);
   const saveScene = () => {
-    const done = objectOf(parts, mats, b.name), empty = () => done.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+    const done = objectOf(parts, mats, b.name).add(surfacesFor(b, levels, open)), empty = () => done.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
     new GLTFExporter().parse(done, (out) => { save([out as ArrayBuffer], 'glb'); empty(); }, empty, { binary: true });
   };
   // the IFC is written on the server from the numbers (tools/to_ifc.py), not from the 3D scene
@@ -325,6 +345,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
 
   const where = inside && <Where b={b} all={inside.all} wayRef={way} still={still} brief={full && !!trip} capture={(at) => captured.find((h) => within(h, at))?.name} />;
   const rooms = inside && <Rooms b={b} all={inside.all} wayRef={way} onGo={(s) => go(way.current, s)} more={captured} onMore={walkIn} />;
+  const surfaces = (at: { level: number; room: Room } | null | undefined) => at && <Finishes b={b} level={at.level} room={at.room} all={alike} setAll={setAlike} onChange={onChange} />;
   const find = inside && inside.all.length > 0 && <Find b={b} place={inside.place} all={inside.all} wayRef={way} trip={trip} onAsk={ask} onGo={(s) => go(way.current, s)} />;
 
   return (
@@ -337,7 +358,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
       <Canvas events={pointers} frameloop={plan === null ? 'always' : 'never'} dpr={[1, 2]} shadows camera={{ fov: 35, position: [20, 15, 20] }} raycaster={RAYS}
         onCreated={(s) => { s.gl.toneMapping = THREE.NeutralToneMapping; gl.current = s.gl; }}>
         <Studio />
-        {walk && <hemisphereLight args={['#ffffff', '#cfc9bf', 1.1]} />}{/* a roof keeps the sun out: some light of its own, as from lamps */}
+        {walk && <hemisphereLight args={['#ffffff', '#d8d2c8', 1.15]} />}{/* a roof keeps the sun out: some light of its own, as from lamps */}
         <Sun key={sun.reach} e={e} />{/* new light per size: three sets a directional shadow's area only when its shadow map is first made */}
         {land.map((g, i) => <Ground key={i} g={g} earth={under > 0} dark={dark} />)}
         <Grid infiniteGrid cellSize={1} sectionSize={5} cellThickness={0.6} sectionThickness={1}
@@ -348,20 +369,22 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
           ev.stopPropagation();
           reading.setPart(partAt(b, [ev.point.x, -ev.point.z], ev.point.y));
         } : undefined}>
-        <Crew run={`${b.name}|${b.levels.length}`} name={b.name}>{/* puts a new building up piece by piece */}
-          {walk ? <Whole parts={parts} mats={mats} /> : parts.map((p, i) => <Solid key={i} p={p} mats={mats} />)}
+        <Crew run={run} name={b.name} onDone={setBuilt} late={parts.length > 0 && <Surfaces b={b} levels={levels} open={open} inside={walk} />}>{/* puts a new building up piece by piece */}
+          {walk || built === run ? <Whole parts={parts} mats={mats} /> : parts.map((p, i) => <Solid key={i} p={p} mats={mats} />)}
         </Crew>
         </group>
         {captured.map((h) => <Captured key={h.id} h={h} cut={!roof && !walk} onPoint={tape ? (at) => mark3D(at, h.id) : null} />)}
         {tape && <TapeLine tape={tape} />}
         {walk && inside && <Walker wayRef={way} place={inside.place} still={still} busy={!!tape} onRoom={hop} onOut={() => (full ? fill(false) : setWalking(false))} onFull={() => fill(!full)} />}
         {walk && inside && <Headset b={b} wayRef={way} place={inside.place} all={inside.all} still={still} onRoom={hop} />}
-        {walk && <Shade of={[parts, captured]} />}
+        {walk && <Indoors of={[parts, captured]} />}
+        {walk && <Outdoors at={[(e.minX + e.maxX) / 2, low, -(e.minY + e.maxY) / 2]} />}
         {walk && trip?.way && !trip.there && <Trail way={trip.way} wayRef={way} />}
         {part && part.level < shownLevels && <Picked3D b={b} part={part} />}
         {!walk && parts.length > 0 && <Sizes labels={labels} edge={edge} top={Math.min(e.height, shown.roof?.eaves ?? Infinity)} />}
         <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={Math.PI / 2 - 0.02} />
         <Fit b={b} also={captured} own={model} />{/* after the controls: its effect needs them registered (effects run in tree order) */}
+        <AtRest />
       </Canvas>
       </In3D>
       </div>
@@ -389,6 +412,9 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
       ) : plan !== null ? (
         <p className="sizes"><b>{b.levels[plan].name}</b>{comparing?.dots ? comparing.level === plan ? <>, with the scan on it. <span className="key"><i data-kind="dots" />scan <i data-kind="was" />drawn <i data-kind="now" />as it stands</span></> : ', to scale. The scan is of another floor.' : comparing ? <>, and what changed. <span className="key"><i data-kind="was" />before <i data-kind="now" />now</span></> : ', to scale. Pick a room here or in the list.'}</p>
       ) : <p className="sizes"><b className="num">{e.width.toFixed(2)} × {e.depth.toFixed(2)} m</b> outside, <b className="num">{(e.height - e.ground).toFixed(2)} m</b> from ground to roof top{under > 0 && `, lowest floor ${under.toFixed(2)} m below ground`}</p>}
+
+      {walk && inside && dress && !full && <InRoom all={inside.all} wayRef={way}>{(s) => surfaces(s) ?? <p className="viewbar">Go into a room to choose its floor, walls and ceiling.</p>}</InRoom>}
+      {!walk && !onSheet && !here && room && surfaces({ level: plan!, room })}
 
       {!walk && (here || onSheet) && (
         <div className="viewbar fixbar">
@@ -430,8 +456,8 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
             <button type="button" aria-label="Larger" disabled={zoom > 7} onClick={() => setZoom(zoom * 1.5)}>+</button>
           </span>
         )}
-        {plan !== null && !onSheet && <North value={b.north ?? 0} onSet={onNorth} />}
-        {walk && inside && <>{!full && <>{rooms}{find}</>}<button type="button" title="The view over the whole screen. The F key does the same." onClick={() => fill(true)}>Full screen</button></>}
+        {plan !== null && !onSheet && <North value={b.north ?? 0} onSet={(north) => onChange({ ...b, north })} />}
+        {walk && inside && <>{!full && <>{rooms}{find}</>}{inside.all.length > 0 && <button type="button" aria-pressed={dress} title="Choose the floor, the walls and the ceiling of the room you are in." onClick={() => setDress(!dress)}>Surfaces</button>}<button type="button" title="The view over the whole screen. The F key does the same." onClick={() => fill(true)}>Full screen</button></>}
         {headset && plan === null && can3D && <button type="button" title="Walk through the building at its true size, in the headset that is here." onClick={wear}>Enter VR</button>}
         {plan === null && can3D && !walk && b.levels.length > 1 && (
           <label className="field">Show

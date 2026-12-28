@@ -69,10 +69,12 @@ export function advance() {
   let room = atOnce() - ids().filter(active).length;
   for (const id of line) {
     if (room <= 0) return;
-    const { floors, lines } = waitsFor(id)!;
+    const its = waitsFor(id);
+    if (!its) continue;
+    const { floors, lines } = its;
     if (floors && alive(pidOf(id)) && isReader(pidOf(id), id)) hit(pidOf(id), 'SIGKILL'); // it asked a moment ago and is on its way out
     if (floors) put(id, 'go.json', { floors });
-    rmSync(at(id, 'queued'));
+    try { rmSync(at(id, 'queued')); } catch { continue; } // a second copy of this app, on the same folder, was faster: who takes this away starts it
     if (start(id, lines)) room--; // one that could not be started says so itself, and the next has its place
   }
 }
