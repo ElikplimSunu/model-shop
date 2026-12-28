@@ -221,7 +221,10 @@ const checks = [
   }, { still: false }),
 
   () => check('the view takes the mouse, fills the screen and listens to a game controller', async (p, { button, tidy }) => {
-    await p.addInitScript(() => { window.pads = [null]; navigator.getGamepads = () => window.pads; }); // a controller of our own
+    await p.addInitScript(() => {
+      window.pads = [null]; navigator.getGamepads = () => window.pads; // a controller of our own
+      window.addEventListener('mousemove', (e) => { if (e.isTrusted && document.pointerLockElement) e.stopImmediatePropagation(); }, true); // and a mouse of our own: a browser without a window sends each move there and back again, some of it late
+    });
     if (BROWSER === 'webkit') await p.addInitScript(() => { // Safari hands a page the mouse, but its engine without a window never does: here that part is played
       let has = null; const give = (to) => { has = to; document.dispatchEvent(new Event('pointerlockchange')); };
       Object.defineProperty(document, 'pointerLockElement', { get: () => has });
@@ -240,7 +243,7 @@ const checks = [
     await p.mouse.click(...mid);
     await status.getByText('Esc gives the mouse back').waitFor();
     assert.equal(await button('Walk forward').count(), 0); // nothing can be pressed without a pointer
-    const move = (x, y) => p.evaluate(([movementX, movementY]) => { document.dispatchEvent(new MouseEvent('mousemove', { movementX, movementY })); }, [x, y]); // a browser without a window sends each move there and back again
+    const move = (x, y) => p.evaluate(([movementX, movementY]) => { document.dispatchEvent(new MouseEvent('mousemove', { movementX, movementY })); }, [x, y]);
     await move(5, 0); await p.waitForTimeout(500);
     const from = await now();
     await move(100, 50);

@@ -84,7 +84,7 @@ export function Find({ b, place, all, wayRef, trip, onAsk, onGo }: { b: Building
     <form className="field find" onSubmit={(e) => { e.preventDefault(); done(e.currentTarget.elements[0] as HTMLInputElement); }}>
       <label htmlFor={`${list}i`}>Find</label>
       <input id={`${list}i`} list={list} placeholder="room or door" autoComplete="off" enterKeyHint="go" aria-describedby={missed ? `${list}e` : undefined}
-        onKeyDown={(e) => { const el = e.currentTarget; if (e.key === 'Enter' && !e.nativeEvent.isComposing) setTimeout(() => { if (el.isConnected) done(el); }); }}// Safari keeps Enter for its list of suggestions, also when none of them is picked
+        onKeyDown={(e) => { const el = e.currentTarget, typed = el.value; if (e.key === 'Enter' && !e.nativeEvent.isComposing) setTimeout(() => { if (el.isConnected && el.value === typed) done(el); }); }}// Safari keeps Enter for its list of suggestions, also when none of them is picked
         onChange={(e) => { setMissed(''); if (goals.some((g) => g.name === e.target.value)) done(e.target); }} />{/* picked from the list, or typed out in full */}
       <datalist id={list}>{goals.map((g) => <option key={g.name} value={g.name}>{g.at.length > 1 && !g.name.startsWith('Door') ? `the nearest of ${g.at.length}` : b.levels[g.at[0].level].name}</option>)}</datalist>
       {missed && <span role="alert" id={`${list}e`}>Nothing here is called {missed}.</span>}
