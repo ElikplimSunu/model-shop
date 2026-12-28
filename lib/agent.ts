@@ -1,5 +1,5 @@
 import { area, extents, outlineOf, problems, wallsOf, type Building } from './building';
-import { ends, linesOut, markOf, nameOf, toCheck, why } from './edit';
+import { ends, linesOut, markOf, nameOf, ownWall, toCheck, why } from './edit';
 import { roomDoubts, RULES } from './outlines';
 import { roomsOf } from './rooms';
 
@@ -96,7 +96,7 @@ export function checks(b: Building, most = FIRST) {
     floors: b.levels.map((lv, level) => ({
       name: lv.name, ...(lv.sheet && { page: lv.sheet.page, sheet: lv.sheet.name ?? null }),
       parts: [...Array(wallsOf(lv).length).keys()].filter((i) => markOf(lv, { level, kind: 'wall', i })?.from).length + (lv.openings ?? []).filter((o) => o.from).length,
-      to_check: toCheck(lv, level).length, lines_left_out: linesOut(lv, level).length, doors_in_no_wall: (lv.maybe?.length ?? 0) - linesOut(lv, level).length,
+      to_check: toCheck(lv, level).length, lines_left_out: linesOut(lv, level).length, doors_in_no_wall: (lv.maybe?.length ?? 0) - linesOut(lv, level).length + wallsOf(lv).filter((_, i) => ownWall(lv, i) !== null).length,
     })),
     to_check: todo.length,
     check_first: todo.slice(0, most).map((t) => t.part),

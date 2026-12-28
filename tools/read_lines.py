@@ -1678,7 +1678,7 @@ def read(page, box, X0, Y0, ppm, span=None):
         ok = [(True, False) if o else (False, not d) for o, d in zip(on, doored)]
     maybe = [w for w, (_, out) in zip(walls, ok) if out]  # not built; the page can show them for a person to decide
     walls, sure = [w for w in walls if w not in maybe], [p for p, out in ok if not out]
-    lines, openings, doubts = level_sides + walls, [], []
+    lines, openings, doubts, own_walls = level_sides + walls, [], [], []
     past = [(side, (g - o) * way) for side, g, o, way in zip(SIDES, span or face.bounds, face.bounds, (1, 1, -1, -1))]  # how far each side stands out past its grid line
     if short := [side for side, by in past if by < -REACH]:
         doubts.append(f"{SHORT} ({', '.join(short)})")
@@ -1688,20 +1688,20 @@ def read(page, box, X0, Y0, ppm, span=None):
         long = [(math.dist(*w[:2]), face.buffer(0.5).contains(LineString(w[:2]))) for w in solid.walls() if w[2] >= BOARD]
         if sum(l for l, there in long if not there) > 0.3 * sum(l for l, _ in long):
             doubts.append('the outline: it goes round only part of the walls that are drawn, so part of the building may be missing')
-    loose = []  # doors that are drawn, with no wall to put them in: listed for a person, never dropped without a word
-    for q in sw:
-        if q[0] in lost and face.buffer(0.5).contains(Point(q[0])):
-            a, b = shut(q, glass)[0]
-            loose.append([[round(v, 3) for v in a], [round(v, 3) for v in b], 0.1, 'door'])
-            doubts.append(f'a door at {a[0]:.1f}, {a[1]:.1f}: its swing stands in no wall that was found')
+    # doors that are drawn, with no wall to put them in: each gets a short wall of its own, never sure. Most are real: on three floors of a building
+    # nobody tuned on, 80 of 95 were
+    doors += [(C, e, e2 if e == e1 else e1, False) for C, e1, e2, r in sw if C in lost and face.buffer(0.5).contains(Point(C)) for _, e in shut((C, e1, e2, r), glass)[:1]]
+    holds = lambda a, b: [(seg_dist(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), *w[:2]), i) for i, w in enumerate(lines) if i not in bows and turn(a, b, *w[:2]) < 0.17]
+    for a, b, *_ in doors:
+        if min(holds(a, b), default=(1,))[0] > 0.6:
+            u = [(b[k] - a[k]) / math.dist(a, b) * 0.1 for k in (0, 1)]
+            own_walls.append(len(lines))
+            lines.append(((round(a[0] - u[0], 3), round(a[1] - u[1], 3)), (round(b[0] + u[0], 3), round(b[1] + u[1], 3)), 0.1))
+            doubts.append(f'a door at {a[0]:.1f}, {a[1]:.1f}: its swing stands in no wall that was found, so it was given a short wall of its own')
+    walls, sure = lines[len(level_sides):], sure + [False] * len(own_walls)
 
     def opening(a, b, kind, **size):
-        mid, wide = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), math.dist(a, b)
-        at = [(seg_dist(mid, *w[:2]), i) for i, w in enumerate(lines) if i not in bows and turn(a, b, *w[:2]) < 0.17]
-        if not at or min(at)[0] > 0.6:
-            doubts.append(f'a {kind} at {mid[0]:.1f}, {mid[1]:.1f}: its wall was not found')
-            loose.append([[round(v, 3) for v in a], [round(v, 3) for v in b], 0.1, 'door'])
-            return
+        mid, wide, at = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), math.dist(a, b), holds(a, b)
         w = lines[min(at)[1]]
         L = math.dist(*w[:2])
         s = sum((mid[k] - w[0][k]) * (w[1][k] - w[0][k]) for k in (0, 1)) / L
@@ -1740,4 +1740,4 @@ def read(page, box, X0, Y0, ppm, span=None):
     sure += [met == 2 or bool(hung[id(w)]) for w, _, met, _ in inner_curves]
     bows |= {i: round(w.bow, 3) for i, w, _, outer_ in bent if not outer_}
     return {'outline': outline, **({'sides': own} if own else {}), **({'curves': [{'wall': i, 'bow': b} for i, b in sorted(bows.items())]} if bows else {}), 'walls': [[list(w[0]), list(w[1]), w[2], {'from': 'lines', 'sure': bool(p)}] for w, p in zip(walls, sure)],
-            'openings': [{**o, 'from': 'lines', 'sure': 'door' in o} for o in openings], 'maybe': loose + [[list(w[0]), list(w[1]), w[2]] for w in maybe]}, round(t, 3), doubts
+            'openings': [{**o, 'from': 'lines', 'sure': 'door' in o and o['wall'] not in own_walls} for o in openings], 'maybe': [[list(w[0]), list(w[1]), w[2]] for w in maybe]}, round(t, 3), doubts

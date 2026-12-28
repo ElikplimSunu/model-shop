@@ -32,6 +32,7 @@ What it comes to:
 | CGAL, inside IfcOpenShell's package | Nothing: three geometry add-ons that `tools/to_ifc.py` never loads | GPL 3 for the parts used there | Yes, if you leave it out of what you hand to others. The container leaves it out |
 | [Claude](https://platform.claude.com/docs/en/about-claude/models/overview) | Reads a drawing, when AI is used | [Anthropic's commercial terms](https://www.anthropic.com/legal/commercial-terms). A service, not in the code | Read its terms |
 | [agentic-web runtime](https://github.com/cognizant-ai-labs/agentic-web) (`public/runtime`) | The assistant | Apache 2.0, kept in `public/runtime/LICENSE.txt` | Yes |
+| [Draco](https://github.com/google/draco) (`public/draco`), as three.js ships it | Opens captures of a building that were packed with it | Apache 2.0, kept in `public/draco/LICENSE.txt` | Yes |
 | `Archivo` and `IBM_Plex_Mono`, from Google Fonts | The letters on the pages | SIL Open Font License 1.1 | Yes, if the fonts are not sold by themselves |
 | `clinic.json`, `clinic-drawing`, `clinic-drawing-2`, and the drawings in `benchmark/` | The demo building and test drawings, all made up for this project | MIT, with this repository | Yes |
 | [Uniclass](https://uniclass.thenbs.com), 21 of its codes with their names (`lib/codes.ts`, `codes.ids`) | Codes for walls, doors, windows, slabs and rooms | [CC BY-ND 4.0](https://www.thenbs.com/knowledge/what-is-uniclass), by NBS | Yes, if you name it and change none of its codes |

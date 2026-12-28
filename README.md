@@ -63,6 +63,7 @@ The app's pages are linked from the header. Switching pages never drops a model 
 - **For a cost plan.** The `.xlsx` download lists floors, rooms, wall types, walls, doors and windows with their lengths, areas and volumes. The first sheet states the measuring rule for each number, every row says on which PDF page and where on the paper it was drawn, and totals are formulas.
 - **When a drawing is issued again.** Read the new issue, then choose the earlier one under **Changes**. The two are laid on each other by their grid letters, and every wall, door and window that is new, gone, moved or resized is listed, drawn on the plan (before dashed, now solid) and given as a spreadsheet with its place on the sheet. Differences under 5 cm are left out. *Try the sample drawing* has a second issue to try it on.
 - **When the building is not as it was drawn.** Under **Changes**, open a scan of one floor (`.ply` or `.xyz`, from a phone or a laser scanner). The page finds which way is up and lays the scan on the plan by itself, then lists every wall that stands more than 5 cm from its place (or 3, or 10), is missing, or was never drawn. Take each one into the model or leave it as drawn. The scan stays in the browser. Walls that the scan did not see well enough are counted, not guessed at; curved walls, doors and windows are not compared, and an outside wall seen from one side only is taken to be as thick as drawn. The scan may be of one corridor or a few rooms of a large floor: its place is looked for on the whole plan, and the walls beyond it are not compared. [Three real laser scans](#a-real-building-from-drawing-to-scan) have been tried, none made with a phone yet.
+- **Stand in the real building.** Also under **Changes**, open a capture of the place itself: a `.glb`, `.ply` or `.xyz` from a phone app, a drone or a laser scanner. It stands beside the model at its true size, and **Walk** takes you into either. **Measure** puts a tape between two points; when a capture came without a size, type one length you taped on site and it is scaled to that. A capture of the inside can be laid on its floor in the model, by itself or with the buttons. There can be several, and a newer one takes the place of the old without the others being touched. They stay in the browser and go when the page is closed. Tried on a drone's capture of a building of 37 by 52 m and on a made-up scan of the clinic; none made with a phone has been tried yet.
 - **For an energy model.** The `.gbxml` download is Green Building XML 7.03, which energy programs open: every room a closed box that shares its walls and floors with its neighbours, outside and inside surfaces told apart, doors and windows with their areas, turned to the north you set on the plan. It says nothing about materials, since a drawing does not give them. Two energy programs that share nothing open it as it is, with no repair: OpenStudio, where EnergyPlus then runs a whole year on the demo building, and ESP-r, which runs its own year on it.
 
 ### Objects (`/objects`)
@@ -732,6 +733,7 @@ lib/hip.ts                      The slopes, ridges and valleys of a hipped roof 
 lib/compare.ts                  What changed between two issues of a drawing set
 lib/as-built.ts                 A scan of the real floor laid on its drawing, and what differs; lib/pretend-cloud.ts makes a scan of a model to try it on
 lib/walk.ts                     Walking through a building: what stops a person, stairs, and the open floor above them
+lib/capture.ts                  A capture of the real place: which way is up, its size, where it lies, and what in it stops a person
 lib/glb.ts                      The real size typed on the Objects page, written into the .glb file
 lib/gbxml.ts                    The building as an energy program wants it (.gbxml); tools/check_gbxml.py opens it in OpenStudio and runs EnergyPlus, tools/check_espr.py does it with ESP-r
 lib/guard.ts                    Every API route goes through it: other web pages are refused, and so is anyone without a session or the role it takes
@@ -771,6 +773,7 @@ public/openapi.json             The API described for tools that generate a clie
 public/agent-manifest.json      The assistant's manifest: network, default AI router, actions
 public/site-actions.js          The six actions the assistant can take on the Buildings page
 public/site.js                  Boots the browser runtime in the Ask Model Shop panel
+public/draco/                   Opens .glb files packed with Draco (from three.js, Apache 2.0)
 public/runtime/                 The browser runtime, copied unchanged from the agentify-website skill (Apache 2.0)
 docs/                           Images for this README
 ```
@@ -894,6 +897,7 @@ So four pictures help little with the shape as a whole and a lot with the sides 
 **Running it**
 
 - One server for everyone: drawings are read one at a time, and there is no second machine to take over. Sign-in, roles and spending limits are there once you [set them up](#letting-a-team-in); until then the app is for one computer (see [Security](#security)).
+- A capture is shown as it was made: it is not cleaned, and moving through a very large one can be slow.
 - The pages are tested in Chromium, Firefox and Safari's engine, not on a real phone or tablet.
 
 ## Credits
@@ -903,6 +907,8 @@ So four pictures help little with the shape as a whole and a lot with the sides 
 **Libraries**: [Next.js](https://nextjs.org), [React](https://react.dev), [three.js](https://threejs.org), [React Three Fiber and drei](https://github.com/pmndrs/react-three-fiber), [Tailwind CSS](https://tailwindcss.com), [Gradio's JavaScript client](https://www.npmjs.com/package/@gradio/client) (for the Hugging Face fallback), [Modal](https://modal.com) and FastAPI for the GPU apps, and [pdfplumber](https://github.com/jsvine/pdfplumber), Pillow and Anthropic's Python SDK for the drawing reader. Tests use [Vitest](https://vitest.dev) and Testing Library.
 
 **Assistant runtime**: the browser runtime and the network format from Cognizant AI Lab's [agentic-web](https://github.com/cognizant-ai-labs/agentic-web) repository (agentify-website skill, copied at commit f8a4713), under the Apache License 2.0, kept with its licence in `public/runtime/LICENSE.txt`. `public/site.js` and the assistant's styles start from the same skill's templates.
+
+**Tried with**: the capture [drone-building-scans](https://huggingface.co/datasets/Matt1up/drone-building-scans) by Matt1up (CC BY 4.0) and the [SLABIM](https://huggingface.co/datasets/BobH62/SLABIM) dataset. Neither is in this repository.
 
 **Fonts**: Archivo and IBM Plex Mono, through Google Fonts.
 

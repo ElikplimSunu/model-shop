@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { problems, wallsOf, type Building, type Point } from './building.ts';
-import { accept, addOpening, assumedOn, heightOf, setStorey, addWall, along, ends, exists, linesOut, nameOf, moveWall, partAt, remove, setOpening, snap, toCheck, why, floorsOf, type Part } from './edit.ts';
+import { accept, addOpening, assumedOn, heightOf, setStorey, addWall, along, ends, exists, linesOut, nameOf, markOf, moveWall, ownWall, partAt, remove, setOpening, snap, toCheck, why, floorsOf, type Part } from './edit.ts';
 import { roomsOf } from './rooms.ts';
 
 const read = JSON.parse(readFileSync('public/samples/clinic-drawing/building.json', 'utf8')) as Building;
@@ -84,6 +84,23 @@ test('a door that stands in no wall is listed, and gets a short wall when a pers
   expect(problems(put)).toEqual([]);
   expect(toCheck(lv(put), 0).some((p) => p.kind === 'maybe')).toBe(false);
   expect(lv(remove(doubt, door)).maybe).toHaveLength(1);
+});
+
+test('a wall that is only there for its door is asked about once, with the door, and stays or goes with it', () => {
+  const doubt = structuredClone(read), n = wallsOf(lv(doubt)).length, was = lv(doubt).openings!.length, before = toCheck(lv(doubt), 0).length;
+  lv(doubt).walls!.push([[2, 1.9], [2, 3], 0.1, { from: 'lines', sure: false }]);
+  lv(doubt).openings!.push({ wall: n, at: 0.1, width: 0.9, height: 2.1, kind: 'door', door: 'single', from: 'lines', sure: false });
+  const list = toCheck(lv(doubt), 0), door = { level: 0, kind: 'opening' as const, i: was };
+  expect(ownWall(lv(doubt), n)).toBe(was);
+  expect(list).toHaveLength(before + 1);
+  expect(list).toContainEqual(door);
+  expect(why(lv(doubt), door)).toMatch(/short wall of its own/);
+  const kept = accept(doubt, door);
+  expect([markOf(lv(kept), door), wallsOf(lv(kept))[n].mark].map((m) => m?.checked)).toEqual([true, true]);
+  expect([toCheck(lv(kept), 0).length, problems(kept)]).toEqual([before, []]);
+  const gone = remove(doubt, door);
+  expect([wallsOf(lv(gone)).length, lv(gone).openings!.length]).toEqual([n, was]);
+  expect(wallsOf(lv(remove(kept, door))).length).toBe(n + 1); // once checked it is a wall like any other
 });
 
 test('a click in 3D finds what stands there', () => {
