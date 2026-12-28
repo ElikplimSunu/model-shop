@@ -117,7 +117,9 @@ const fits = async (p, what, inside = 'body') => {
 };
 
 const at = await app();
-const open = () => playwright[BROWSER].launch({ chromium: { args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] }, firefox: { headless: false, firefoxUserPrefs: { 'webgl.force-enabled': true } } }[BROWSER]); // Firefox draws in 3D only in a window; with no screen, start this with xvfb-run
+// Without a graphics card Chrome draws in 3D by a program of its own, SwiftShader. On Linux it takes Mesa's here, as the other two do: that is five to twenty times as fast. Where Mesa is not installed Chrome goes back to its own
+const DRAW = process.platform === 'linux' ? ['--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] : ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'];
+const open = () => playwright[BROWSER].launch({ chromium: { args: DRAW }, firefox: { headless: false, firefoxUserPrefs: { 'webgl.force-enabled': true } } }[BROWSER]); // Firefox draws in 3D only in a window; with no screen, start this with xvfb-run
 const SIZES = { desktop: [1440, 900], laptop: [1100, 800], phone: [390, 844] };
 let failed = 0;
 const gone = new Set(); // drawings one check deleted: another, open on the same list, may still have been asking for their pictures
@@ -502,6 +504,7 @@ const checks = [
     await p.goto(`${at}/objects/`);
     await button('Open the sample mug').click(); await p.locator('.log li').waitFor(); await drawn(p); await rests();
     await redraws('the wireframe', () => button('Wireframe').click());
+    await redraws('the wireframe off', () => button('Wireframe').click()); // the wires are the slowest thing to draw: not left on
     await redraws('a drag of the mug', drag);
     await button('Turntable').click();
     for (let i = 0; i < 3; i++) { const n = await p.evaluate(() => window.strokes); await p.waitForFunction((was) => window.strokes > was, n); } // it goes on turning
