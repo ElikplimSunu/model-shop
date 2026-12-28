@@ -206,7 +206,7 @@ export function Where({ b, all, wayRef, still, capture }: { b: Building; all: St
         : mouse ? 'Look with the mouse, walk with W A S D, hurry with Shift. Esc gives the mouse back.'
         : pad ? 'Controller: the left stick walks, the right one looks, the shoulder buttons go from room to room.'
         : finger ? 'Hold the arrows on the view to walk. Drag to look round.'
-        : 'Walk with the arrow keys or W A S D. Click the view to look with the mouse, or drag it.'}</span>
+        : `Walk with the arrow keys or W A S D. ${'requestPointerLock' in document.documentElement ? 'Click the view to look with the mouse, or drag it.' : 'Drag to look round.'}`}</span>
     </p>
   );
 }

@@ -207,7 +207,7 @@ const checks = [
         if (far < 0.3) break;
         assert.ok(i < 60, `stuck at ${s.at}, ${s.feet} up, on the way to ${x}, ${y}`);
         const turn = Math.atan2(y - s.at[1], x - s.at[0]) - await look(), by = Math.atan2(Math.sin(turn), Math.cos(turn)) * box.height / 2.4;
-        for (let left = by; Math.abs(left) > 1;) { const d = Math.sign(left) * Math.min(Math.abs(left), 300); await p.mouse.move(...mid); await p.mouse.down(); await p.mouse.move(mid[0] + d, mid[1]); await p.mouse.up(); left -= d; }
+        for (let left = by; Math.abs(left) > 4;) { const d = Math.sign(left) * Math.min(Math.abs(left), 300); await p.mouse.move(...mid); await p.mouse.down(); await p.mouse.move(mid[0] + d, mid[1]); await p.mouse.up(); left -= d; }
         await p.keyboard.down('ArrowUp'); await p.waitForTimeout(Math.min(1500, far / 1.6 * 700)); await p.keyboard.up('ArrowUp'); await p.waitForTimeout(250);
       }
     }
@@ -222,6 +222,11 @@ const checks = [
 
   () => check('the view takes the mouse, fills the screen and listens to a game controller', async (p, { button, tidy }) => {
     await p.addInitScript(() => { window.pads = [null]; navigator.getGamepads = () => window.pads; }); // a controller of our own
+    if (BROWSER === 'webkit') await p.addInitScript(() => { // Safari hands a page the mouse, but its engine without a window never does: here that part is played
+      let has = null; const give = (to) => { has = to; document.dispatchEvent(new Event('pointerlockchange')); };
+      Object.defineProperty(document, 'pointerLockElement', { get: () => has });
+      Element.prototype.requestPointerLock = function () { give(this); }; document.exitPointerLock = () => give(null);
+    });
     await p.goto(`${at}/buildings/`);
     await p.getByRole('tab', { name: 'Numbers' }).click();
     await numbers(p).fill(String(read('public/samples/clinic.json')));
