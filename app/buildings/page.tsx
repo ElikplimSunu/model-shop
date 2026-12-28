@@ -178,6 +178,11 @@ export default function Buildings() {
           const { view: shown } = state(set({ ...(on !== undefined && { roof: on }), ...(floors !== undefined && { hidden: n - floors }) }));
           return { view: shown }; // nothing else changed
         },
+        takeTo: (place: string) => {
+          if (now.current.view.startsWith('drawing-lines-')) return state(); // whether a room is there would tell what is in it
+          setPlan(null);
+          return hands.current?.walkTo(place) ?? { ok: false, reason: 'The 3D view is not there yet.' };
+        },
       },
     };
     return () => { delete w.ModelShop; };

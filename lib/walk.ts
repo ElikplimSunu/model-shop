@@ -1,12 +1,12 @@
 // Walking through a building at eye height: where a person can stand, what stops them, and how stairs lead from floor to floor.
 // No drawing here, so lib/walk.test.ts can walk every room of a building without a browser.
-import { FillRule, pointInPolygonD, PointInPolygonResult } from 'clipper2-ts';
-import { grounds, outlineOf, pieces, type Building, type Fixture, type Piece, type Point } from './building.ts';
+import { FillRule } from 'clipper2-ts';
+import { grounds, outlineOf, pieces, pointOn, wallsOf, type Building, type Fixture, type Piece, type Point } from './building.ts';
 import { roomsOf, shapes, type Room } from './rooms.ts';
 
 export const EYE = 1.6; // metres above the feet
 const R = 0.2; // half a person's width
-const STEP = 0.3; // the highest step up or down; a stair's are about 0.175
+export const STEP = 0.3; // the highest step up or down; a stair's are about 0.175
 const HEAD = 1.75;
 const FOOT = 0.1; // a foot reaches this far over a gap, as between a flight and its landing
 const FAR = 25; // how far from the building a walk may go
@@ -18,8 +18,30 @@ type Flat = { outline: Point[]; holes: Point[][]; top: number };
 export type Place = { boxes: Box[]; near: Map<string, Box[]>; flats: Flat[]; middle: Point; reach: number };
 
 const cell = (x: number, y: number) => `${Math.floor(x)},${Math.floor(y)}`; // a metre square
-const inside = ([x, y]: Point, ring: Point[]) => pointInPolygonD({ x, y }, ring.map(([a, b]) => ({ x: a, y: b }))) !== PointInPolygonResult.IsOutside;
-const over = (p: Point, f: Flat) => inside(p, f.outline) && !f.holes.some((h) => inside(p, h));
+/** Whether a point is in a ring or on its edge. Written out, not asked of Clipper, because a walk asks it at every step and a search for a way a million times. */
+const inside = ([x, y]: Point, ring: Point[]) => {
+  let odd = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, ay] = ring[i], [bx, by] = ring[j], over = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+    if (Math.abs(over) < 1e-7 && x >= Math.min(ax, bx) - 1e-7 && x <= Math.max(ax, bx) + 1e-7 && y >= Math.min(ay, by) - 1e-7 && y <= Math.max(ay, by) + 1e-7) return true;
+    if (ay > y !== by > y && over > 0 === by > ay) odd = !odd;
+  }
+  return odd;
+};
+const squares = new WeakMap<Flat, Map<string, boolean | null>>(); // for each square metre of a floor: all of it, none of it, or (null) an edge goes through
+function over(p: Point, f: Flat): boolean {
+  const asked = (q: Point) => inside(q, f.outline) && !f.holes.some((h) => inside(q, h));
+  let known = squares.get(f);
+  if (!known) squares.set(f, known = new Map());
+  const k = cell(...p);
+  let all = known.get(k);
+  if (all === undefined) {
+    const mid: Point = [Math.floor(p[0]) + 0.5, Math.floor(p[1]) + 0.5];
+    const near = [f.outline, ...f.holes].some((ring) => ring.some(([ax, ay], i) => { const [bx, by] = ring[(i + 1) % ring.length], [dx, dy] = [bx - ax, by - ay], t = Math.max(0, Math.min(1, ((mid[0] - ax) * dx + (mid[1] - ay) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(mid[0] - ax - dx * t, mid[1] - ay - dy * t) < 0.75; }));
+    known.set(k, all = near ? null : asked(mid));
+  }
+  return all ?? asked(p);
+}
 
 /** The part of the plan a stair or a landing covers. */
 function covers(f: Fixture): Point[] {
@@ -119,19 +141,23 @@ export function sight(place: Place, { at, feet }: Spot, angle: number, most = 12
   return most;
 }
 
-/** Each room one can stand in: a free spot near its middle, and the way that shows most of it (radians, anticlockwise from the plan's right). */
+/** Each room one can stand in: a free spot near its middle, straight in from a door where there is one, so that nobody is put behind an open door; and the way that shows most of it (radians, anticlockwise from the plan's right). */
 export type Stand = Spot & { level: number; room: Room; look: number };
 export function stands(b: Building, place: Place): Stand[] {
   let floor = b.base ?? 0;
   return b.levels.flatMap((lv, level) => {
     const feet = floor;
     floor += lv.height + (b.slab ?? 0.2);
+    const walls = wallsOf(lv), doors = (lv.openings ?? []).filter((o) => o.kind === 'door' || o.sill === undefined).flatMap((o) => [1, -1].map((k) => pointOn(walls[o.wall], o.at + o.width / 2, k * ((walls[o.wall].thickness ?? b.wallThickness) / 2 + R + 0.05)))); // a step in from each
     return roomsOf(b, lv).flatMap((room): Stand[] => {
       const xs = room.outline.map((p) => p[0]), ys = room.outline.map((p) => p[1]), mid: Point = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
       const [w, d] = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)], grid: Point[] = [];
       for (let i = 1; i < 12; i++) for (let j = 1; j < 12; j++) grid.push([mid[0] + w * (i / 12 - 0.5), mid[1] + d * (j / 12 - 0.5)]);
       grid.sort((p, q) => Math.hypot(p[0] - mid[0], p[1] - mid[1]) - Math.hypot(q[0] - mid[0], q[1] - mid[1]));
-      const at = grid.find((p) => inside(p, room.outline) && !room.holes.some((h) => inside(p, h)) && floorAt(place, p, feet) === feet && free(place, { at: p, feet }));
+      const own = (p: Point) => Math.abs(p[0] - mid[0]) <= w / 2 && Math.abs(p[1] - mid[1]) <= d / 2 && inside(p, room.outline) && !room.holes.some((h) => inside(p, h));
+      const from = doors.filter((p) => own(p) && free(place, { at: p, feet })), straightIn = (p: Point) => from.some(([x, y]) => { const n = Math.ceil(Math.hypot(p[0] - x, p[1] - y) / 0.1); for (let i = 1; i < n; i++) if (!free(place, { at: [x + ((p[0] - x) * i) / n, y + ((p[1] - y) * i) / n], feet })) return false; return true; });
+      let at: Point | undefined;
+      for (const p of grid) if (own(p) && floorAt(place, p, feet) === feet && free(place, { at: p, feet })) { at ??= p; if (!from.length || straightIn(p)) { at = p; break; } }
       if (!at) return []; // full of furniture, or a shaft
       const ways = Array.from({ length: 16 }, (_, i) => (i * Math.PI) / 8), far = ways.map((a) => sight(place, { at, feet }, a));
       const look = far.map((_, i) => [-2, -1, 0, 1, 2].reduce((s, k) => s + far[(i + k + 16) % 16], 0)), best = look.indexOf(Math.max(...look)); // over all one sees at once, not down one line into a corner

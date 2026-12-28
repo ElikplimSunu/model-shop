@@ -10,9 +10,11 @@ import type { Extra, Kind } from '@/lib/ifc';
 import FloorPlan, { keyOf, titleOf, type Picked } from './FloorPlan';
 import { In3D, pointers, Studio, useCan3D, useDark } from './ModelViewer';
 import { go, newWay, Pad, Rooms, useFull, useMouse, useStill, Walker, Where } from './Walk';
+import { Aim, Find, FloorMap, Trail, useTrip } from './Finding';
 import { Captured, TapeLine } from './Captured';
 import { lengthOf, type Held, type Tape } from './Captures';
 import SheetView, { nextAfter, type Tool } from './SheetView';
+import { goalFor, goalsOf, longOf } from '@/lib/find';
 import { extents, facesOf, grounds, outlineOf, pointOn, wallsOf, type Building, type Piece, type Point } from '@/lib/building';
 import { accept, ends, exists, floorsOf, heightOf, loose, markOf, nameOf, partAt, remove, setBow, setOpening, setThickness, why, type Part } from '@/lib/edit';
 import Metres from './Metres';
@@ -244,7 +246,7 @@ const TOOLS = { wall: 'Drag from one end of the wall to the other. It jumps to w
 
 /** Captures of the real building in this view, whether the model is shown with them, and the tape that measures both. */
 export type Real = { all: Held[]; model: boolean; tape: Tape | null; setTape: Dispatch<SetStateAction<Tape | null>> };
-export type Hands = { walkIn: (capture: number) => void };
+export type Hands = { walkIn: (capture: number) => void; walkTo: (name: string) => { ok: boolean; reason?: string; to?: string; floor?: string; metres?: number } };
 
 export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, comparing, onNorth, without = [], schema = 'IFC2X3', codes = null }: { ref?: Ref<Hands>; real: Real; b: Building; without?: Extra[]; schema?: Kind; codes?: Codes | null;  reading: Reading | null; comparing?: { changes: Change[]; on?: Change; dots?: Point[]; level?: number } | null; onNorth: (degrees: number) => void } & Look & Above) {
   const [tool, setTool] = useState<Tool>(null);
@@ -271,18 +273,27 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
     return { place: solid.length ? together(model ? own : null, solid.flat()) : own, all: model || !solid.length ? stands(b, own) : [], solid };
   };
   const inside = useMemo(() => (walk ? worldOf() : null), [b, walk, captured, model]); // eslint-disable-line react-hooks/exhaustive-deps -- worldOf reads just these
+  const [trip, ask] = useTrip(b, inside?.place ?? null, way);
   const stand = (s: Parameters<typeof go>[1]) => { go(way.current, s); setIfc(null); setTool(null); setTape(null); setWalking(true); setPlan(null); };
   const walkIn = (id: number) => {
     const i = captured.findIndex((h) => h.id === id), world = i < 0 ? null : worldOf(), start = world && startIn(world.solid[i], captured[i].lie, world.place);
     if (start) stand(start); else setIfc('There is no floor in this capture that one could stand on.');
   };
-  useImperativeHandle(ref, () => ({ walkIn }));
   const enter = () => {
     if (!model && captured.length) return walkIn(captured[0].id);
     const all = stands(b, placeOf(b)), start = all.find((s) => s.level === plan && keyOf(s.room) === picked?.at) ?? all.filter((s) => s.level === (plan ?? all[0].level)).sort((a, z) => z.room.area - a.room.area)[0] ?? all[0];
     if (!start) { setIfc('There is no closed room to stand in.'); return; }
     stand(start);
   };
+  const walkTo: Hands['walkTo'] = (name) => { // for the assistant: into the building if need be, and shown the way
+    if (!can3D) return { ok: false, reason: 'This browser has no 3D view, so nobody can walk in it.' };
+    const { place, all } = inside ?? worldOf(), goal = goalFor(goalsOf(b, place, all), name);
+    if (!goal) return { ok: false, reason: `There is no room or door called "${name}" that one can walk to. website_get_building lists the rooms.` };
+    if (!walk) enter();
+    const found = ask(goal, place), end = goal.at.find((g) => g.at === found?.at(-1)?.at);
+    return found ? { ok: true, to: goal.name, floor: b.levels[(end ?? goal.at[0]).level].name, metres: Math.round(longOf(found)) } : { ok: false, reason: `No way on foot leads to ${goal.name}: a door may be missing in the drawing.` };
+  };
+  useImperativeHandle(ref, () => ({ walkIn, walkTo }));
   const hop = (by: number) => { // the next room in the list, or the one before
     const { all } = inside!, i = all.indexOf(roomAt(all, way.current.spot)!);
     if (all.length) go(way.current, all[(Math.max(i, by < 0 ? 0 : -1) + by + all.length) % all.length]);
@@ -344,8 +355,9 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
     }
   };
 
-  const where = inside && <Where b={b} all={inside.all} wayRef={way} still={still} capture={(at) => captured.find((h) => within(h, at))?.name} />;
+  const where = inside && <Where b={b} all={inside.all} wayRef={way} still={still} brief={full && !!trip} capture={(at) => captured.find((h) => within(h, at))?.name} />;
   const rooms = inside && <Rooms b={b} all={inside.all} wayRef={way} onGo={(s) => go(way.current, s)} more={captured} onMore={walkIn} />;
+  const find = inside && inside.all.length > 0 && <Find b={b} place={inside.place} all={inside.all} wayRef={way} trip={trip} onAsk={ask} onGo={(s) => go(way.current, s)} />;
 
   return (
     <section className="view" aria-label={plan === null ? '3D view of the building' : 'Floor plan'}>
@@ -380,6 +392,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
         {captured.map((h) => <Captured key={h.id} h={h} cut={!roof && !walk} onPoint={tape ? (at) => mark3D(at, h.id) : null} />)}
         {tape && <TapeLine tape={tape} />}
         {walk && inside && <Walker wayRef={way} place={inside.place} still={still} busy={!!tape} onRoom={hop} onOut={() => (full ? fill(false) : setWalking(false))} onFull={() => fill(!full)} />}
+        {walk && trip?.way && !trip.there && <Trail way={trip.way} wayRef={way} />}
         {part && part.level < shownLevels && <Picked3D b={b} part={part} />}
         {!walk && parts.length > 0 && <Sizes labels={labels} edge={edge} top={Math.min(e.height, shown.roof?.eaves ?? Infinity)} />}
         <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={Math.PI / 2 - 0.02} />
@@ -387,11 +400,13 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
       </Canvas>
       </In3D>
       </div>
+      {walk && inside && !tape && inside.all.length > 0 && <Aim b={b} wayRef={way} />}
+      {walk && inside && inside.all.length > 0 && <FloorMap b={b} place={inside.place} all={inside.all} wayRef={way} way={trip?.there ? null : trip?.way ?? null} onGo={(s) => go(way.current, s)} />}
       {walk && inside && !mouse && <Pad wayRef={way} place={inside.place} still={still} />}
       {full && inside && (
         <div className="viewbar hud">
           {where}
-          {!mouse && <>{rooms}<button type="button" onClick={() => fill(false)}>Leave full screen</button></>}
+          {!mouse && <>{!trip && rooms}{find}<button type="button" onClick={() => fill(false)}>Leave full screen</button></>}
         </div>
       )}
       </div>
@@ -451,7 +466,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
           </span>
         )}
         {plan !== null && !onSheet && <North value={b.north ?? 0} onSet={onNorth} />}
-        {walk && inside && <>{!full && rooms}<button type="button" title="The view over the whole screen. The F key does the same." onClick={() => fill(true)}>Full screen</button></>}
+        {walk && inside && <>{!full && <>{rooms}{find}</>}<button type="button" title="The view over the whole screen. The F key does the same." onClick={() => fill(true)}>Full screen</button></>}
         {plan === null && can3D && !walk && b.levels.length > 1 && (
           <label className="field">Show
             <select value={shownLevels} onChange={(ev) => setHidden(b.levels.length - Number(ev.target.value))}>

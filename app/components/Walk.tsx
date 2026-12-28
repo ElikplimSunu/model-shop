@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { OrbitControls } from '@react-three/drei';
 import type { Building, Point } from '@/lib/building';
 import { BUTTON, controller, stick } from '@/lib/controller';
+import { called } from '@/lib/find';
 import { EYE, roomAt, walk, type Place, type Spot, type Stand } from '@/lib/walk';
 
 // The 3D view from inside: at eye height, stopped by walls, up and down the stairs (lib/walk.ts).
@@ -21,7 +22,7 @@ export function go(way: Way, s: Spot & { look: number }) {
   way.held.clear(); way.heard.forEach((f) => f());
 }
 /** Something about where one is now. Only when it changes is what shows it drawn again, not at every step. */
-const useHere = <T,>(wayRef: RefObject<Way>, of: (s: Spot) => T) => useSyncExternalStore((on) => { const { heard } = wayRef.current; heard.add(on); return () => { heard.delete(on); }; }, () => of(wayRef.current.spot));
+export const useHere = <T,>(wayRef: RefObject<Way>, of: (s: Spot) => T) => useSyncExternalStore((on) => { const { heard } = wayRef.current; heard.add(on); return () => { heard.delete(on); }; }, () => of(wayRef.current.spot));
 
 // by where a key is, not by what is printed on it: W A S D are Z Q S D on a French keyboard
 const KEYS: Record<string, Go> = { ArrowUp: 'on', KeyW: 'on', ArrowDown: 'back', KeyS: 'back', ArrowLeft: 'turnLeft', ArrowRight: 'turnRight', KeyA: 'left', KeyD: 'right', ShiftLeft: 'fast', ShiftRight: 'fast' };
@@ -180,8 +181,6 @@ export function Pad({ wayRef, place, still }: { wayRef: RefObject<Way>; place: P
   );
 }
 
-const called = (s: Stand) => [s.room.number, s.room.name].filter(Boolean).join(' ') || 'Room without a name';
-
 /** Go and stand in another room. */
 export function Rooms({ b, all, wayRef, onGo, more = [], onMore }: { b: Building; all: Stand[]; wayRef: RefObject<Way>; onGo: (s: Stand) => void; more?: { id: number; name: string }[]; onMore?: (id: number) => void }) {
   const here = useHere(wayRef, (s) => roomAt(all, s));
@@ -189,7 +188,7 @@ export function Rooms({ b, all, wayRef, onGo, more = [], onMore }: { b: Building
     <label className="field">Stand in
       <select value={here ? all.indexOf(here) : ''} onChange={(e) => { const v = e.target.value; if (v.startsWith('c')) onMore?.(Number(v.slice(1))); else onGo(all[Number(v)]); e.target.blur(); }}>
         {!here && <option value="" disabled>no room</option>}
-        {b.levels.map((lv, l) => <optgroup key={l} label={lv.name}>{all.map((s, i) => s.level === l && <option key={i} value={i}>{called(s)}</option>)}</optgroup>).reverse()}
+        {b.levels.map((lv, l) => <optgroup key={l} label={lv.name}>{all.map((s, i) => s.level === l && <option key={i} value={i}>{called(s.room)}</option>)}</optgroup>).reverse()}
         {more.length > 0 && <optgroup label="Captures">{more.map((h) => <option key={h.id} value={`c${h.id}`}>{h.name}</option>)}</optgroup>}
       </select>
     </label>
@@ -197,16 +196,16 @@ export function Rooms({ b, all, wayRef, onGo, more = [], onMore }: { b: Building
 }
 
 /** Which room one is in, and how to go about with what is at hand. */
-export function Where({ b, all, wayRef, still, capture }: { b: Building; all: Stand[]; wayRef: RefObject<Way>; still: boolean; capture: (at: Point) => string | undefined }) {
-  const name = useHere(wayRef, (spot) => { const s = roomAt(all, spot), c = !s && capture(spot.at); return s ? `${called(s)}, ${b.levels[s.level].name}` : c ? `In ${c}` : 'Between rooms'; });
+export function Where({ b, all, wayRef, still, brief, capture }: { b: Building; all: Stand[]; wayRef: RefObject<Way>; still: boolean; brief: boolean; capture: (at: Point) => string | undefined }) {
+  const name = useHere(wayRef, (spot) => { const s = roomAt(all, spot), c = !s && capture(spot.at); return s ? `${called(s.room)}, ${b.levels[s.level].name}` : c ? `In ${c}` : 'Between rooms'; });
   const mouse = useMouse(), pad = useController(), finger = useMedia('(pointer: coarse)');
   return (
     <p className="sizes">
-      <b role="status">{name}</b><span className="tip">. {still ? `Pick a room, and turn with the arrows${pad ? ', or use the shoulder buttons and the cross of your controller' : ''}. Drag to look up and down.`
+      <b role="status">{name}</b>{!(brief && !mouse) && <span className="tip">. {still ? `Pick a room, and turn with the arrows${pad ? ', or use the shoulder buttons and the cross of your controller' : ''}. Drag to look up and down.`
         : mouse ? 'Look with the mouse, walk with W A S D, hurry with Shift. Esc gives the mouse back.'
         : pad ? 'Controller: the left stick walks, the right one looks, the shoulder buttons go from room to room.'
         : finger ? 'Hold the arrows on the view to walk. Drag to look round.'
-        : `Walk with the arrow keys or W A S D. ${'requestPointerLock' in document.documentElement ? 'Click the view to look with the mouse, or drag it.' : 'Drag to look round.'}`}</span>
+        : `Walk with the arrow keys or W A S D. ${'requestPointerLock' in document.documentElement ? 'Click the view to look with the mouse, or drag it.' : 'Drag to look round.'}`}</span>}
     </p>
   );
 }
