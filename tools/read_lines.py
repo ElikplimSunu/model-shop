@@ -22,6 +22,7 @@ from pdf_walls import seg_dist
 
 CLOSE = 0.5  # gaps in the wall bodies up to twice this are closed to find the outline
 GAP = 0.6, 1.9  # how wide a door is that shows only as a gap in its wall
+SLIM = 0.55  # m: a swing in no wall that is narrower than this is no door, but the curl of a hand-drawn arrow or a letter
 POST = 0.15  # m: the widest post between the panes of one window
 EPS = 1e-4  # what lands on a line between two steps counts as past it, on every computer
 OPEN = 4.0  # the widest window or door that joins two pieces of one wall
@@ -1690,7 +1691,7 @@ def read(page, box, X0, Y0, ppm, span=None):
             doubts.append('the outline: it goes round only part of the walls that are drawn, so part of the building may be missing')
     # doors that are drawn, with no wall to put them in: each gets a short wall of its own, never sure. Most are real: on three floors of a building
     # nobody tuned on, 80 of 95 were
-    doors += [(C, e, e2 if e == e1 else e1, False) for C, e1, e2, r in sw if C in lost and face.buffer(0.5).contains(Point(C)) for _, e in shut((C, e1, e2, r), glass)[:1]
+    doors += [(C, e, e2 if e == e1 else e1, False) for C, e1, e2, r in sw if C in lost and face.buffer(0.5).contains(Point(C)) for _, e in shut((C, e1, e2, r), glass)[:1] if math.dist(C, e) > SLIM
               if all(math.dist([(C[k] + e[k]) / 2 for k in (0, 1)], [(d[0][k] + d[1][k]) / 2 for k in (0, 1)]) > 0.5 for d in doors)]  # not a door that was read already
     holds = lambda a, b: [(seg_dist(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), *w[:2]), i) for i, w in enumerate(lines) if i not in bows and turn(a, b, *w[:2]) < 0.17]
     for a, b, *_ in doors:
