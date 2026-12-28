@@ -72,6 +72,7 @@ export function Find({ b, place, all, wayRef, trip, onAsk, onGo }: { b: Building
   const left = useHere(wayRef, (s) => { const rest = trip?.way && restOf(trip.way, s, 4); return rest ? Math.round(longOf(rest)) : null; });
   if (!goals.length) return null;
   const ask = (typed: string) => { const g = goalFor(goals, typed); setMissed(g || !typed.trim() ? '' : typed.trim()); if (g) onAsk(g); };
+  const done = (el: HTMLInputElement) => { ask(el.value); el.blur(); };
   if (trip) return (
     <span className="trip">
       <span role="status">{trip.there ? <>You are at <b>{trip.goal.name}</b>.</> : trip.way ? <>{left !== null && <b className="num">{left} m</b>} to <b>{trip.goal.name}</b></> : <>No way on foot to <b>{trip.goal.name}</b>. A door may be missing in the drawing.</>}</span>
@@ -80,10 +81,11 @@ export function Find({ b, place, all, wayRef, trip, onAsk, onGo }: { b: Building
     </span>
   );
   return (
-    <form className="field find" onSubmit={(e) => { e.preventDefault(); const el = e.currentTarget.elements[0] as HTMLInputElement; ask(el.value); el.blur(); }}>
+    <form className="field find" onSubmit={(e) => { e.preventDefault(); done(e.currentTarget.elements[0] as HTMLInputElement); }}>
       <label htmlFor={`${list}i`}>Find</label>
       <input id={`${list}i`} list={list} placeholder="room or door" autoComplete="off" enterKeyHint="go" aria-describedby={missed ? `${list}e` : undefined}
-        onChange={(e) => { setMissed(''); if (goals.some((g) => g.name === e.target.value)) { const el = e.target; ask(el.value); el.blur(); } }} />{/* picked from the list, or typed out in full */}
+        onKeyDown={(e) => { const el = e.currentTarget; if (e.key === 'Enter' && !e.nativeEvent.isComposing) setTimeout(() => { if (el.isConnected) done(el); }); }}// Safari keeps Enter for its list of suggestions, also when none of them is picked
+        onChange={(e) => { setMissed(''); if (goals.some((g) => g.name === e.target.value)) done(e.target); }} />{/* picked from the list, or typed out in full */}
       <datalist id={list}>{goals.map((g) => <option key={g.name} value={g.name}>{g.at.length > 1 && !g.name.startsWith('Door') ? `the nearest of ${g.at.length}` : b.levels[g.at[0].level].name}</option>)}</datalist>
       {missed && <span role="alert" id={`${list}e`}>Nothing here is called {missed}.</span>}
     </form>
