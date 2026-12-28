@@ -102,15 +102,17 @@ export function together(own: Place | null, solid: Box[]): Place {
 /** Where to start in a capture: on its floor, with room to move, as near to its middle as that allows. */
 export function startIn(solid: Box[], { x, y, up }: Lie, place: Place): (Spot & { look: number }) | null {
   const level = solid.filter((b) => b.sky !== undefined && Math.abs(b.top - up) < 0.6), stands = solid.filter((b) => b.sky === undefined);
-  const outside = level.filter((b) => b.sky), outdoors = outside.length > 0.2 * level.length, floors = outdoors ? outside : level; // a building captured from outside is hollow, and nobody wants to start in there
-  const by = new Map<string, Box[]>(); for (const b of stands) { const k = `${Math.floor(b.c[0])},${Math.floor(b.c[1])}`, l = by.get(k); if (l) l.push(b); else by.set(k, [b]); }
-  const clear = ([p, q]: Point, room: number) => { const r = Math.ceil(room); for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) for (const b of by.get(`${Math.floor(p) + i},${Math.floor(q) + j}`) ?? []) if (Math.hypot(b.c[0] - p, b.c[1] - q) < room) return false; return true; };
-  const sorted = floors.map((b) => ({ b, d: Math.hypot(b.c[0] - x, b.c[1] - y) })).sort((a, z) => a.d - z.d);
-  for (const room of [...(outdoors ? [5, 3, 1.5] : []), 0.8, 0.5, 0.3]) {
-    const hit = sorted.find(({ b }) => clear(b.c, room)); if (!hit) continue;
-    const spot = { at: hit.b.c, feet: hit.b.top }, ways = Array.from({ length: 16 }, (_, i) => (i * Math.PI) / 8), far = ways.map((a) => sight(place, spot, a));
-    const open = far.map((_, i) => [-2, -1, 0, 1, 2].reduce((n, k) => n + far[(i + k + 16) % 16], 0)); // over all one sees at once, as in stands()
-    return { ...spot, look: outdoors ? Math.atan2(y - spot.at[1], x - spot.at[0]) : ways[open.indexOf(Math.max(...open))] }; // outdoors, towards what was captured
+  const open = level.filter((b) => b.sky), near = (b: Box[]) => b.map((q) => ({ b: q, d: Math.hypot(q.c[0] - x, q.c[1] - y) })).sort((a, z) => a.d - z.d);
+  const sorted = (boxes: Box[]) => { const by = new Map<string, Box[]>(); for (const b of boxes) { const k = `${Math.floor(b.c[0])},${Math.floor(b.c[1])}`, l = by.get(k); if (l) l.push(b); else by.set(k, [b]); } return by; };
+  const [full, flat] = [sorted(stands), sorted(level)];
+  const round = (by: Map<string, Box[]>, [p, q]: Point, room: number, most: number) => { const r = Math.ceil(room); let n = 0; for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) for (const b of by.get(`${Math.floor(p) + i},${Math.floor(q) + j}`) ?? []) if (Math.hypot(b.c[0] - p, b.c[1] - q) < room && ++n >= most) return n; return n; };
+  const clear = (p: Point, room: number) => !round(full, p, room, 1) && (room < 0.8 || round(flat, p, room, Infinity) > (0.7 * Math.PI * room * room) / CELL ** 2); // nothing in the way, and a floor that was seen
+  // a building captured from outside is hollow, and nobody wants to start in there: open ground with room to step back, if there is any. Rooms captured without their ceilings have none
+  for (const [floors, rooms, outdoors] of [[near(open.length > 0.2 * level.length ? open : []), [5, 3], true], [near(level), [2, 1.2, 0.8, 0.5, 0.3], false]] as const) for (const room of rooms) {
+    const hit = floors.find(({ b }) => clear(b.c, room)); if (!hit) continue;
+    const spot = { at: hit.b.c, feet: hit.b.top }, ways = Array.from({ length: 16 }, (_, i) => (i * Math.PI) / 8), far = ways.map((a) => sight(place, spot, a)).map((d) => (d > 9 ? 1 : d)); // a way with nothing in it is a hole in the capture, not a view
+    const free = far.map((_, i) => [-2, -1, 0, 1, 2].reduce((n, k) => n + far[(i + k + 16) % 16], 0)); // over all one sees at once, as in stands()
+    return { ...spot, look: outdoors ? Math.atan2(y - spot.at[1], x - spot.at[0]) : ways[free.indexOf(Math.max(...free))] }; // outdoors, towards what was captured
   }
   return null;
 }
