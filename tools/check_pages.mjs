@@ -305,9 +305,10 @@ const checks = [
     await find.waitFor();
 
     // a click on the map stands you there: the lower left of it is the waiting room
-    const map = p.getByRole('img', { name: 'Map of Ground floor' }), { width, height } = await map.boundingBox();
+    const spot = () => view.getAttribute('data-spot'), map = p.getByRole('img', { name: 'Map of Ground floor' }), { width, height } = await map.boundingBox(), there = await spot();
     await map.click({ position: { x: width * 0.2, y: height * 0.55 } });
     await p.locator('.sizes').getByText('G01 Waiting room, Ground floor').waitFor();
+    await p.waitForFunction((from) => document.querySelector('.view canvas').dataset.spot !== from, there); // the name comes first, the picture after it
 
     // up the stairs, with nothing in the way: the assistant asks for the same thing
     const said = await p.evaluate(() => window.ModelShop.page.takeTo('open office'));
@@ -315,7 +316,7 @@ const checks = [
     await trip.getByText('to 201 Open office').waitFor();
     assert.equal(await p.evaluate(() => window.ModelShop.page.takeTo('ballroom').ok), false);
     await p.waitForTimeout(500);
-    const spot = () => view.getAttribute('data-spot'), was = await spot();
+    const was = await spot();
     await button('Stop').click(); await find.waitFor();
     assert.equal(await spot(), was);
   }, { still: false }),
@@ -377,7 +378,7 @@ const checks = [
     const tap = async (b) => {
       const was = await where.textContent();
       await p.evaluate((n) => window.vr.controllers.right.updateButtonValue(n, 1), b); await frames(); await p.evaluate((n) => window.vr.controllers.right.updateButtonValue(n, 0), b); await frames();
-      await p.waitForFunction((w) => document.querySelector('.sizes [role=status]').textContent !== w, was, { timeout: 5000 });
+      await p.waitForFunction((w) => document.querySelector('.sizes [role=status]').textContent !== w, was); // how soon depends on how fast this computer draws two eyes without a graphics card
       return where.textContent();
     };
     const [one, two, again] = [await tap('a-button'), await tap('a-button'), await tap('b-button')];
