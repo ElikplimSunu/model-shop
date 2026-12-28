@@ -1707,7 +1707,8 @@ def read(page, box, X0, Y0, ppm, span=None):
         L = math.dist(*w[:2])
         s = sum((mid[k] - w[0][k]) * (w[1][k] - w[0][k]) for k in (0, 1)) / L
         lo, hi = max(0, s - wide / 2), min(L, s + wide / 2)
-        if hi - lo >= 0.3:
+        twice = any(o['wall'] == min(at)[1] and min(hi, o['at'] + o['width']) - max(lo, o['at']) > 0.7 * min(hi - lo, o['width']) for o in openings)  # it swings both ways, or its swing is drawn twice
+        if hi - lo >= 0.3 and not twice:
             openings.append({'wall': min(at)[1], 'at': round(lo, 3), 'width': round(hi - lo, 3), 'kind': kind, **size})
     for a, b, *_ in doors:
         opening(a, b, 'door', height=2.1)

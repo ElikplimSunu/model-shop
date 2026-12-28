@@ -141,6 +141,15 @@ assert math.dist([(wall[0][k] + wall[1][k]) / 2 for k in (0, 1)], (x, y - 1.2)) 
 assert sum('stands in no wall' in m for m in doubts) == 1 and len(spots(lv, 'door')) == len(spots(want, 'door')) + 1, doubts
 print('ok  a door that stands in no wall gets a short wall of its own, unsure, and the notes say where it is and why')
 
+# a door that swings both ways has two swings in one place, and is one door
+both = json.loads(json.dumps(b))
+lv = both['levels'][0]
+o = next(o for o in lv['openings'] if o['kind'] == 'door' and o['wall'] >= len(lv['outline']) and o['width'] > 0.85)
+lv['openings'].append({**o, 'opens': 'right' if o['opens'] == 'left' else 'left'})
+_, got, _ = read(both, {**OFFICE, 'bands': None})
+assert len(spots(got['levels'][0], 'door')) == len(spots(want, 'door')), (len(spots(got['levels'][0], 'door')), len(spots(want, 'door')))
+print('ok  a door that swings both ways is one door')
+
 # a wall 0.25 m thick with a shelf 0.25 m off its face is still a wall; the treads of a stair are none
 line = lambda x, y0, y1, i: ((x, y0), (x, y1), 0.6, i)
 wall = [line(0, 0, 6, 1), line(0.25, 0, 6, 2)]

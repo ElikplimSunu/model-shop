@@ -198,6 +198,8 @@ def check():
     r = score(keys[b['levels'][0]['name']], lv)
     long = math.dist(*wall[:2])
     assert [len(v['missed']) for v in r['spots'].values()] == [gone['kind'] == 'door', gone['kind'] == 'window'] and not any(v['extra'] for v in r['spots'].values()), r['spots']
+    gaps = [math.dist(*w) for w in cover([((0, 0), (10, 0))], [((1, 0), (4, 0)), ((6, 0), (9, 0))])[2]]
+    assert len(gaps) == 3 and all(abs(a - b) < 0.21 for a, b in zip(gaps, (0.8, 1.6, 0.8))), gaps  # three gaps, not one of ten metres
     for part in ('lost', 'extra'):
         assert abs(sum(math.dist(*w) for w in r[part]) - long) < 0.8, (part, r[part], long)
     print(f"ok  turned a quarter and moved, one {gone['kind']} taken out and one wall of {long:.1f} m put elsewhere: exactly those are missed, and that wall is not there")

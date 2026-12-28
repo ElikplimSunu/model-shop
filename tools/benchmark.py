@@ -15,6 +15,7 @@ benchmark/README.md says what an answer looks like and how the score is worked o
 """
 import html, json, math, random, subprocess, sys, tempfile, threading
 from concurrent.futures import ThreadPoolExecutor
+from itertools import groupby
 from pathlib import Path
 
 from shapely import unary_union
@@ -204,9 +205,10 @@ def cover(walls, others):
         pts = [(a[0] + (z[0] - a[0]) * i / n, a[1] + (z[1] - a[1]) * i / n) for i in range(n + 1)]
         on = [near.distance(LineString([p, p])) < 1e-9 for p in pts]
         hit += sum(on); total += len(on)
-        run = [p for p, ok in zip(pts, on) if not ok]
-        if len(run) > 1:
-            lost.append((run[0], run[-1]))
+        for ok, run in groupby(zip(on, pts), lambda q: q[0]):
+            run = [p for _, p in run]
+            if not ok and len(run) > 1:
+                lost.append((run[0], run[-1]))
     return hit, total, lost
 
 
