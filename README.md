@@ -433,8 +433,8 @@ On Ellis Island floorboards are taken for walls, and the outside wall for a thin
 
 | Floor | Walls | Doors | Windows | Wall missed | Wall that is not there | Doors and windows missed | Not there | Half within, 95% within |
 |---|---|---|---|---|---|---|---|---|
-| First | 0.92 | 0.92 | 0.82 | 166 of 1,431 m | 36 m | 17 of 176 | 15 | 19 mm, 65 mm |
-| Second | 0.92 | 0.96 | 0.95 | 111 of 1,095 m | 44 m | 5 of 132 | 7 | 33 mm, 130 mm |
+| First | 0.92 | 0.92 | 0.82 | 171 of 1,431 m | 38 m | 17 of 176 | 15 | 19 mm, 65 mm |
+| Second | 0.92 | 0.96 | 0.95 | 116 of 1,095 m | 44 m | 5 of 132 | 6 | 33 mm, 130 mm |
 
 More than half of the wall it misses is the thin lining in front of another wall; the rest is a lift shaft and the walls of the stairs. The drawing and the model are not quite the same building either: two curved walls and a double door on each floor differ, and three windows are drawn that the model does not have. The rules were mended with this clinic in view, so expect less elsewhere.
 
