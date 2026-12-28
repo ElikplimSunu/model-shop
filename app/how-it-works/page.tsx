@@ -105,7 +105,7 @@ export default function HowItWorks() {
           Objects work differently: here an AI model makes up the shape. The background of the photo is cut away, and a vision
           model turns what is left into numbers that describe it. A second model decides roughly where the object fills space,
           then adds the fine shape and the colour. The sides that the photo does not show are guessed, so you can add up to three more photos of the same object. The result has
-          no real size until you measure one side of the object and type it in.
+          no real size until you measure one side of the object and type it in. Then it can go into a building, at that size.
         </p>
         <p>
           A description takes one more step. It first becomes a picture that you approve, and then goes the same way as a photo.

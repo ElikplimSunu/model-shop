@@ -141,5 +141,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: pnpm audit --prod --audit-level high
       - run: | # each tool names its own packages at its top
-          for t in read_drawing to_ifc; do uv export --quiet --no-hashes --script "tools/$t.py"; done | grep -E '^[A-Za-z0-9]' | sort -u > /tmp/packages.txt
-          uvx pip-audit==2.9.0 --requirement /tmp/packages.txt --no-deps --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9 # Pillow's ImageMath, which nothing here calls; no fix is out yet
+          for t in read_drawing to_ifc; do
+            uv export --quiet --no-hashes --script "tools/$t.py" | grep -E '^[A-Za-z0-9]' > "/tmp/$t.txt"
+            uvx pip-audit==2.9.0 --requirement "/tmp/$t.txt" --no-deps --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9 # Pillow's ImageMath, which nothing here calls; no fix is out yet
+          done

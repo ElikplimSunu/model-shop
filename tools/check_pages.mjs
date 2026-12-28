@@ -779,9 +779,89 @@ const checks = [
     await side('Width').fill('1 ft');
     await side('Width').press('Enter');
     assert.equal((await sizes())[0], '30.5');
-    await p.locator('.log button').nth(1).click();
+    await p.locator('.log button:not(.linkish)').nth(1).click();
     await p.waitForFunction((n) => document.querySelector('.truesize input')?.value === n, real[0]); // each model keeps its own
   }),
+
+  ...['desktop', 'phone'].map((size) => () => check(`an object made here goes into the building, which waits as it was left, ${size}`, async (p, { button, tidy, download }) => {
+    const phone = size === 'phone', view = p.locator('.view canvas'), panel = p.getByRole('group', { name: 'Furnish' }), go = async (n) => { await p.locator('nav').getByRole('link', { name: n, exact: true }).click(); await p.locator('nav [aria-current="page"]', { hasText: n }).waitFor(); };
+    const text = () => numbers(p).inputValue(), shows = async () => { await p.getByRole('tab', { name: 'Numbers' }).click(); return JSON.parse(await text()); }, tall = p.getByRole('textbox', { name: 'Height', exact: true });
+    const put = async () => {
+      await panel.getByText('Put it here').waitFor();
+      await view.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      const r = await view.boundingBox(), [x, y] = [r.x + r.width / 2, r.y + r.height * 0.7];
+      if (phone) { await p.touchscreen.tap(x, y); await panel.getByRole('button', { name: 'Put it here' }).click(); } else { await p.mouse.move(x, y); await p.waitForTimeout(500); await p.mouse.click(x, y); }
+      await panel.getByRole('button', { name: 'Take out' }).waitFor();
+    };
+    // somebody walks in the clinic and leaves for an object
+    await p.goto(`${at}/buildings/`);
+    const clinic = JSON.parse(read('public/samples/clinic.json')), had = clinic.levels[1].fixtures.length;
+    await p.getByRole('tab', { name: 'Numbers' }).click();
+    await numbers(p).fill(JSON.stringify(clinic));
+    await button('Walk').click();
+    await p.locator('.view canvas[data-spot]').waitFor();
+    const spot = () => view.getAttribute('data-spot'), door = await spot();
+    await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '202 Manager' });
+    await p.waitForFunction((d) => document.querySelector('.view canvas').dataset.spot !== d, door);
+    const stood = await spot(), was = await shows();
+    await go('Objects');
+    await p.locator('.right input[accept^=".glb,model"]').setInputFiles({ name: 'desk lamp.glb', mimeType: 'model/gltf-binary', buffer: read('public/samples/mug.glb') });
+    await p.locator('.log li').waitFor();
+    await drawn(p);
+
+    // nobody knows yet how big it is
+    await button('Put it in the building').click();
+    await p.getByRole('alert').filter({ hasText: 'How big is it really?' }).waitFor();
+    assert.ok(await tall.evaluate((e) => e === document.activeElement), 'the box for its height waits for a number');
+    await tidy('an object with no size yet');
+    await tall.fill('48'); await tall.press('Enter');
+    await button('Put it in the building').click();
+    await p.locator('.view canvas[data-spot]').waitFor();
+    assert.equal(await spot(), stood, 'one stands where one stood');
+    assert.deepEqual(await shows(), was, 'the building is as it was left');
+    await tidy('carrying one\'s own object', '.view');
+    await put();
+    const { fixtures } = (await shows()).levels[1], lamp = fixtures.at(-1);
+    assert.equal(fixtures.length, had + 1);
+    assert.deepEqual([lamp.kind, lamp.name, lamp.h], ['model', 'desk lamp', 0.48]);
+
+    // the same one again from the list, and one that has no size: Furnish asks for it, and Objects then knows it too
+    await go('Objects');
+    await p.locator('.right input[accept^=".glb,model"]').setInputFiles({ name: 'stool.glb', mimeType: 'model/gltf-binary', buffer: read('public/samples/mug.glb') });
+    await p.locator('.log li').nth(1).waitFor();
+    await go('Buildings');
+    await button('Walk').click();
+    await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '204 Meeting room' });
+    await button('Furnish').click();
+    const list = panel.getByRole('combobox', { name: 'Add' });
+    await list.selectOption({ label: 'stool' });
+    const ask = panel.getByRole('textbox', { name: /How high is stool really/ });
+    await ask.fill('high'); await ask.press('Enter');
+    await tidy('an object that is asked its size', '.view');
+    await ask.fill('45'); await ask.press('Enter');
+    await put();
+    await list.selectOption({ label: 'desk lamp' });
+    await put();
+    assert.deepEqual((await shows()).levels[1].fixtures.slice(had).map((f) => [f.name, f.h]), [['desk lamp', 0.48], ['stool', 0.45], ['desk lamp', 0.48]]);
+    assert.ok((await download('3D .glb')).data.toString('latin1').includes('"stool"'), 'they are in the .glb');
+
+    // the next visit: the objects are still there, with their sizes, and can be removed for good
+    await p.goto(`${at}/objects/`);
+    await p.locator('.log li').nth(1).waitFor();
+    assert.equal(+await tall.inputValue(), 45);
+    await tidy('the objects of an earlier visit');
+    await button('Remove stool.glb').click();
+    await tidy('one is about to be removed');
+    await p.getByRole('button', { name: 'Keep', exact: true }).click();
+    await button('Remove stool.glb').click();
+    await p.getByRole('button', { name: 'Remove', exact: true }).click();
+    await p.waitForFunction(() => document.querySelectorAll('.log li').length === 1);
+    assert.equal(+await tall.inputValue(), 48);
+    await p.waitForTimeout(500);
+    await p.reload();
+    await p.locator('.log li').waitFor();
+    assert.equal(await p.locator('.log li').count(), 1);
+  }, { size })),
 
   () => check('the assistant opens and closes', async (p, { tidy }) => {
     await p.goto(`${at}/buildings/`);

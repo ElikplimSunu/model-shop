@@ -52,7 +52,7 @@ export default function Captures({ b, floor, all, setAll, model, setModel, tape,
   return (
     <section className="apart captures">
       <h2>Stand in the real building</h2>
-      <p className="hint">Open a 3D capture from a phone, a drone or a scanner. It stands beside the model at its own size, and you can walk through both. It stays in this browser, until you leave this page.</p>
+      <p className="hint">Open a 3D capture from a phone, a drone or a scanner. It stands beside the model at its own size, and you can walk through both. It stays in this browser, until you close this page or load it again.</p>
       {all.length > 0 && <label className="check"><input type="checkbox" checked={model} onChange={(e) => setModel(e.target.checked)} />Show the model</label>}
       {all.map((h) => {
         const [w, d, high] = h.shape.size.map((v) => v * h.scale), measured = tape && tape.on.length === 2 && tape.on.every((id) => id === h.id) ? lengthOf(tape) : null;

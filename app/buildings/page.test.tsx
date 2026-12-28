@@ -1,11 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { act, render, screen } from '@testing-library/react';
-import { expect, test, vi } from 'vitest';
+import { beforeEach, expect, test, vi } from 'vitest';
 import { FIRST, pretty, SAMPLES } from '@/lib/building';
 import { CATALOG } from '@/lib/furnish';
 import { FINISHES, SIDES } from '@/lib/surfaces';
 import { registerActions } from '../../public/site-actions.js';
+import { tab } from '../tab';
 import Buildings from './page';
+
+beforeEach(() => { tab.open = null; tab.undo = []; }); // each test is a tab of its own
 
 // The 3D view needs WebGL, which jsdom lacks: stand in with the props the page passes it.
 vi.mock('../components/BuildingViewer', () => ({
@@ -196,4 +199,17 @@ test('a deleted drawing leaves the screen, and undo cannot bring it back', () =>
   expect(view()).toMatch(new RegExp(`^${SAMPLES[FIRST].name}`));
   expect(numbers()).not.toMatch(/Gone house/);
   unmount();
+});
+
+test('another page of the app is opened and left again: the building is as it was', () => {
+  const first = render(<Buildings />);
+  run('showSample', SAMPLES[2].name);
+  run('setView', { roof: false, floors: 1 });
+  run('setBuilding', JSON.stringify({ ...SAMPLES[2], name: 'Mine' }));
+  const was = [view(), numbers()];
+  first.unmount();
+  render(<Buildings />);
+  expect([view(), numbers()]).toEqual(was);
+  run('undo'); // and the way back is still there
+  expect(numbers()).toBe(pretty(SAMPLES[2]));
 });

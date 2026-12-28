@@ -471,6 +471,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .codes small { grid-column: 2; font-size: 12px; }
 .viewbar.furnish p { width: auto; margin-right: 6px; color: var(--ink-2); }
 .furnish .filebutton { cursor: pointer; }
+.furnish .howbig { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
 .viewbar.furnish p.say { width: 100%; color: var(--ink); }
 .furnish b { color: var(--ink); font-weight: 600; }
 .stage > .hud.low { inset: auto auto 12px 50%; transform: translateX(-50%); width: max-content; }
@@ -611,13 +612,17 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 
 /* ---------- models made ---------- */
 .log { margin: 0; padding: 0 10px 16px; list-style: none; }
-.log button { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 12px; align-items: center; width: 100%; padding: 8px 10px; background: none; border: 0; border-radius: var(--r); text-align: left; }
-.log button:hover { background: var(--well); }
-.log button[aria-current="true"] { background: var(--well); }
-.log button[aria-current="true"] .name { font-weight: 650; }
+.log button:not(.linkish) { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 12px; align-items: center; width: 100%; padding: 8px 10px; background: none; border: 0; border-radius: var(--r); text-align: left; }
+.log button:not(.linkish):hover { background: var(--well); }
+.log button:not(.linkish)[aria-current="true"] { background: var(--well); }
+.log button:not(.linkish)[aria-current="true"] .name { font-weight: 650; }
 .thumb { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 3px; background: var(--well); object-fit: cover; font-weight: 600; color: var(--ink-3); overflow: hidden; }
 .log .name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; }
 .log .meta { display: block; font-size: 13px; line-height: 1.35; color: var(--ink-3); }
+.log li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.log li > .linkish { margin: 0 10px; font-size: 13px; color: var(--ink-3); }
+.log .ask .linkish { margin-left: 8px; }
+.log .ask { grid-column: 1 / -1; padding: 6px 10px 10px 70px; font-size: 13px; color: var(--ink-2); }
 .log-empty { padding: 0 20px 20px; font-size: 14px; color: var(--ink-3); }
 
 /* ---------- how it works ---------- */

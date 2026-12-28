@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { forget, tab, type Open, type Shown } from '../tab';
 import BuildingViewer, { type Hands } from '../components/BuildingViewer';
 import Captures, { type Held, type Tape } from '../components/Captures';
 import DrawingUpload, { type Older } from '../components/DrawingUpload';
@@ -29,38 +30,38 @@ import { choose as chooseSurface, type Side } from '@/lib/surfaces';
 import { stamp } from '@/lib/when';
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-type Shown = { pick: number; view: string; text: string; good: Building; roof: boolean; hidden: number };
 
 export default function Buildings() {
-  const [pick, setPick] = useState(FIRST);
-  const [text, setText] = useState(() => pretty(SAMPLES[FIRST]));
-  const [good, setGood] = useState<Building>(SAMPLES[FIRST]);
-  const [view, setView] = useState(String(FIRST)); // remounts the viewer for each new building
-  const [roof, setRoof] = useState(true);
-  const [hidden, setHidden] = useState(0); // top floors hidden
-  const [rule, setRule] = useState<Rule>('faces'); // how rooms are measured
+  const [was] = useState(() => tab.open); // what was open here before another page of the app was
+  const [pick, setPick] = useState(was?.pick ?? FIRST);
+  const [text, setText] = useState(() => was?.text ?? pretty(SAMPLES[FIRST]));
+  const [good, setGood] = useState<Building>(was?.good ?? SAMPLES[FIRST]);
+  const [view, setView] = useState(was?.view ?? String(FIRST)); // remounts the viewer for each new building
+  const [roof, setRoof] = useState(was?.roof ?? true);
+  const [hidden, setHidden] = useState(was?.hidden ?? 0); // top floors hidden
+  const [rule, setRule] = useState<Rule>(was?.rule ?? 'faces'); // how rooms are measured
   const [plan, setPlan] = useState<number | null>(null); // the floor shown from above; null: the 3D view
   const [picked, setPicked] = useState<Picked>(null); // the room marked on the plan and in the list
-  const [side, setSide] = useState<'rooms' | 'check' | 'changes' | 'numbers'>('rooms'); // which panel is open beside the view
+  const [side, setSide] = useState<Open['side']>(was?.side ?? 'rooms'); // which panel is open beside the view
   const [onSheet, setOnSheet] = useState(false); // from above: the drawing itself rather than the plan
   const [part, setPart] = useState<Part | null>(null); // the wall, door or window that is picked
-  const [past, setPast] = useState<{ text: string; good: Building }[]>([]); // before each correction, newest last
-  const [saved, setSaved] = useState('');
-  const [mayKeep, setMayKeep] = useState(true); // false: this person may look at the project, but not change it
-  const [old, setOld] = useState<Older | null>(null); // an earlier version is on screen, and nothing about it is saved yet
-  const [without, setWithout] = useState<Extra[]>(['site']); // what the .ifc file leaves out: the ground, unless it is asked for, because most projects have their own
-  const [schema, setSchema] = useState<Kind>('IFC2X3');
+  const [past, setPast] = useState<Open['past']>(was?.past ?? []); // before each correction, newest last
+  const [saved, setSaved] = useState(was?.saved ?? '');
+  const [mayKeep, setMayKeep] = useState(was?.mayKeep ?? true); // false: this person may look at the project, but not change it
+  const [old, setOld] = useState<Older | null>(was?.old ?? null); // an earlier version is on screen, and nothing about it is saved yet
+  const [without, setWithout] = useState<Extra[]>(was?.without ?? ['site']); // what the .ifc file leaves out: the ground, unless it is asked for, because most projects have their own
+  const [schema, setSchema] = useState<Kind>(was?.schema ?? 'IFC2X3');
   const [codes, setCodesNow] = useState<Codes | null>(null); // classification codes for the .ifc file and the COBie tables
   const setCodes = (c: Codes | null) => { setCodesNow(c); try { if (c) localStorage.setItem('codes', JSON.stringify(c)); else localStorage.removeItem('codes'); } catch { /* storage blocked: they last for this visit */ } };
   useEffect(() => { // an office uses the same codes from job to job
     // eslint-disable-next-line react-hooks/set-state-in-effect -- storage is read after hydration; a lazy initial state would not match the server render
     try { setCodesNow(readCodes(JSON.parse(localStorage.getItem('codes') ?? 'null'))); } catch { /* none kept */ }
   }, []);
-  const [other, setOther] = useState<Other | null>(null); // the earlier issue this one is compared with
-  const [scan, setScan] = useState<Scan | null>(null); // a scan of the real floor, laid on this drawing
+  const [other, setOther] = useState<Other | null>(was?.other ?? null); // the earlier issue this one is compared with
+  const [scan, setScan] = useState<Scan | null>(was?.scan ?? null); // a scan of the real floor, laid on this drawing
   const [change, setChange] = useState<number | null>(null); // the change that is picked
-  const [held, setHeld] = useState<Held[]>([]); // captures of the real building that stand beside this one
-  const [model, setModel] = useState(true); // false: only the captures are shown
+  const [held, setHeld] = useState<Held[]>(was?.held ?? []); // captures of the real building that stand beside this one
+  const [model, setModel] = useState(was?.model ?? true); // false: only the captures are shown
   const [tape, setTape] = useState<Tape | null>(null); // measuring in 3D, and what was clicked
   const hands = useRef<Hands>(null);
   const floor = plan === null ? null : Math.min(plan, good.levels.length - 1);
@@ -71,7 +72,8 @@ export default function Buildings() {
   const { issues } = read(text);
   const drawn = view.startsWith('drawing');
   const sampled = view.startsWith('drawing-sample'), folder = `${BASE}/samples/clinic-drawing${view === 'drawing-sample-2' ? '-2' : ''}`;
-  const [here, setHere] = useState<Record<string, Here>>({}); // what this tab has read itself, in the public copy: it lasts as long as the page
+  const [here, setHere] = useState<Record<string, Here>>(was?.here ?? {}); // what this tab has read itself, in the public copy: it lasts as long as the page
+  useEffect(() => { tab.open = { pick, view, text, good, roof, hidden, rule, side, past, saved, mayKeep, old, without, schema, other, scan, held, model, here }; });
   const own = here[view.replace('drawing-lines-', '')];
   const kept = view.startsWith('drawing-lines-'); // read with no AI because it must not leave this computer
 
@@ -93,7 +95,7 @@ export default function Buildings() {
   const job = drawn && !sampled && !STATIC ? view.replace(/^drawing-(lines-)?/, '') : '', typing = useRef(0), queue = useRef(Promise.resolve());
   const keep = (b: Building) => { // one after another, so an older one can never land on top of a newer one
     clearTimeout(typing.current); setOld(null);
-    if (!job || !mayKeep) { setSaved('Your corrections last until you leave this page.'); return; }
+    if (!job || !mayKeep) { setSaved('Your corrections last until you close this page or load it again.'); return; }
     queue.current = queue.current.then(async () => {
       const r = await fetch(`/api/read-drawing?id=${job}&action=save`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).catch(() => null);
       setSaved(r?.ok ? 'Your corrections are saved with the drawing on this computer.' : (await r?.json().catch(() => null))?.error ?? 'Not saved: the app did not answer. Download the reading to keep your corrections.');
@@ -129,11 +131,10 @@ export default function Buildings() {
   // on screen in `now` and updates it at once; after each redraw, `now` is set from the page again.
   const now = useRef<Shown>({ pick: FIRST, view: String(FIRST), text: pretty(SAMPLES[FIRST]), good: SAMPLES[FIRST], roof: true, hidden: 0 });
   useEffect(() => { now.current = { pick, view, text, good, roof, hidden }; });
-  const undo = useRef<Shown[]>([]); // what the assistant replaced, newest last
   const panel = useRef<{ r: Reading; id: string } | null>(null); // the drawing in the upload panel, and how far it is
   const onStatus = useCallback((r: Reading | null, id: string | null) => { panel.current = id ? { r: r ?? {}, id } : null; }, []);
   const dropDrawing = (id: string) => { // a deleted drawing leaves the screen too, and undo cannot bring it back
-    undo.current = undo.current.filter((u) => !u.view.endsWith(id));
+    forget(id);
     if (view.endsWith(id)) choose(FIRST);
   };
 
@@ -149,7 +150,7 @@ export default function Buildings() {
     // a drawing that must not leave this computer is not shown to the assistant either: its model runs in a cloud
     const state = (c = now.current, ask: { numbers?: boolean; floor?: number } = {}): Record<string, unknown> => c.view.startsWith('drawing-lines-') ? { private: true, note: 'The building on screen comes from a drawing its owner marked as not leaving this computer, so nothing about it can be read here. Say so.' } : describe(c.good, { roof: c.roof, floors: Math.max(1, c.good.levels.length - c.hidden) },
       { sample: c.pick >= 0 ? SAMPLES[c.pick].name : null, fromDrawing: c.view.startsWith('drawing'), issues: read(c.text).issues }, ask);
-    const replace = (next: Partial<Shown>) => { undo.current.push(now.current); return state(set(next)); };
+    const replace = (next: Partial<Shown>) => { tab.undo.push(now.current); return state(set(next)); };
     // the same view key, as when the visitor types: the camera stays where they put it
     const take = (r: ReturnType<typeof read>) => (r.b ? replace({ pick: -1, text: pretty(r.b), good: r.b }) : { ok: false, reason: `Nothing changed. ${r.issues.join(' ')}` });
     const w = window as unknown as { ModelShop?: object };
@@ -171,7 +172,7 @@ export default function Buildings() {
         setBuilding: (json: string) => take(read(json)),
         changeNumbers: (changes: { at: string; to: number }[]) => (now.current.view.startsWith('drawing-lines-') ? state() : take(withChanges(now.current.good, changes))), // a refusal would tell what is in it
         undo: () => {
-          const last = undo.current.pop();
+          const last = tab.undo.pop();
           return last ? state(set(last)) : { ok: false, reason: 'There is no change of the assistant\'s left to undo.' };
         },
         setView: ({ roof: on, floors }: { roof?: boolean; floors?: number }) => {
@@ -185,7 +186,7 @@ export default function Buildings() {
           if (now.current.view.startsWith('drawing-lines-')) return state(); // whether a room is there would tell what is in it
           const { b, rooms, now: is, reason } = chooseSurface(now.current.good, ask);
           if (!b) return { ok: false, reason: `Nothing changed. ${reason}` };
-          undo.current.push(now.current);
+          tab.undo.push(now.current);
           set({ pick: -1, text: pretty(b), good: b });
           return { ok: true, side: ask.side, surface: is, rooms: rooms.length > 12 ? `${rooms.length} rooms` : rooms };
         },
@@ -193,7 +194,7 @@ export default function Buildings() {
           if (now.current.view.startsWith('drawing-lines-')) return state(); // whether a room is there would tell what is in it
           const { b, reason, ...did } = furnish(now.current.good, { ...ask, out });
           if (!b) return { ok: false, reason: `Nothing changed. ${reason}` };
-          undo.current.push(now.current);
+          tab.undo.push(now.current);
           set({ pick: -1, text: pretty(b), good: b });
           return { ok: true, ...did, ...(did.done! < (ask.count ?? 1) && { note: out ? 'There were no more of them.' : 'There was no room for more of them.' }) };
         },

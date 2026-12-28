@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import AddDrawings, { useAdding, type Wrong } from '../components/AddDrawings';
 import { DOING, size, turn, UNREAD, wasSent } from '../components/DrawingUpload';
 import { AccountMenu, useAccount } from '../account';
+import { forget } from '../tab';
 import type { Building } from '@/lib/building';
 import { atLeast, ROLES, type Role } from '@/lib/roles';
 import type { Drawing, Project, Version } from '@/lib/projects';
@@ -95,7 +96,7 @@ function Row({ d, role = 'admin', others, onChange, onError }: { d: Drawing; rol
               </select>
             </label>
             <p className="hint">{wasSent(d)}</p>
-            <button type="button" className="second bad" disabled={!!busy} onClick={() => doing(ask(`${DRAWINGS}?id=${d.id}`, { method: 'DELETE' }))}>Delete for good</button>
+            <button type="button" className="second bad" disabled={!!busy} onClick={() => { forget(d.id); doing(ask(`${DRAWINGS}?id=${d.id}`, { method: 'DELETE' })); }}>Delete for good</button>
             <p className="hint">Deleting takes the drawing, its building and {d.versions > 1 ? `all ${d.versions} versions` : 'every file made from it'} off this computer ({size(d.bytes)}). It cannot be undone.{!d.lines && ' It does not reach what was already sent.'}</p>
           </div>
         )}

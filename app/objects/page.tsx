@@ -1,9 +1,11 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import InputHandler from '../components/InputHandler';
 import ModelViewer from '../components/ModelViewer';
 import { ENGINES } from '@/types/3d-model';
+import { bringRun } from '../components/objects';
 import { clock, halves, mb, useShop, WINDOW, type Job } from '../workshop';
 
 /** How long this has taken and what is usual, in the middle of the page while there is no model to look at, and else under the button. Its own component, so the one-second tick never re-renders the 3D view. */
@@ -47,9 +49,15 @@ function JobPanel({ job }: { job: Job }) {
 }
 
 export default function Objects() {
-  const { runs, active, setActiveId, setMetres, job, error, setError, submit, openFile, openSample } = useShop();
+  const { runs, active, setActiveId, setMetres, remove, hand, job, error, setError, submit, openFile, openSample } = useShop();
   const activeId = active?.id ?? null;
-  const fileRef = useRef<HTMLInputElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null), router = useRouter();
+  const [going, setGoing] = useState(false), [asking, setAsking] = useState<number | null>(null); // going: a model is made ready for the building; asking: the one whose removal waits for a second press
+  const place = async () => {
+    if (!active) return;
+    setGoing(true);
+    try { hand(await bringRun(active, active.metres)); router.push('/'); } catch (e) { setError({ message: e instanceof Error ? e.message : 'This model could not be put into the building.' }); setGoing(false); }
+  };
 
   return (
     <div className="shop">
@@ -77,6 +85,8 @@ export default function Objects() {
             waiting={job && !active && <JobPanel job={job} />}
             metres={active?.metres}
             onMetres={(m) => { if (active) setMetres(active.id, m); }}
+            onPlace={place}
+            going={going}
             onOpenSample={openSample}
             onError={(message) => setError({ message })}
           />
@@ -88,7 +98,7 @@ export default function Objects() {
                 onChange={(e) => { openFile(e.target.files?.[0]); e.target.value = ''; }} />
             </div>
             {runs.length === 0 ? (
-              <p className="log-empty">Each model you make is listed here, newest first, until you close the tab.</p>
+              <p className="log-empty">Each model you make is listed here, newest first.</p>
             ) : (
               <ul className="log">
                 {runs.map((r) => (
@@ -106,10 +116,14 @@ export default function Objects() {
                         </span>
                       </span>
                     </button>
+                    {asking === r.id
+                      ? <p className="ask">Remove it for good? What stands in a building stays there. <button type="button" className="linkish" onClick={() => { setAsking(null); remove(r.id); }}>Remove</button> <button type="button" className="linkish" onClick={() => setAsking(null)}>Keep</button></p>
+                      : <button type="button" className="linkish" aria-label={`Remove ${r.label}`} onClick={() => setAsking(r.id)}>Remove</button>}
                   </li>
                 ))}
               </ul>
             )}
+            {runs.length > 0 && <p className="log-empty">They are kept in this browser. Clearing its data removes them, so download what you want to keep for good.</p>}
           </aside>
         </main>
     </div>

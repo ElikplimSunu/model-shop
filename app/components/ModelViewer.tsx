@@ -172,16 +172,19 @@ export interface ViewerProps {
   /** How many metres one unit of the file is, once a person has given a measurement. */
   metres?: number;
   onMetres: (metres: number) => void;
+  /** Puts it into the building that is open on Buildings. */
+  onPlace: () => void;
+  going: boolean;
   onOpenSample: () => void;
   onError: (message: string) => void;
 }
 
-export default function ModelViewer({ url, name, bytes, reference, busy, waiting, metres, onMetres, onOpenSample, onError }: ViewerProps) {
+export default function ModelViewer({ url, name, bytes, reference, busy, waiting, metres, onMetres, onPlace, going, onOpenSample, onError }: ViewerProps) {
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [wire, setWire] = useState(false);
   const [spin, setSpin] = useState(false);
-  const dark = useDark(), can3D = useCan3D();
+  const dark = useDark(), can3D = useCan3D(), sides = useRef<HTMLDivElement>(null), [unsized, setUnsized] = useState(''); // unsized: the model that was to go into the building without a size
   const shown = stats && stats.url === url ? stats : null;
   const real = metres ?? (shown?.real ? 1 : null); // a model made from a photo has no size until someone gives one
   const f = (n: number) => (n / Math.max(shown!.w, shown!.d, shown!.h)).toFixed(2);
@@ -248,18 +251,18 @@ export default function ModelViewer({ url, name, bytes, reference, busy, waiting
       {url && shown && (
         <>
           <p className="sizes">{real === null && <><b className="num">{f(shown.w)} × {f(shown.d)} × {f(shown.h)}</b> width, depth, height as proportions, </>}<span className="num">{Math.round(shown.tris).toLocaleString('en-US')}</span> triangles{bytes ? `, ${(bytes / 1024 / 1024).toFixed(1)} MB` : ''}</p>
-          <div className="truesize" role="group" aria-label="Real size">
+          <div className="truesize" role="group" aria-label="Real size" ref={sides}>
             {([['Width', shown.w], ['Depth', shown.d], ['Height', shown.h]] as const).map(([label, n]) => (
               <Side key={url + label} label={label} metres={real === null ? null : n * real} onSet={(v) => onMetres(v / n)} />
             ))}
             <span>cm</span>
-            <p>{real === null ? 'Type one real measurement and the other two follow.' : 'The .glb is saved at this size.'}</p>
+            <p role={real === null && unsized === url ? 'alert' : undefined}>{real !== null ? 'The .glb is saved at this size.' : unsized === url ? 'How big is it really? Type one measurement, and then it can go into the building.' : 'Type one real measurement and the other two follow.'}</p>
           </div>
           <div className="viewbar">
             <button type="button" aria-pressed={spin} onClick={() => setSpin(!spin)}>Turntable</button>
             <button type="button" aria-pressed={wire} onClick={() => setWire(!wire)}>Wireframe</button>
             <button type="button" onClick={() => controls.current?.reset()}>Reset view</button>
-            <span className="get">{metres ? <button type="button" onClick={save}>Download .glb</button> : <a href={url} download={`${stem(name)}.glb`}>Download .glb</a>}</span>
+            <span className="get"><button type="button" disabled={going} onClick={() => { if (real !== null) return onPlace(); setUnsized(url); sides.current?.querySelector<HTMLInputElement>('label:last-of-type input')?.focus(); }}>{going ? 'Getting it ready…' : 'Put it in the building'}</button>{metres ? <button type="button" onClick={save}>Download .glb</button> : <a href={url} download={`${stem(name)}.glb`}>Download .glb</a>}</span>
           </div>
         </>
       )}

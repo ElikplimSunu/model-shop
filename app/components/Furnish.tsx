@@ -7,10 +7,13 @@ import { partsOf, type Building, type Fixture, type Point } from '@/lib/building
 import { floorsOf } from '@/lib/edit';
 import { thingName } from '@/lib/find';
 import { add, CATALOG, change, lookedAt, placeFor, settle, takeOut, thingAt, turnFor, worldFor, type Thing } from '@/lib/furnish';
+import { length } from '@/lib/glb';
 import { holds, roomsOf, type Room } from '@/lib/rooms';
 import { STEP, type Place } from '@/lib/walk';
 import Metres from './Metres';
+import { useObjects, type Run } from '../workshop';
 import { bringIn, missing, modelOf } from './Models';
+import { bringRun, calledOf, heightless } from './objects';
 import type { Mats } from './Solids';
 import type { Way } from './Walk';
 
@@ -68,10 +71,15 @@ export function useFurnish({ b, on, walk, plan, picked, onChange, undo }: { b: B
     shift: (by: Point) => { if (chosen && f) alter(chosen, { ...f, at: [f.at[0] + by[0], f.at[1] + by[1]] }, 'It cannot go further that way.'); },
     size: (w: number, d: number, h?: number) => { if (chosen && f) alter(chosen, { ...f, size: [w, d], ...(h && { h }) }, 'There is no room for one of that size here.'); },
     out: () => { if (chosen) done(takeOut(b, chosen), null); },
+    /** One of the visitor's own objects, already open. */
+    own: async (get: () => Promise<Fixture>) => {
+      setSay('Opening the model…');
+      try { const got = await get(); setSay(''); act.bring(got); } catch (e) { setSay(e instanceof Error ? e.message : 'This model could not be opened.'); }
+    },
     open: async (file: File) => {
       setSay('Opening the model…');
       try {
-        const was = b.levels.flatMap((lv) => lv.fixtures ?? []).filter(missing).map((x) => x.file), got = await bringIn(file);
+        const was = b.levels.flatMap((lv) => lv.fixtures ?? []).filter(missing).map((x) => x.file), got = await bringIn(file, file.name);
         setSay('');
         if (was.includes(got.file)) setSay(`${got.name} is back in its place.`); else act.bring(got);
       } catch (e) { setSay(e instanceof Error ? e.message : 'This file could not be opened.'); }
@@ -163,7 +171,11 @@ export function Hand({ ref, b, place, wayRef, furnish: { carry, chosen, f, putRe
 
 /** The things to add, and what can be done with the one that is chosen or carried. `keys`: the view has the mouse, so nothing here can be clicked. */
 export function Furnish({ furnish: { carry, chosen, f, say, act }, walk, keys, finger, low, undo }: { furnish: Furnishing; walk: boolean; keys: boolean; finger: boolean; low: boolean; undo: (() => void) | null }) {
-  const model = f?.kind === 'model';
+  const model = f?.kind === 'model', shop = useObjects(), [asks, setAsks] = useState<{ run: Run; high: number } | null>(null); // asks: an object that nobody has given a real size
+  const own = async (run: Run) => {
+    const high = await heightless(run).catch(() => null);
+    if (high) setAsks({ run, high }); else await act.own(() => bringRun(run, run.metres));
+  };
   return (
     <div className={low ? 'viewbar furnish hud low' : 'viewbar furnish'} role="group" aria-label="Furnish">
       {carry ? <>
@@ -183,8 +195,9 @@ export function Furnish({ furnish: { carry, chosen, f, say, act }, walk, keys, f
         </> : <p>{keys ? 'Click on a thing to choose it. Esc gives the mouse back.' : walk ? 'Add something, or click on a thing to move, turn or take it out.' : 'Add something, or click on a thing. Drag it to move it.'}</p>}
         {!keys && <>
           <label className="field">Add
-            <select value="" onChange={(e) => { const c = CATALOG[Number(e.target.value)]; act.bring({ kind: c.kind, size: c.size, at: [0, 0] }); e.target.blur(); }}>
+            <select value="" onChange={(e) => { const v = e.target.value, mine = shop?.runs.find((r) => v === `o${r.id}`), c = CATALOG[Number(v)]; setAsks(null); if (mine) void own(mine); else act.bring({ kind: c.kind, size: c.size, at: [0, 0] }); e.target.blur(); }}>
               <option value="" disabled>furniture or a fitting</option>
+              {!!shop?.runs.length && <optgroup label="Your objects">{shop.runs.map((r) => <option key={r.id} value={`o${r.id}`}>{calledOf(r).slice(0, 60)}</option>)}</optgroup>}
               {CATALOG.map((c, i) => <option key={i} value={i}>{c.name}</option>)}
             </select>
           </label>
@@ -192,6 +205,14 @@ export function Furnish({ furnish: { carry, chosen, f, say, act }, walk, keys, f
             <input type="file" accept=".glb" className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; if (file) void act.open(file); e.target.value = ''; }} />
           </label>
           <button type="button" disabled={!undo} onClick={() => { act.choose(null); undo?.(); }}>Undo</button>
+          {asks && <form className="howbig" onSubmit={(e) => { // Objects asks the same, and what is typed in one place counts in the other
+            e.preventDefault();
+            const box = e.currentTarget.elements.namedItem('high') as HTMLInputElement, high = length(box.value), { run } = asks;
+            if (!high) return box.select();
+            shop?.setMetres(run.id, high / asks.high); setAsks(null); void act.own(() => bringRun(run, high / asks.high));
+          }}>
+            <label className="metres">How high is {calledOf(asks.run).slice(0, 40)} really?<input name="high" type="text" autoComplete="off" autoFocus /> cm</label><button type="submit">Put it in</button><button type="button" onClick={() => setAsks(null)}>Leave it</button>
+          </form>}
         </>}
       </>}
       {say && <p className="say" role="alert">{say}</p>}
