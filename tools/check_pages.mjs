@@ -784,7 +784,7 @@ const checks = [
   }),
 
   ...['desktop', 'phone'].map((size) => () => check(`an object made here goes into the building, which waits as it was left, ${size}`, async (p, { button, tidy, download }) => {
-    const phone = size === 'phone', view = p.locator('.view canvas'), panel = p.getByRole('group', { name: 'Furnish' }), go = (n) => p.locator('nav').getByRole('link', { name: n, exact: true }).click();
+    const phone = size === 'phone', view = p.locator('.view canvas'), panel = p.getByRole('group', { name: 'Furnish' }), go = async (n) => { await p.locator('nav').getByRole('link', { name: n, exact: true }).click(); await p.locator('nav [aria-current="page"]', { hasText: n }).waitFor(); };
     const text = () => numbers(p).inputValue(), shows = async () => { await p.getByRole('tab', { name: 'Numbers' }).click(); return JSON.parse(await text()); }, tall = p.getByRole('textbox', { name: 'Height', exact: true });
     const put = async () => {
       await panel.getByText('Put it here').waitFor();
@@ -805,7 +805,7 @@ const checks = [
     await p.waitForFunction((d) => document.querySelector('.view canvas').dataset.spot !== d, door);
     const stood = await spot(), was = await shows();
     await go('Objects');
-    await p.locator('.right input[type=file]').setInputFiles({ name: 'desk lamp.glb', mimeType: 'model/gltf-binary', buffer: read('public/samples/mug.glb') });
+    await p.locator('.right input[accept^=".glb,model"]').setInputFiles({ name: 'desk lamp.glb', mimeType: 'model/gltf-binary', buffer: read('public/samples/mug.glb') });
     await p.locator('.log li').waitFor();
     await drawn(p);
 
@@ -827,7 +827,7 @@ const checks = [
 
     // the same one again from the list, and one that has no size: Furnish asks for it, and Objects then knows it too
     await go('Objects');
-    await p.locator('.right input[type=file]').setInputFiles({ name: 'stool.glb', mimeType: 'model/gltf-binary', buffer: read('public/samples/mug.glb') });
+    await p.locator('.right input[accept^=".glb,model"]').setInputFiles({ name: 'stool.glb', mimeType: 'model/gltf-binary', buffer: read('public/samples/mug.glb') });
     await p.locator('.log li').nth(1).waitFor();
     await go('Buildings');
     await button('Walk').click();
