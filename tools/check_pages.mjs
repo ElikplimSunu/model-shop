@@ -194,10 +194,10 @@ const checks = [
     await p.getByRole('tab', { name: 'Numbers' }).click();
     await numbers(p).fill(String(read('public/samples/clinic.json')));
     await button('Walk').click();
-    await p.getByText('Walk with the arrow keys').waitFor();
+    await p.getByText('Walk with the arrow keys').waitFor(); await p.locator('.view canvas[data-spot]').waitFor();
     await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: 'G01 Waiting room' });
     const view = p.locator('.view canvas'), box = await view.boundingBox(), mid = [box.x + box.width / 2, box.y + box.height / 2];
-    const spot = async () => { const [x, y, feet] = (await p.locator('[data-spot]').getAttribute('data-spot')).split(',').map(Number); return { at: [x, y], feet }; };
+    const spot = async () => { const [x, y, feet] = (await view.getAttribute('data-spot')).split(',').map(Number); return { at: [x, y], feet }; };
     const look = async () => Number(await view.getAttribute('data-look'));
     const been = [];
     for (const [x, y] of [[5, 5.2], [7.5, 5.2], [7.5, 6.75], [6.9, 7.1], [6.9, 11], [8.15, 11], [8.15, 7.1], [7.5, 6.8], [7.5, 5.2], [5, 5.2]]) {
@@ -220,11 +220,61 @@ const checks = [
     await p.getByText('Grid: 1 m squares').waitFor();
   }, { still: false }),
 
+  () => check('the view takes the mouse, fills the screen and listens to a game controller', async (p, { button, tidy }) => {
+    await p.addInitScript(() => { window.pads = [null]; navigator.getGamepads = () => window.pads; }); // a controller of our own
+    await p.goto(`${at}/buildings/`);
+    await p.getByRole('tab', { name: 'Numbers' }).click();
+    await numbers(p).fill(String(read('public/samples/clinic.json')));
+    await button('Walk').click();
+    const view = p.locator('.view canvas'), status = p.locator('.sizes').first(), now = async () => { const [x, y] = (await view.getAttribute('data-spot')).split(',').map(Number); return { x, y, look: Number(await view.getAttribute('data-look')), tilt: Number(await view.getAttribute('data-tilt')) }; };
+    const until = (what, was) => p.waitForFunction(([k, v]) => document.querySelector('.view canvas').dataset[k] !== v, [what, was]);
+    await status.getByText('Click the view to look with the mouse').waitFor(); await view.and(p.locator('[data-spot]')).waitFor();
+    const box = await view.boundingBox(), mid = [box.x + box.width / 2, box.y + box.height / 2];
+
+    // a click hands it the mouse: moving it looks round with no button held
+    await p.mouse.click(...mid);
+    await status.getByText('Esc gives the mouse back').waitFor();
+    assert.equal(await button('Walk forward').count(), 0); // nothing can be pressed without a pointer
+    const move = (x, y) => p.evaluate(([movementX, movementY]) => { document.dispatchEvent(new MouseEvent('mousemove', { movementX, movementY })); }, [x, y]); // a browser without a window sends each move there and back again
+    await move(5, 0); await p.waitForTimeout(500);
+    const from = await now();
+    await move(100, 50);
+    await until('look', from.look.toFixed(3)); await p.waitForTimeout(400);
+    const to = await now();
+    assert.ok(to.look < from.look - 0.1 && to.tilt < from.tilt - 0.05, `right and down: from ${from.look}, ${from.tilt} to ${to.look}, ${to.tilt}`);
+
+    // the whole screen, by the key and by the button
+    await p.keyboard.press('f');
+    await p.waitForFunction(() => { const r = document.querySelector('.stage').getBoundingClientRect(); return r.width >= innerWidth && r.height >= innerHeight; });
+    await p.evaluate(() => document.exitPointerLock());
+    await button('Leave full screen').waitFor();
+    await tidy('walking on the whole screen', '.stage');
+    await button('Leave full screen').click();
+    await p.waitForFunction(() => document.querySelector('.stage').getBoundingClientRect().height < innerHeight && !document.fullscreenElement);
+
+    // a controller: a stick half pushed is a slower walk, and the shoulder button is the next room
+    const hold = (axes, on = []) => p.evaluate(([axes, on]) => { window.pads[0] = { connected: true, mapping: 'standard', axes, buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: on.includes(i) })) }; }, [axes, on]);
+    await hold([0, 0, 0, 0]);
+    await p.evaluate(() => window.dispatchEvent(new Event('gamepadconnected')));
+    await status.getByText('the left stick walks').waitFor();
+    const rest = await now();
+    await hold([0.05, -0.08, 0, 0]); await p.waitForTimeout(900);
+    assert.deepEqual(await now(), rest); // a stick that does not lie quite in the middle
+    await hold([0, -1, 0, 0]); await until('spot', await view.getAttribute('data-spot')); await p.waitForTimeout(600); await hold([0, 0, 0, 0]); await p.waitForTimeout(400);
+    const on = await now(), far = [on.x - rest.x, on.y - rest.y];
+    assert.ok(Math.hypot(...far) > 0.2 && Math.abs(Math.atan2(far[1], far[0]) - Math.atan2(Math.sin(rest.look), Math.cos(rest.look))) < 0.6, `it walked ${far} looking ${rest.look}`);
+    await hold([0, 0, 1, 0]); await p.waitForFunction((l) => Number(document.querySelector('.view canvas').dataset.look) < l - 0.2, on.look); await hold([0, 0, 0, 0]);
+    const rooms = p.getByRole('combobox', { name: 'Stand in' }), room = Number(await rooms.inputValue());
+    await hold([0, 0, 0, 0], [5]); await p.waitForFunction((r) => Number(document.querySelector('.viewbar .field select').value) === r + 1, room); await hold([0, 0, 0, 0]); await p.waitForTimeout(400);
+    await hold([0, 0, 0, 0], [4]); await p.waitForFunction((r) => Number(document.querySelector('.viewbar .field select').value) === r, room); await hold([0, 0, 0, 0]); await p.waitForTimeout(400);
+    await hold([0, 0, 0, 0], [1]); await p.getByText('Grid: 1 m squares').waitFor(); // B leaves
+  }, { still: false }),
+
   () => check('a walk by hand on a phone, and still views for those who ask for less motion', async (p, { button, tidy }) => {
     await p.goto(`${at}/buildings/`);
     await button('Walk').click();
     const spot = () => p.locator('[data-spot]').getAttribute('data-spot'), look = async () => Number(await p.locator('.view canvas').getAttribute('data-look'));
-    await p.getByText('Pick a room').waitFor();
+    await p.getByText('Pick a room').waitFor(); await p.locator('.view canvas[data-spot]').waitFor();
     assert.equal(await button('Walk forward').count(), 0);
     await p.locator('.view canvas[data-look]').waitFor();
     const from = await look();
