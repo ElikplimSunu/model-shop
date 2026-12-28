@@ -117,7 +117,7 @@ const fits = async (p, what, inside = 'body') => {
 };
 
 const at = await app();
-const browser = await playwright[BROWSER].launch({ chromium: { args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] }, firefox: { headless: false, firefoxUserPrefs: { 'webgl.force-enabled': true } } }[BROWSER]); // Firefox draws in 3D only in a window; with no screen, start this with xvfb-run
+const open = () => playwright[BROWSER].launch({ chromium: { args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] }, firefox: { headless: false, firefoxUserPrefs: { 'webgl.force-enabled': true } } }[BROWSER]); // Firefox draws in 3D only in a window; with no screen, start this with xvfb-run
 const SIZES = { desktop: [1440, 900], laptop: [1100, 800], phone: [390, 844] };
 let failed = 0;
 const gone = new Set(); // drawings one check deleted: another, open on the same list, may still have been asking for their pictures
@@ -126,11 +126,11 @@ const slow = () => { const draw = requestAnimationFrame.bind(window); window.req
 
 const LEFT = /^Assistant startup failed| due to access control checks/; // all but Chrome's engine report what was still coming in when a page is left; that the assistant loads is a check of its own
 
-/** One check in a browser window of its own. Any error the page reports fails it too, but for the answer `refused` that it asks for itself. */
+/** One check in a browser of its own: windows of one browser wait for each other, as Chrome draws all of them in one place. Any error the page reports fails it too, but for the answer `refused` that it asks for itself. */
 async function check(name, work, { size = 'desktop', colorScheme = 'light', still = true, refused = 0 } = {}) {
   if (!name.includes(ONLY)) return;
   const [width, height] = SIZES[size];
-  const w = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: still ? 'reduce' : 'no-preference', hasTouch: size === 'phone', acceptDownloads: true });
+  const browser = await open(), w = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: still ? 'reduce' : 'no-preference', hasTouch: size === 'phone', acceptDownloads: true });
   // 3D without a graphics card is slow, so the page draws five times a second here, not sixty
   await w.addInitScript(slow);
   const p = await w.newPage(), errors = [], heard = [], start = Date.now(), took = () => `${Math.round((Date.now() - start) / 1000)} s`;
@@ -157,7 +157,7 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
     await p.screenshot({ path: path.join(ROOT, shot), timeout: 5000 }).catch(() => {});
     console.log(`FAILED  ${name} after ${took()} (${shot})\n${e.message}\n${wrong().slice(0, 5).join('\n')}\n${said}\n${heard.slice(-6).join('\n')}`);
   }
-  await w.close();
+  await browser.close();
 }
 
 const numbers = (p) => p.getByRole('textbox', { name: 'The building as numbers' });
@@ -1045,5 +1045,4 @@ checks.reverse().push(...looks); // the longest first
 // a few at a time: each window draws in 3D without a graphics card, and in Firefox one such window takes all there is
 const line = [...checks];
 await Promise.all((BROWSER === 'firefox' ? [1] : [1, 2, 3]).map(async () => { while (line.length) await line.shift()(); }));
-await browser.close();
 process.exit(failed ? 1 : 0);
