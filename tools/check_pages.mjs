@@ -457,12 +457,17 @@ const checks = [
     await one.getByRole('button', { name: 'Measure the same thing here' }).click();
     const { x, y, width, height } = await p.locator('.view canvas').boundingBox(), readout = p.locator('.sizes');
     await readout.getByText('click two points').waitFor(); await p.waitForTimeout(600);
+    await p.evaluate(() => addEventListener('pointerdown', (e) => { window.mouse = e.pointerId; }, { once: true, capture: true })); // each browser gives the mouse a number of its own
     await p.mouse.click(x + width / 2 - 40, y + height / 2);
     await readout.getByText('the second point').waitFor();
     await p.mouse.click(x + width / 2 + 40, y + height / 2);
     const long = Number((await readout.getByText('between the two points').textContent()).match(/[\d.]+/)[0]);
     assert.ok(long > 0.3 && long < 6, `${long} m`);
-    await one.getByLabel('On your tape').fill((2 * long).toFixed(2)); await one.getByLabel('On your tape').press('Enter');
+    // two more, quicker than the view is drawn again: the first of them is not forgotten
+    await p.locator('.view canvas').evaluate((c, [x, y]) => { for (const dx of [-60, 60]) for (const [Kind, name] of [[PointerEvent, 'pointerdown'], [PointerEvent, 'pointerup'], [MouseEvent, 'click']]) c.dispatchEvent(new Kind(name, { bubbles: true, clientX: x + dx, clientY: y, pointerId: window.mouse, button: 0 })); }, [x + width / 2, y + height / 2]);
+    await p.waitForFunction((was) => { const m = document.querySelector('.sizes').textContent.match(/^([\d.]+) m between/); return m && Number(m[1]) > 1.2 * was; }, long);
+    const now = Number((await readout.getByText('between the two points').textContent()).match(/[\d.]+/)[0]);
+    await one.getByLabel('On your tape').fill((2 * now).toFixed(2)); await one.getByLabel('On your tape').press('Enter');
     await p.waitForFunction((was) => Number(document.querySelector('.capture .num').textContent.match(/[\d.]+/)[0]) > 1.9 * was, w);
 
     await one.getByRole('button', { name: 'Walk in it' }).click();

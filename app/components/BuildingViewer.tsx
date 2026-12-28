@@ -2,7 +2,7 @@
 
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Grid, Html, OrbitControls } from '@react-three/drei';
-import { ComponentRef, type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { ComponentRef, type Dispatch, type Ref, type SetStateAction, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import type { Change } from '@/lib/compare';
@@ -243,7 +243,7 @@ const RAYS = { params: { Points: { threshold: 0.04 } } } as Partial<THREE.Raycas
 const TOOLS = { wall: 'Drag from one end of the wall to the other. It jumps to walls close by.', door: 'Click on a wall where the door is.', window: 'Click on a wall where the window is.' };
 
 /** Captures of the real building in this view, whether the model is shown with them, and the tape that measures both. */
-export type Real = { all: Held[]; model: boolean; tape: Tape | null; setTape: (t: Tape | null) => void };
+export type Real = { all: Held[]; model: boolean; tape: Tape | null; setTape: Dispatch<SetStateAction<Tape | null>> };
 export type Hands = { walkIn: (capture: number) => void };
 
 export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, comparing, onNorth, without = [], schema = 'IFC2X3', codes = null }: { ref?: Ref<Hands>; real: Real; b: Building; without?: Extra[]; schema?: Kind; codes?: Codes | null;  reading: Reading | null; comparing?: { changes: Change[]; on?: Change; dots?: Point[]; level?: number } | null; onNorth: (degrees: number) => void } & Look & Above) {
@@ -316,7 +316,10 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
     return { pos: [mx, (b.base ?? 0) + 0.02, -my] as [number, number, number], text: `${w.face.toFixed(2)} m` };
   });
 
-  const mark3D = ({ x, y, z }: THREE.Vector3, on: number) => { const more = tape!.ends.length === 1; setTape({ ends: [...(more ? tape!.ends : []), [x, -z, y]], on: [...(more ? tape!.on : []), on] }); }; // a third click starts again
+  const mark3D = ({ x, y, z }: THREE.Vector3, on: number) => setTape((was) => { // from what the tape says by now: a quick second click can come before this view was drawn again
+    const first = was?.ends.length === 1 ? was : null; // a third click starts again
+    return was && { ends: [...(first?.ends ?? []), [x, -z, y]], on: [...(first?.on ?? []), on] };
+  });
   const long = tape && lengthOf(tape);
   const save = (what: Parameters<typeof download>[0], ext: FileKind) => download(what, slug(b.name), ext);
   const saveScene = () => {
