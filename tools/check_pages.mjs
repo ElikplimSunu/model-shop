@@ -929,7 +929,7 @@ if (!STATIC) checks.push(
     await p.goto(`${at}/projects/`);
     await p.getByLabel('This drawing must not leave this computer').check();
     await p.locator('.drop input[type=file]').setInputFiles([a, bad, b]);
-    const project = (n) => p.getByRole('region', { name: n, exact: true }), link = (f) => p.getByRole('link', { name: base(f), exact: true });
+    const project = (n) => p.getByRole('group', { name: n, exact: true }), link = (f) => p.getByRole('link', { name: base(f), exact: true });
     for (const f of [a, b]) await link(f).waitFor({ timeout: 120_000 }); // no question about floors: reading here is free
     await p.locator('.failed').getByText(base(bad)).waitFor();
     await tidy('two buildings and one that failed');
