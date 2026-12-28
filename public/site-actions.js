@@ -19,6 +19,33 @@ const onPage = (run) => (args) => {
   return page ? run(page, args ?? {}) : NOT_OPEN;
 };
 
+/**
+ * Wrap a page operation that changes something: when it did, say what, in the page's own words, for the line under the
+ * assistant's answer (public/site.js). A small model may say that it did a thing it never did; this line cannot.
+ *
+ * :param run: Takes the page object and the validated arguments.
+ * :param words: Takes the arguments and gives what was done.
+ * :return: The action's execute function.
+ */
+const doing = (run, words) => onPage((page, args) => {
+  const result = run(page, args);
+  if (result?.ok !== false && !result?.private) globalThis.dispatchEvent?.(new CustomEvent("modelshop:done", { detail: words(args) }));
+  return result;
+});
+/** The same for an operation that only reads: the line says when an answer was given without looking at the page. */
+const looking = (run) => onPage((page, args) => {
+  globalThis.dispatchEvent?.(new CustomEvent("modelshop:looked"));
+  return run(page, args);
+});
+const viewed = ({ roof, floors }) => [roof === false && "took the roof off", roof === true && "put the roof on", floors && `showed ${floors === 1 ? "the bottom floor" : `the bottom ${floors} floors`}`].filter(Boolean).join(" and ") || "looked at the view";
+const renumbered = ({ changes }) => (changes.length > 3 ? `changed ${changes.length} numbers` : `changed ${changes.map((c) => `${c.at} to ${c.to}`).join(", ")}`);
+
+/** The samples of lib/building.ts, by name, so that a model knows them without asking (app/buildings/page.test.tsx compares the two). */
+const SAMPLES = [
+  "Studio, 6 by 4 m", "Two-bedroom bungalow, 12 by 8 m", "Two-storey house, 9 by 7 m", "House with a round end and a pitched roof",
+  "L-shaped bungalow with a hipped roof", "House with two gabled wings",
+];
+
 const NO_ARGS = { type: "object", properties: {}, additionalProperties: false };
 
 /**
@@ -29,33 +56,60 @@ const NO_ARGS = { type: "object", properties: {}, additionalProperties: false };
 export function registerActions(actions) {
   actions.register({
     name: "get_building",
-    description: "Read the building on the Buildings page: its numbers (\"building\", in metres), each floor's height, area, walls, doors and windows, its rooms with their areas, what to check about the rooms, the outside size, what the 3D view shows, and the sample names. Call it before answering about the building or changing it, and again in each turn: the visitor can also change the page.",
+    description: "Read the building on the Buildings page, in metres: the outside size, each floor's height, area, walls, doors and windows, its rooms with their areas, what to check about the rooms, and what the 3D view shows. Call it before answering about the building or changing it, and again in each turn: the visitor can also change the page. Ask with numbers true only to change something: that adds \"building\", every number the page is made of, which is long.",
     effect: "read",
-    inputSchema: NO_ARGS,
-    execute: onPage((page) => page.getState()),
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        numbers: { type: "boolean", description: "true adds the building's own numbers, needed before a change." },
+        floor: { type: "integer", minimum: 1, maximum: 200, description: "List the rooms of this floor, counted from the bottom, when the answer says that they are left out." },
+      },
+    },
+    execute: looking((page, args) => page.getState(args)),
   });
   actions.register({
     name: "get_reading",
     description: "Read where the building on screen was read from and what to check in it (\"on_screen\": page and sheet of each floor, how many parts have little to back them, the first ones to check with their place, length and reason), and how far the drawing in the upload panel is (\"upload_panel\": its state, floors, warnings, money spent). It starts and stops nothing.",
     effect: "read",
     inputSchema: NO_ARGS,
-    execute: onPage((page) => page.getReading()),
+    execute: looking((page) => page.getReading()),
   });
   actions.register({
     name: "show_sample",
-    description: "Show one of the sample buildings, by its exact name from \"samples\" in website_get_building. It replaces the building on screen; website_undo brings it back.",
+    description: "Show one of the sample buildings, by its exact name. It replaces the building on screen; website_undo brings it back.",
     effect: "write",
     inputSchema: {
       type: "object",
       additionalProperties: false,
       required: ["name"],
-      properties: { name: { type: "string", minLength: 1, maxLength: 120, description: "A sample name, exactly as website_get_building lists it." } },
+      properties: { name: { type: "string", enum: SAMPLES, description: "The sample's name." } },
     },
-    execute: onPage((page, args) => page.showSample(args.name)),
+    execute: doing((page, args) => page.showSample(args.name), ({ name }) => `showed ${name}`),
+  });
+  actions.register({
+    name: "change_numbers",
+    description: "Change some of the building's numbers and keep the rest: a floor's height, a wall's thickness or place, a door's or window's size. Each change names a number by its place in \"building\" (website_get_building with numbers true), such as levels.0.height, wallThickness, levels.0.outline.1.0 or levels.1.openings.2.width, all counted from 0, and gives its new value in metres. Several changes are made together or not at all. Returns the new state, or ok false with the reason and nothing changed. website_undo reverses it.",
+    effect: "write",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["changes"],
+      properties: {
+        changes: {
+          type: "array", minItems: 1, maxItems: 400,
+          items: {
+            type: "object", additionalProperties: false, required: ["at", "to"],
+            properties: { at: { type: "string", minLength: 1, maxLength: 120, description: "The number's place, such as levels.0.height." }, to: { type: "number", description: "Its new value, in metres." } },
+          },
+        },
+      },
+    },
+    execute: doing((page, args) => page.changeNumbers(args.changes), renumbered),
   });
   actions.register({
     name: "set_building",
-    description: "Replace the building with changed numbers, checked by the same rules as the page's Numbers box. Start from \"building\" in website_get_building, change only what the visitor asked, and send the whole building back as JSON text. Metres throughout. Each level has name, height (floor to ceiling), outline (exterior wall centrelines, corner by corner), optional walls ([[x, y], [x, y], thickness?] inside walls) and openings ({wall, at, width, height, sill?, kind}: wall counts the outline sides from 0, then the inside walls; at is the distance along that wall; windows have a sill; a door may say how it opens with door (single, double, sliding, folding), hinge (start or end: the jamb nearer that end of the wall) and opens (left or right of the wall, looking from its start), left out when not known; tag is its mark on the drawing), and optional rooms ({name, number?, at: [x, y]}: a label at a point inside each room; the walls make the rooms, so when walls move, keep each label inside its room), and optional curves ({wall, bow}: a wall that is part of a circle, bow metres to the left of the straight line from its start to its end at its middle, negative to the right). An optional roof makes it pitched: {eaves, ridge, overhang?} in metres, eaves and ridge above the ground floor's floor, with one of along (\"x\" or \"y\": one ridge that way, a gable at each end), hip true (a slope from every wall) or wings true (a ridge and a gable for each wing); without it the roof is flat. Levels stack from the ground up. Returns the new state, or ok false with the reason and nothing changed. website_undo reverses it.",
+    description: "Replace the whole building, to add or take away a wall, door, window, room or floor; for other changes use website_change_numbers. Checked by the same rules as the page's Numbers box. Start from \"building\" in website_get_building with numbers true, change only what the visitor asked, and send the whole building back as JSON text. Metres throughout. Each level has name, height (floor to ceiling), outline (exterior wall centrelines, corner by corner), optional walls ([[x, y], [x, y], thickness?] inside walls) and openings ({wall, at, width, height, sill?, kind}: wall counts the outline sides from 0, then the inside walls; at is the distance along that wall; windows have a sill; a door may say how it opens with door (single, double, sliding, folding), hinge (start or end: the jamb nearer that end of the wall) and opens (left or right of the wall, looking from its start), left out when not known; tag is its mark on the drawing), and optional rooms ({name, number?, at: [x, y]}: a label at a point inside each room; the walls make the rooms, so when walls move, keep each label inside its room), and optional curves ({wall, bow}: a wall that is part of a circle, bow metres to the left of the straight line from its start to its end at its middle, negative to the right). An optional roof makes it pitched: {eaves, ridge, overhang?} in metres, eaves and ridge above the ground floor's floor, with one of along (\"x\" or \"y\": one ridge that way, a gable at each end), hip true (a slope from every wall) or wings true (a ridge and a gable for each wing); without it the roof is flat. Levels stack from the ground up. Returns the new state, or ok false with the reason and nothing changed. website_undo reverses it.",
     effect: "write",
     inputSchema: {
       type: "object",
@@ -64,7 +118,7 @@ export function registerActions(actions) {
       // JSON text, as the page's Numbers box takes it: the runtime's schemas cannot describe the building's mixed lists
       properties: { building: { type: "string", minLength: 2, maxLength: 120000, description: "The whole building as JSON text, in the same form as \"building\" in website_get_building." } },
     },
-    execute: onPage((page, args) => page.setBuilding(args.building)),
+    execute: doing((page, args) => page.setBuilding(args.building), () => "changed the building"),
   });
   actions.register({
     name: "set_view",
@@ -78,13 +132,13 @@ export function registerActions(actions) {
         floors: { type: "integer", minimum: 1, maximum: 200, description: "How many floors to show, counted from the bottom." },
       },
     },
-    execute: onPage((page, args) => page.setView(args)),
+    execute: doing((page, args) => page.setView(args), viewed),
   });
   actions.register({
     name: "undo",
     description: "Undo the assistant's last change to the building (a sample switch or new numbers), one step each call. It does not undo the visitor's own typing.",
     effect: "write",
     inputSchema: NO_ARGS,
-    execute: onPage((page) => page.undo()),
+    execute: doing((page) => page.undo(), () => "undid the last change"),
   });
 }

@@ -142,6 +142,14 @@ with tempfile.TemporaryDirectory() as d:
     print('ok  a page named by hand is searched for its plan')
     fresh()
 
+    # a small model calls every page it is shown page 1: what it finds there belongs to the page it was asked about
+    asked.clear()
+    refuse.append(lambda what, text: what == 'sort' and json.dumps({'project': None, 'pages': [{'page': 1, 'kind': 'floor plans', 'plans': [{'name': 'Attic floor plan', 'type': 'floor', 'level': None, 'box': [0.1, 0.1, 0.9, 0.9]}]}]}))
+    s = run(); refuse.clear()
+    assert asked == ['sort'] and s['pages'][-1] == {'page': pages, 'kind': 'floor plans', 'by': 'ai'} and 'Attic floor plan' in [f['name'] for f in s['left_out'] + s['floors']], (asked, s)
+    fresh()
+    print('ok  a plan found on the page that was asked about is kept, whatever number the model gives that page')
+
     # one job left to Claude and no key: it says so instead of starting
     for setting, why in ((f'walls={url}', 'no ANTHROPIC_API_KEY'), ('wall=http://127.0.0.1', 'DRAWING_MODELS'), ('walls=claude', 'DRAWING_MODELS')):
         os.environ['DRAWING_MODELS'] = setting

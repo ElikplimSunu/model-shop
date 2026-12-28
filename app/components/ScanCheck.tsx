@@ -39,7 +39,7 @@ export function OpenScan({ b, floor, trial, onScan }: { b: Building; floor: numb
         <input type="file" accept=".ply,.xyz,.pts,.txt,.csv" className="sr-only" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) work(f.name, async () => readPoints(await f.arrayBuffer())); e.target.value = ''; }} />
       </label>
       {trial && <p className="hint">No scan at hand? <button type="button" className="linkish" disabled={busy} onClick={() => work('a made-up scan', async () => { const real = await trial(); return real && pretendCloud(real, level, { turn: 0.6, by: [20, -7] }); })}>Try it with a made-up one</button>, of this clinic with one wall built in another place.</p>}
-      <p className="hint">Scan every room with its walls up to the ceiling, and save it as a point cloud. So far this has only been tried on made-up scans.</p>
+      <p className="hint">Scan every room with its walls up to the ceiling, and save it as a point cloud. Tried on three laser scans of a real building, each of part of a floor, and on made-up ones. A scan made with a phone has not been tried yet.</p>
       {err && <div className="err" role="alert"><p>{err}</p></div>}
     </section>
   );
@@ -75,7 +75,7 @@ export default function ScanCheck({ b, scan, setScan, result, on, onPick, onTake
       )}
       <div className="done">
         {n > 0 && <button type="button" className="second" onClick={save}>Download the list (.xlsx)</button>}
-        {(result.alike || scan.way > 0) && <p className="hint">Does it lie the wrong way round? <button type="button" className="linkish" onClick={() => { onPick(null); setScan({ ...scan, way: scan.way + 1, left: [] }); }}>Turn the scan</button></p>}
+        {(result.alike || scan.way > 0) && <p className="hint">Does it lie in the wrong place, or the wrong way round? <button type="button" className="linkish" onClick={() => { onPick(null); setScan({ ...scan, way: scan.way + 1, left: [] }); }}>Try the next place</button></p>}
         {onUndo && <p className="hint"><button type="button" className="linkish" onClick={onUndo}>Undo the last correction</button></p>}
         {scan.left.length > 0 && <p className="hint">{scan.left.length} left as drawn. <button type="button" className="linkish" onClick={() => { onPick(null); setScan({ ...scan, left: [] }); }}>Show {scan.left.length === 1 ? 'it' : 'them'} again</button></p>}
         <p className="hint">{other}</p>

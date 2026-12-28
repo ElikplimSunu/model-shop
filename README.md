@@ -62,7 +62,8 @@ The app's pages are linked from the header. Switching pages never drops a model 
 - **For the owner's handover.** Under *Codes and handover* you pick Uniclass or OmniClass, and every wall, door, window, slab and room gets a code in the `.ifc` file: one for each kind of part, and one by room name where you want it. The usual Uniclass codes are filled in, except for rooms; OmniClass codes you type yourself. **COBie tables** gives floors, rooms, door and window types and every door and window as an `.xlsx`, in COBie 2.4's sheets and columns, with n/a where the drawing says nothing (maker, warranty, serial number). **Choose an IDS file** checks the building's `.ifc` file against a buyer's own requirements and names each part that misses one. Not tried yet: the COBie file in an owner's own system, and an IDS file from a real buyer.
 - **For a cost plan.** The `.xlsx` download lists floors, rooms, wall types, walls, doors and windows with their lengths, areas and volumes. The first sheet states the measuring rule for each number, every row says on which PDF page and where on the paper it was drawn, and totals are formulas.
 - **When a drawing is issued again.** Read the new issue, then choose the earlier one under **Changes**. The two are laid on each other by their grid letters, and every wall, door and window that is new, gone, moved or resized is listed, drawn on the plan (before dashed, now solid) and given as a spreadsheet with its place on the sheet. Differences under 5 cm are left out. *Try the sample drawing* has a second issue to try it on.
-- **When the building is not as it was drawn.** Under **Changes**, open a scan of one floor (`.ply` or `.xyz`, from a phone or a laser scanner). The page finds which way is up and lays the scan on the plan by itself, then lists every wall that stands more than 5 cm from its place (or 3, or 10), is missing, or was never drawn. Take each one into the model or leave it as drawn. The scan stays in the browser. Walls that the scan did not see well enough are counted, not guessed at; curved walls, doors and windows are not compared, and an outside wall seen from one side only is taken to be as thick as drawn. **No real scan has been tried yet:** the tests use made-up ones, with a scanner's scatter, of buildings with and without walls moved.
+- **When the building is not as it was drawn.** Under **Changes**, open a scan of one floor (`.ply` or `.xyz`, from a phone or a laser scanner). The page finds which way is up and lays the scan on the plan by itself, then lists every wall that stands more than 5 cm from its place (or 3, or 10), is missing, or was never drawn. Take each one into the model or leave it as drawn. The scan stays in the browser. Walls that the scan did not see well enough are counted, not guessed at; curved walls, doors and windows are not compared, and an outside wall seen from one side only is taken to be as thick as drawn. The scan may be of one corridor or a few rooms of a large floor: its place is looked for on the whole plan, and the walls beyond it are not compared. [Three real laser scans](#a-real-building-from-drawing-to-scan) have been tried, none made with a phone yet.
+- **Stand in the real building.** Also under **Changes**, open a capture of the place itself: a `.glb`, `.ply` or `.xyz` from a phone app, a drone or a laser scanner. It stands beside the model at its true size, and **Walk** takes you into either. **Measure** puts a tape between two points; when a capture came without a size, type one length you taped on site and it is scaled to that. A capture of the inside can be laid on its floor in the model, by itself or with the buttons. There can be several, and a newer one takes the place of the old without the others being touched. They stay in the browser and go when the page is closed. Tried on four: a house in Tokyo of 25 by 17 m that somebody walked through with an iPhone, a drone's capture of a building of 37 by 52 m, a laser scan of part of [a university floor](#a-real-building-from-drawing-to-scan), and a made-up scan of the clinic. Nobody taped the house for us, but [the city's page on it](https://www.city.edogawa.tokyo.jp/e_bunkazai/bunkazai/toroku/shiseki015.html) says that its grain store is four ken long. A ken is 1.82 m, so that is 7.27 m, and the capture gives about 7.16. A phone leaves holes where it was not pointed.
 - **For an energy model.** The `.gbxml` download is Green Building XML 7.03, which energy programs open: every room a closed box that shares its walls and floors with its neighbours, outside and inside surfaces told apart, doors and windows with their areas, turned to the north you set on the plan. It says nothing about materials, since a drawing does not give them. Two energy programs that share nothing open it as it is, with no repair: OpenStudio, where EnergyPlus then runs a whole year on the demo building, and ESP-r, which runs its own year on it.
 
 ### Objects (`/objects`)
@@ -408,7 +409,7 @@ uv run --quiet tools/draw_building.py public/samples/clinic.json <job folder>/in
 uv run tools/read_drawing.py <job folder> --lines --yes
 ```
 
-A second sign is needed before a part counts as sure: a wall is closely hatched, or holds a door, or (on a drawing that does not hatch its walls) meets others at both ends; a door has its swing; a window has its tag. A plain gap in a wall counts as a door in doubt, and where the other doors have swings only if a door tag stands by it. Two bare lines on a drawing that hatches its walls are more often a desk or a stair, so they are left out and kept in a list. Where the windows carry tags, glass without one is left out too, unless lines across the wall close it at both ends as a window is drawn, and then it is to be checked. A tag with no window beside it gets one, of the size its fellows were measured at. A door whose swing stands in no wall that was found is not built, but listed with its place, and one press puts it in. What it could not place is listed as doubtful, never guessed. How good it is, as the mean F1 score of inside walls, doors and windows (1 is perfect):
+A second sign is needed before a part counts as sure: a wall is closely hatched, or holds a door, or (on a drawing that does not hatch its walls) meets others at both ends; a door has its swing; a window has its tag. A plain gap in a wall counts as a door in doubt, and where the other doors have swings only if a door tag stands by it. Two bare lines on a drawing that hatches its walls are more often a desk or a stair, so they are left out and kept in a list. Where the windows carry tags, glass without one is left out too, unless lines across the wall close it at both ends as a window is drawn, and then it is to be checked. A tag with no window beside it gets one, of the size its fellows were measured at. A door whose swing stands in no wall that was found is built in a short wall of its own, and both are marked to check: of 95 such doors in a real building, 80 were right. What it could not place is listed as doubtful, never guessed. How good it is, as the mean F1 score of inside walls, doors and windows (1 is perfect):
 
 | Drawings | No AI | Claude pipeline |
 |---|---|---|
@@ -422,11 +423,20 @@ The 0.61 is from the first version of the rules, the only one those ten floors w
 
 | Drawings | First try | After mending |
 |---|---|---|
-| [Medical Clinic](https://legacy.wbdg.org/bim/cobie/common-bim-files), 2 floors, CAD PDF: a sample project of the Whole Building Design Guide | No floor plan found | 0.89 and 0.90 |
-| [Hospital office building on Ellis Island](https://commons.wikimedia.org/wiki/File:First_Floor_Plan_-_Ellis_Island,_Contagious_Disease_Hospital_Office_Building,_New_York_Harbor,_New_York,_New_York_County,_NY_HABS_NY-6086-M_(sheet_3_of_9).tif), 2 floors, a survey drawing saved only as a picture | No floor plan found | 0.26 and 0.76 |
+| [Medical Clinic](https://legacy.wbdg.org/bim/cobie/common-bim-files), 2 floors, CAD PDF: a sample project of the Whole Building Design Guide | No floor plan found | 0.90 and 0.91 |
+| [Hospital office building on Ellis Island](https://commons.wikimedia.org/wiki/File:First_Floor_Plan_-_Ellis_Island,_Contagious_Disease_Hospital_Office_Building,_New_York_Harbor,_New_York,_New_York_County,_NY_HABS_NY-6086-M_(sheet_3_of_9).tif), 2 floors, a survey drawing saved only as a picture | No floor plan found | 0.26 and 0.81 |
 | [School Age Center](https://mrsi.erdc.dren.mil/cos/hnc/cdcsa/), 1 floor, CAD PDF: a standard design of the US Army Corps of Engineers | Wrong size, 2 of 38 doors | Right size, every room inside the outline, 29 of 38 doors in their place, all 17 windows and one that is not there; counted by eye, not scored |
 
-The clinic is large: 286 inside walls and 149 doors on its first sheet. It still misses 18 of those doors, and takes 14 other things for one. On Ellis Island floorboards are taken for walls, and the outside wall for a thin line. The clinic's answers come from the project's own building model, those of Ellis Island were drawn over the picture by Claude, and nobody else has checked either.
+On Ellis Island floorboards are taken for walls, and the outside wall for a thin line. The answers for that building were drawn over the picture by Claude, and nobody else has checked them.
+
+**The clinic against its designers' own model.** The people who drew the clinic also published it as a digital model (`.ifc`), so here the answers are neither ours nor an AI's. `tools/score_ifc.py` lays a reading over such a model and tells what is missed, what is not there and how far off the rest is:
+
+| Floor | Walls | Doors | Windows | Wall missed | Wall that is not there | Doors and windows missed | Not there | Half within, 95% within |
+|---|---|---|---|---|---|---|---|---|
+| First | 0.92 | 0.92 | 0.82 | 171 of 1,431 m | 38 m | 17 of 176 | 15 | 19 mm, 65 mm |
+| Second | 0.92 | 0.96 | 0.95 | 116 of 1,095 m | 44 m | 5 of 132 | 6 | 33 mm, 130 mm |
+
+More than half of the wall it misses is the thin lining in front of another wall; the rest is a lift shaft and the walls of the stairs. The drawing and the model are not quite the same building either: two curved walls and a double door on each floor differ, and three windows are drawn that the model does not have. The rules were mended with this clinic in view, so expect less elsewhere.
 
 **Old buildings drawn by hand.** The Historic American Buildings Survey has measured old buildings since 1933, and the Library of Congress publishes its sheets as scans: ink on paper, lettered by hand, with no grid. Eight sets were used to write the rules for such sheets. Then, on the same day, five more were read once, before anything was changed for them:
 
@@ -434,25 +444,49 @@ The clinic is large: 286 inside walls and 149 doors on its first sheet. It still
 |---|---|---|
 | [Captain Sheldon House](https://www.loc.gov/item/ct0131/), Connecticut | 0.78 | 0.81 |
 | [Union Wharf](https://www.loc.gov/item/me0031/), Maine | No floor plan found | 0.77 |
-| [Field-Pacheco Complex](https://www.loc.gov/item/tx0101/), Texas | Not finished in the time we gave it | 0.74 |
-| [Kent Healy House](https://www.loc.gov/item/ct0053/), Connecticut | No floor plan found | 0.69 |
+| [Field-Pacheco Complex](https://www.loc.gov/item/tx0101/), Texas | Not finished in the time we gave it | 0.77 |
+| [Kent Healy House](https://www.loc.gov/item/ct0053/), Connecticut | No floor plan found | 0.73 |
 | [Newport Steam Factory](https://www.loc.gov/item/ri0066/), Rhode Island | No floor plan found | 0.47 |
 
 Measured in millimetres after mending, half of the wall that was found lies within 25 mm of its place and 95% within 100 mm. The middle of a door or window that was found is off by at most 53 mm for half of them and 367 mm for 95%. Set by set:
 
 | Survey sheet | Walls: half within, 95% within | Wall missed | Wall that is not there | Doors and windows, the middle: half within, 95% within | Missed | Not there |
 |---|---|---|---|---|---|---|
-| Captain Sheldon House | 46 mm, 101 mm | 23 of 117 m | 5 m | 88 mm, 463 mm | 5 of 40 | 8 |
+| Captain Sheldon House | 46 mm, 101 mm | 19 of 117 m | 6 m | 88 mm, 463 mm | 5 of 40 | 7 |
 | Union Wharf | 17 mm, 65 mm | 0 of 98 m | 0 m | 58 mm, 117 mm | 4 of 11 | 4 |
-| Field-Pacheco Complex | 6 mm, 100 mm | 3 of 120 m | 0 m | 37 mm, 67 mm | 9 of 24 | 1 |
-| Kent Healy House | 28 mm, 139 mm | 22 of 100 m | 8 m | 37 mm, 169 mm | 10 of 31 | 7 |
-| Newport Steam Factory | 48 mm, 127 mm | 74 of 122 m | 187 m | 309 mm, 372 mm | 12 of 27 | 0 |
+| Field-Pacheco Complex | 6 mm, 100 mm | 2 of 120 m | 0 m | 42 mm, 90 mm | 8 of 24 | 0 |
+| Kent Healy House | 28 mm, 144 mm | 17 of 100 m | 8 m | 37 mm, 169 mm | 8 of 31 | 7 |
+| Newport Steam Factory | 48 mm, 127 mm | 71 of 122 m | 187 m | 309 mm, 372 mm | 12 of 27 | 0 |
 
-Their widths are off by at most 38 mm for half of them and 477 mm for 95%. A door or window counts as found within 0.5 m of its place, and a wall within 0.2 m. What is further off is counted as missed and as not there, so no distance in the table can be larger than that.
+Their widths are off by at most 35 mm for half of them and 477 mm for 95%. A door or window counts as found within 0.5 m of its place, and a wall within 0.2 m. What is further off is counted as missed and as not there, so no distance in the table can be larger than that.
 
 So on a sheet it has never seen, expect no floor more often than a good one. Each score is for one floor. The answers were drawn over the scans by Claude before it saw any reading, and nobody has checked them. In Newport the planks of the floor are still taken for walls. Of the eight sets it was made with, two floors of the [Tate House](https://www.loc.gov/item/me0030/) score 0.88 and 0.91. On [Dumbarton House](https://www.loc.gov/item/dc0413/) both round ends come out as the curved walls they are. [Kingscote](https://www.loc.gov/item/ri0060/) comes out as half a floor, and the page says that something is missing.
 
-**How far to trust "sure".** On all 12 of those floors, 438 of the 454 parts marked sure were right (96%), against 49 of the 67 walls marked in doubt (73%). Of 181 pairs of lines left out, 34 were walls after all. The rules were written with these floors in view, so expect less on another office's drawings.
+**How far to trust "sure".** On all 12 floors of the office set, 438 of the 454 parts marked sure were right (96%), against 49 of the 67 walls marked in doubt (73%). Of 181 pairs of lines left out, 34 were walls after all. The rules were written with these floors in view, so expect less on another office's drawings.
+
+### A real building, from drawing to scan
+
+The [SLABIM](https://huggingface.co/datasets/BobH62/SLABIM) dataset of the Hong Kong University of Science and Technology holds the main building of its campus three times over: as CAD drawings (DXF), as a digital model, and as laser scans made by walking through it. That gives us what we did not have before: answers that neither we nor an AI wrote, and real scans. Its makers [publish it as open source](https://arxiv.org/abs/2502.16856) but name no licence, so none of it is in this repository; it was only used to measure.
+
+**The drawings.** A floor of this building is more than 300 m long, with hundreds of doors. The reader was given three floors, with no AI, and what it built was laid over the building's own digital model:
+
+| Floor | Walls | Doors | Walls, first try | Doors, first try |
+|---|---|---|---|---|
+| Third, the part whose doors are in the model | 0.93 | 0.93 | 0.93 | 0.90 |
+| Fourth, the part that is in the model | 0.92 | 0.94 | 0.93 | 0.88 |
+| Fifth | 0.92 | 0.93 | 0.92 | 0.87 |
+
+These are F1 scores (1 is perfect). A wall counts within 10 cm of its place, a door within 80 cm. Of the walls it built, 96 to 99% are there; it misses 11 to 13%, mostly a wing that curves away at an angle. The fourth floor was open while the reader learned to open such files, because it could not at first: the plan has no title and its words are written with several fonts in one line. The rules for walls and doors were not touched for it. The third and fifth floors were read once, and then again after two mends: round columns had been taken for the swings of doors, and a door whose swing stands in no wall was only listed. It is now built, in a short wall of its own and marked to check, because of the 95 such doors in these parts 80 were right. On the whole third floor the doors score far lower, because the model has none in the southern half of it. A floor takes about three minutes; before this work it took too long to be of any use.
+
+**The scans.** Three scans, each of part of a floor, were laid on the building read from the drawings. One of them was also opened as a capture: it stands beside the model of its own floor at its own size, and one press lays it in its place. The page was not told where they belong. All three found their place, within 1 to 4 cm of where the university puts them, and 71 to 82% of what stands in them lies on a drawn wall. The rest is lockers, columns and glass.
+
+| Scan | Lies on drawn walls | Walls that stand elsewhere |
+|---|---|---|
+| Fourth floor, region 3 | 80% | 3, by 6 to 16 cm |
+| Fourth floor, region 2 | 71% | 7, by 6 to 16 cm |
+| Fifth floor, region 2 | 82% | 1, by 6 cm |
+
+We looked at each of the eleven in the scan, and each is there: mostly walls that were tiled or boxed in after they were drawn. Then two walls were moved in the model, one by 60 cm and one by 12 cm, as if the drawing were wrong. Both were found, at 61 and 10 cm, with no false alarm beside them. The first of these scans was used to write the rules and the second to mend them; the third was laid on its floor for the first time after that, and listed no false wall. No scan of a whole floor and none made with a phone has been tried.
 
 **Printed in layer colours.** Some offices print each layer in its own colour, all in one line weight, so the walls may be pale grey or yellow. When the dark lines make no walls, the reader looks for the colour whose pairs of lines have one thickness over the most metres and have door swings standing in them. On the first real set of this kind it found a first draft of three floors, with most rooms named, but only part of the walls and few doors.
 
@@ -470,7 +504,7 @@ A DXF holds the drawing itself, so three things are better known than from a PDF
 
 A DWG is a closed format, and the libraries that read it have licences that do not fit this project. Save it as a DXF: in AutoCAD, Save As and choose DXF, or type `DXFOUT`; without AutoCAD, the free ODA File Converter does it. Drawings that a file only points to (external references) are not in it, and the log names them: bind them first. Colours, pictures and 3D bodies are not drawn.
 
-`tools/test_dxf.py` draws the same buildings as a PDF and as a DXF and wants the same building back, also from files with wrong layer names, a wrong unit, paper sheets, blocks and no dimensions. All of these are drawings we made: we have no real DXF to try yet.
+`tools/test_dxf.py` draws the same buildings as a PDF and as a DXF and wants the same building back, also from files with wrong layer names, a wrong unit, paper sheets, blocks and no dimensions. It also draws one the way a real one turned out to be: a plan with no title, words with several fonts in one line, round columns, and areas filled with colour. The first real DXF files tried are those of [a university building](#a-real-building-from-drawing-to-scan).
 
 ### Using another model for the drawing reader
 
@@ -482,7 +516,16 @@ DRAWING_MODELS="walls=http://127.0.0.1:8080/v1#model-name,furniture=http://127.0
 
 A job given away costs nothing here, and its pictures go only to that server. With all three given away, no Anthropic key is needed and nothing goes to Claude. Expect worse readings: on the two floors we tried, small open models asked for a whole floor at once scored 0.33 and 0.16 where Claude scored 0.97.
 
-Sorting pages is the one job a small model did well. Qwen3-VL-4B, squeezed to 4 bits and run on four processor cores with no graphics card, looked at 34 made-up sheets: it found all 10 floor plans, took none of the other 24 for one, and drew a box round each plan that held at least 92% of it. It took about a minute a sheet. Then it was asked about real sheets: of the 51 in twelve old building surveys, the 23 that their own words leave open. It found both floor plans among them and took none of the other 21 for one, at about 100 seconds a sheet. What those pages hold was noted by eye beforehand, by Claude. On the office set used for the scores it has not been tried. Asked single questions about a wall or a door, it and its larger brother (8B) were right two times out of three, which is not enough to correct what is measured from the lines.
+Sorting pages is the one job a small model did well. Qwen3-VL-4B, squeezed to 4 bits and run on four processor cores with no graphics card, looked at 34 made-up sheets: it found all 10 floor plans, took none of the other 24 for one, and drew a box round each plan that held at least 92% of it. It took about a minute a sheet. Then it was asked about real sheets: of the 51 in twelve old building surveys, the 23 that their own words leave open. It found both floor plans among them and took none of the other 21 for one, at about 100 seconds a sheet. What those pages hold was noted by eye beforehand, by Claude. Then came the office set used for the scores, on a Mac's own graphics chip. It found the 12 floor plans in both of two passes, took none of eight other sheets for one, and needed 2 to 12 seconds a sheet. In one pass 11 of its 12 boxes held at least 99% of the plan, in the other 9. The first try came to nothing, because the model calls the only sheet it is shown number 1, whatever its number: the reader now allows for that. Asked single questions about a wall or a door, it and its larger brother (8B) were right two times out of three, which is not enough to correct what is measured from the lines.
+
+**A team of small models, tried and put aside.** The idea was that code measures and proposes, a small model answers one narrow question about one small picture (is this strip a wall? is there a door in it?), and a plain check accepts or refuses. We tested it in two steps:
+
+- *The questions alone.* 240 of them, about our own made-up drawings, with known answers. Vision models that run on a laptop were right on 125 (Qwen3-VL-2B) and 162 (4B); the 8B did no better than the 4B. A very small network of our own, taught in ten minutes on one processor with nothing but plans that our own code had drawn, was right on 238.
+- *Whole floors of a building nobody tuned on*, the university building above. Here the same network made the reading worse on every floor, in each of its three trainings: 0.86 to 0.90 for walls and doors together, against 0.91 to 0.92 for the code alone. It refused real doors and walls because they were not drawn as ours are. The 4B was then shown 85 of the 95 doors that the code itself doubted. It called 82 of them a door and three a window, and of the nine that are no door it named eight as one: it refuses nothing, so it helps nothing.
+
+Each part was then switched off in turn. Without the network's say over walls the walls came back to where they were; without its second look at doors that already had a swing, most of the loss was gone. No part of the team earned its place, so none is in the app. What helped was free: of the 95 doors that the code had drawn arcs for but no wall, the network accepted 41 to 47, depending on its training, and 80 are real, so the code now builds them all and marks them to check. That took the three floors from 0.92, 0.91 and 0.91 to 0.93 each.
+
+What still needs a large model: a wall drawn as one line or not as a pair, a wing at an odd angle, a door with no swing, and a scan of a sheet drawn by hand. Claude's score on the university floors is not known, because it was not run there; on two floors of the office set it is 0.95 to 0.97.
 
 ### Drawing a building as a CAD PDF
 
@@ -708,6 +751,7 @@ lib/hip.ts                      The slopes, ridges and valleys of a hipped roof 
 lib/compare.ts                  What changed between two issues of a drawing set
 lib/as-built.ts                 A scan of the real floor laid on its drawing, and what differs; lib/pretend-cloud.ts makes a scan of a model to try it on
 lib/walk.ts                     Walking through a building: what stops a person, stairs, and the open floor above them
+lib/capture.ts                  A capture of the real place: which way is up, its size, where it lies, and what in it stops a person
 lib/glb.ts                      The real size typed on the Objects page, written into the .glb file
 lib/gbxml.ts                    The building as an energy program wants it (.gbxml); tools/check_gbxml.py opens it in OpenStudio and runs EnergyPlus, tools/check_espr.py does it with ESP-r
 lib/guard.ts                    Every API route goes through it: other web pages are refused, and so is anyone without a session or the role it takes
@@ -716,6 +760,7 @@ lib/sign-in.ts                  Signing in with an organization's own accounts (
 lib/accept.ts                   A named person accepting a reading, withdrawn by any later change, and the one-page report
 Dockerfile                      The buildings side as one container; tools/check_container.mjs tries it with no network
 tools/benchmark.py              Draws the benchmark, scores any reader on it and shows where it went wrong
+tools/score_ifc.py              Scores a reading against the building's own digital model (.ifc)
 tools/draw_building.py          A building to a CAD-style drawing set, PDF or DXF, with exact answers
 tools/test_drawings.py          Checks the reader's free steps and the no-AI reading on the demo clinic's drawings
 tools/test_models.py            Runs the whole reader with a stand-in for the AI model
@@ -747,6 +792,7 @@ public/openapi.json             The API described for tools that generate a clie
 public/agent-manifest.json      The assistant's manifest: network, default AI router, actions
 public/site-actions.js          The six actions the assistant can take on the Buildings page
 public/site.js                  Boots the browser runtime in the Ask Model Shop panel
+public/draco/                   Opens .glb files packed with Draco (from three.js, Apache 2.0)
 public/runtime/                 The browser runtime, copied unchanged from the agentify-website skill (Apache 2.0)
 docs/                           Images for this README
 ```
@@ -859,17 +905,18 @@ So four pictures help little with the shape as a whole and a lot with the sides 
 
 **Drawings**
 
-- DXF files, PDFs exported from CAD, and scans. In a PDF whose text was turned into shapes the words are recognised first (up to 40 pages), and a floor is left out when no row of its dimensions adds up. A scan can be read without AI (step 2 of the drawing reader), but it is not ready for every one. Of five old survey sheets drawn by hand that it had never seen, it found a floor on one; mended, it scores between 0.47 and 0.81 on them, and 0.26 and 0.76 on the two floors of a newer survey that is only a picture. On made-up scans it does far better: 0.97 on 36 benchmark drawings of floors it had never been given, against 1.00 for the same drawings as CAD files. The weakest are office drawings with cubicles and glass screens, at 0.81, and a fold in the paper over a wall can still cost a door or a window. The sheet has to be flat, at 200 dots per inch or more: no phone photo. It may be sideways or upside down. With AI, no real scan has been tried.
+- DXF files, PDFs exported from CAD, and scans. In a PDF whose text was turned into shapes the words are recognised first (up to 40 pages), and a floor is left out when no row of its dimensions adds up. A scan can be read without AI (step 2 of the drawing reader), but it is not ready for every one. Of five old survey sheets drawn by hand that it had never seen, it found a floor on one; mended, it scores between 0.47 and 0.81 on them, and 0.26 and 0.81 on the two floors of a newer survey that is only a picture. On made-up scans it does far better: 0.97 on 36 benchmark drawings of floors it had never been given, against 1.00 for the same drawings as CAD files. The weakest are office drawings with cubicles and glass screens, at 0.81, and a fold in the paper over a wall can still cost a door or a window. The sheet has to be flat, at 200 dots per inch or more: no phone photo. It may be sideways or upside down. With AI, no real scan has been tried.
 - The scale comes from the dimensions written on the plan, in millimetres, centimetres, metres, or feet and inches: from the numbers between grid lines and, separately, from the numbers on the dimension lines. When the two disagree the page says so and the floor is left unticked. A plan with neither takes the scale that is written on its sheet, with a warning to check it, and without one of those it is left unticked.
 - A floor whose level neither its plan nor a section or elevation gives is placed between its neighbours: a guess, and the page says so. So is a door or window height that no schedule and no elevation gives: the usual one stands in, marked as assumed in the app, the spreadsheet and the `.ifc`. Heights inside the building are never taken from an elevation, which does not show them.
 - Readings must be checked against the check pictures. Doors are the weakest part.
 - Inside-wall thickness is read wall by wall. On the scored set (three walls checked by eye per floor) it was right on one floor and 5 cm too thin on the other. An outside wall gets a thickness of its own only when it is drawn along at least two fifths of its length.
 - A building read from drawings is plainer than a hand-typed one: no site, colours or facade (outside face) details. A floor that fails keeps its place, with its neighbour's outline and no inside walls.
-- Accuracy has been scored on two floors of one drawing set. The hand-checked readings were first drafted with Claude's help, which may favour Claude in the comparison with the open models.
+- Claude's accuracy has been scored on two floors of one drawing set only. The hand-checked readings were first drafted with Claude's help, which may favour Claude in the comparison with the open models. The way without AI has been scored on [eight more buildings](#reading-a-floor-with-no-ai), two of them against the models their own designers made.
 
 **Running it**
 
 - One server for everyone: drawings are read one at a time, and there is no second machine to take over. Sign-in, roles and spending limits are there once you [set them up](#letting-a-team-in); until then the app is for one computer (see [Security](#security)).
+- A capture is shown as it was made: it is not cleaned, and moving through a very large one can be slow.
 - The pages are tested in Chromium, Firefox and Safari's engine, not on a real phone or tablet.
 
 ## Credits
@@ -879,6 +926,8 @@ So four pictures help little with the shape as a whole and a lot with the sides 
 **Libraries**: [Next.js](https://nextjs.org), [React](https://react.dev), [three.js](https://threejs.org), [React Three Fiber and drei](https://github.com/pmndrs/react-three-fiber), [Tailwind CSS](https://tailwindcss.com), [Gradio's JavaScript client](https://www.npmjs.com/package/@gradio/client) (for the Hugging Face fallback), [Modal](https://modal.com) and FastAPI for the GPU apps, and [pdfplumber](https://github.com/jsvine/pdfplumber), Pillow and Anthropic's Python SDK for the drawing reader. Tests use [Vitest](https://vitest.dev) and Testing Library.
 
 **Assistant runtime**: the browser runtime and the network format from Cognizant AI Lab's [agentic-web](https://github.com/cognizant-ai-labs/agentic-web) repository (agentify-website skill, copied at commit f8a4713), under the Apache License 2.0, kept with its licence in `public/runtime/LICENSE.txt`. `public/site.js` and the assistant's styles start from the same skill's templates.
+
+**Tried with**: the captures [Ichinoe Nanushi Yashiki scans with iPhone12 Pro](https://sketchfab.com/3d-models/ichinoe-nanushi-yashiki-scans-with-iphone12-pro-12170f0a4259493f88c9402fda888cab) by seirogan and [drone-building-scans](https://huggingface.co/datasets/Matt1up/drone-building-scans) by Matt1up, both CC BY 4.0, and the [SLABIM](https://huggingface.co/datasets/BobH62/SLABIM) dataset. None of them is in this repository.
 
 **Fonts**: Archivo and IBM Plex Mono, through Google Fonts.
 

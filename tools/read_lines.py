@@ -12,7 +12,7 @@ import re
 from functools import cached_property
 
 import numpy as np
-from shapely import unary_union
+from shapely import STRtree, box as bounds, unary_union
 from shapely.geometry import LineString, Point, Polygon
 
 import pdf_walls
@@ -22,6 +22,7 @@ from pdf_walls import seg_dist
 
 CLOSE = 0.5  # gaps in the wall bodies up to twice this are closed to find the outline
 GAP = 0.6, 1.9  # how wide a door is that shows only as a gap in its wall
+SLIM = 0.55  # m: a swing in no wall that is narrower than this is no door, but the curl of a hand-drawn arrow or a letter
 POST = 0.15  # m: the widest post between the panes of one window
 EPS = 1e-4  # what lands on a line between two steps counts as past it, on every computer
 OPEN = 4.0  # the widest window or door that joins two pieces of one wall
@@ -105,15 +106,19 @@ def swings(page, box, X0, Y0, ppm):
             if 0.4 <= r <= 1.4 and off <= 0.03 * r:
                 arcs.append((tuple(map(float, C)), r, *map(float, sorted((a[0], a[-1])))))
         return by_hand(arcs)
-    out = []
+    out, turned = [], []
     for P, _ in rounds(page, box, X0, Y0, ppm):
         C, rad, off = circle(P)
         if not 0.5 <= rad <= 1.4 or off > 0.03 * rad:
             continue
         a = np.unwrap(np.arctan2(P[:, 1] - C[1], P[:, 0] - C[0]))
-        if 60 <= abs(math.degrees(a[-1] - a[0])) <= 110:
+        turned.append((*C, rad, abs(math.degrees(a[-1] - a[0]))))
+        if 60 <= turned[-1][3] <= 110:
             out.append((tuple(map(float, C)), tuple(map(float, P[0])), tuple(map(float, P[-1])), rad))
-    return out
+    if not out:
+        return out
+    T = np.array(turned)  # pieces that make up most of a circle between them are a round column or a table, however it was drawn
+    return [q for q in out if T[(np.hypot(T[:, 0] - q[0][0], T[:, 1] - q[0][1]) < 0.02) & (abs(T[:, 2] - q[3]) < 0.02), 3].sum() < 300]
 
 
 BENT = 0.9  # m: the middle of a curved wall lies on a circle at least this wide
@@ -464,6 +469,15 @@ class Lines(list):
     def ends(self):
         return np.array([(*p, *q) for p, q, *_ in self], float).reshape(-1, 4)
 
+    @cached_property
+    def tree(self):
+        E = self.ends
+        return STRtree(bounds(np.minimum(E[:, 0], E[:, 2]), np.minimum(E[:, 1], E[:, 3]), np.maximum(E[:, 0], E[:, 2]), np.maximum(E[:, 1], E[:, 3])))
+
+    def by(self, x0, y0, x1, y1):
+        """Where in the list those stand whose own bounds meet these: the few that are worth measuring, on a plan with tens of thousands."""
+        return np.sort(self.tree.query(bounds(x0, y0, x1, y1))) if len(self) else np.zeros(0, int)
+
 
 class Ink:
     """What is filled in on a scanned sheet, as tools/scans.py marks it, on a grid of 1 cm: draughtsmen black in the walls they cut through."""
@@ -576,16 +590,28 @@ def close_to(a, b, lines, off, past=0.6):
     lines = lines if isinstance(lines, Lines) else Lines(lines)
     L = math.dist(a, b)
     u = np.array([b[0] - a[0], b[1] - a[1]]) / L
-    P = lines.ends.reshape(-1, 2, 2) - a
-    s, d = P @ u, P[:, :, 1] * u[0] - P[:, :, 0] * u[1]
     off += 1e-6  # it only sorts out what is far off: who asks for them measures each one exactly
+    at = np.arange(len(lines))
+    if past < math.inf:
+        (x0, x1), (y0, y1) = ((min(p, q) - past * abs(v) - off, max(p, q) + past * abs(v) + off) for p, q, v in zip(a, b, u))
+        at = lines.by(x0, y0, x1, y1)
+    P = lines.ends[at].reshape(-1, 2, 2) - a
+    s, d = P @ u, P[:, :, 1] * u[0] - P[:, :, 0] * u[1]
     there = (d.min(1) <= off) & (d.max(1) >= -off) & (s.min(1) <= L + past) & (s.max(1) >= -past)
-    return [lines[k] for k in np.flatnonzero(there)]
+    return [lines[k] for k in at[there]]
 
 
-def is_leaf(a, b, sw):
-    """Is the line from a to b an open door's leaf: from a hinge to one end of its swing?"""
-    return any(min(math.dist(a, C) + math.dist(b, e), math.dist(b, C) + math.dist(a, e)) < 0.3 * r for C, e1, e2, r in sw for e in (e1, e2))
+def no_leaves(lines, sw):
+    """The lines without those that are an open door's leaf: from a hinge to one end of its swing."""
+    lines = Lines(lines)
+    leaf = np.zeros(len(lines), bool)
+    for C, *ends, r in sw:
+        at = lines.by(C[0] - 0.3 * r, C[1] - 0.3 * r, C[0] + 0.3 * r, C[1] + 0.3 * r)
+        P = lines.ends[at].reshape(-1, 2, 2)
+        far = lambda p: np.hypot(P[:, :, 0] - p[0], P[:, :, 1] - p[1])
+        for e in ends:
+            leaf[at] |= (far(C) + far(e)[:, ::-1]).min(1) < 0.3 * r
+    return Lines(s for s, no in zip(lines, leaf) if not no)
 
 
 MEASURE = re.compile(r"""(?=.*\d)[\dOoIl'"\-\u2013/%.,:\u00bc-\u00be\u2019\u201d\u2032\u2033#\u00b0]{2,}""")  # what a dimension lettered by hand is made of, however badly it was read
@@ -658,6 +684,15 @@ def in_line(p, w):
     return abs((p[1] - w[0][1]) * u[0] - (p[0] - w[0][0]) * u[1]) if -0.9 <= s <= L + 0.9 else math.inf
 
 
+def in_reach(p, lines, off, past):
+    """Those of the lines that p is no more than `off` beside and no more than `past` beyond, in their order: for who then measures each one exactly."""
+    A, B = lines.ends[:, :2], lines.ends[:, 2:]
+    L = np.hypot(*(B - A).T)
+    u, d = (B - A) / L[:, None], np.asarray(p) - A
+    s = (d * u).sum(1)
+    return [lines[k] for k in np.flatnonzero((abs(d[:, 1] * u[:, 0] - d[:, 0] * u[:, 1]) <= off) & (s >= -past) & (s <= L + past))]
+
+
 def turn(a, b, c, d):
     """Sine of the angle between two lines: 0 when they run the same way."""
     return abs(math.sin(math.atan2(b[1] - a[1], b[0] - a[0]) - math.atan2(d[1] - c[1], d[0] - c[0])))
@@ -666,12 +701,12 @@ def turn(a, b, c, d):
 def shut(swing, segs):
     """Where a swing's door may stand when it is shut: opposite its open leaf, or either way when the lines do not tell which is the leaf."""
     C, e1, e2, r = swing
-    P = (segs if isinstance(segs, Lines) else Lines(segs)).ends.reshape(-1, 2, 2)
+    lines = segs if isinstance(segs, Lines) else Lines(segs)
+    P = lines.ends[lines.by(C[0] - r, C[1] - r, C[0] + r, C[1] + r)].reshape(-1, 2, 2)  # one that ends further from the hinge than this is no leaf, nor nearly one
     far = lambda p: np.hypot(P[:, :, 0] - p[0], P[:, :, 1] - p[1])
     off = [float((far(C) + far(e)[:, ::-1]).min()) if len(P) else r for e in (e1, e2)]  # one end at the hinge, the other at the end of the swing
     leaf = [d < 0.3 * r and d <= other / 2 for d, other in zip(off, off[::-1])]
     if not any(leaf):  # a leaf with a pane in it is drawn in pieces, none from the hinge to the tip: it is the way that is drawn along, when the other is clear
-        lines = segs if isinstance(segs, Lines) else Lines(segs)
         drawn = [max((math.dist(a, b) for a, b, *_ in close_to(C, e, lines, 0.06, past=0) if turn(a, b, C, e) < 0.05 and max(seg_dist(a, C, e), seg_dist(b, C, e)) < 0.06), default=0) / r for e in (e1, e2)]
         leaf = [d >= 0.5 and other < 0.1 for d, other in zip(drawn, drawn[::-1])]
     return [(C, e) for e, open_ in zip((e1, e2), leaf) if not open_ or all(leaf)]
@@ -683,8 +718,10 @@ def find_doors(sw, walls, segs, strict=False, across=()):
     double door without a wall either. across: more lines that may stand between two leaves, besides the walls.
     A single door's first jamb is its hinge; the tip is where an open leaf ends. And the hinges of the swings that stand in no wall."""
     doors, used, lost = [], set(), []
+    hinges, wide = np.array([q[0] for q in sw], float).reshape(-1, 2), np.array([q[3] for q in sw], float)
     for i, (C, e1, e2, r) in enumerate(sw):
-        for j in range(i + 1, len(sw)):
+        apart = abs(np.hypot(*(hinges[i + 1:] - C).T) - r - wide[i + 1:]) if i + 1 < len(sw) else np.zeros(0)
+        for j in (i + 1 + np.flatnonzero(apart < 0.16)).tolist():
             D, f1, f2, q = sw[j]
             meet = min((e1, e2), key=lambda e: min(math.dist(e, f1), math.dist(e, f2)))
             mid = [(C[k] * q + D[k] * r) / (r + q) for k in (0, 1)]
@@ -693,15 +730,17 @@ def find_doors(sw, walls, segs, strict=False, across=()):
                     and not any(seg_dist(mid, *w[:2]) < 0.1 and turn(C, D, *w[:2]) > 0.9 for w in [*walls, *across]) \
                     and (not strict or any(in_line(mid, w) <= 0.35 and turn(C, D, *w[:2]) < 0.17 for w in walls)):
                 doors.append((C, D, e2 if meet == e1 else e1, True)); used |= {i, j}
+    lined = Lines(walls)
     for i, (C, e1, e2, r) in enumerate(sw):
         if i in used:
             continue
         best, ways = None, shut(sw[i], segs)
-        stands = [w for w in walls if not (w[2] < 0.1 and math.dist(*w[:2]) < 0.85 * r and seg_dist(C, *w[:2]) < 0.35)] if getattr(segs, 'rough', False) else walls  # not against what is left of its own leaf: two lines that make a thin, short wall
         for closed, tip in ((e1, e2), (e2, e1)):  # the leaf is drawn open; the other end of the swing is where it shuts
             mid = ((C[0] + closed[0]) / 2, (C[1] + closed[1]) / 2)
             leaf = (C, closed) in ways
-            for w in stands if leaf or not strict else []:
+            for w in in_reach(mid, lined, 0.36, 0.91) if leaf or not strict else []:
+                if getattr(segs, 'rough', False) and w[2] < 0.1 and math.dist(*w[:2]) < 0.85 * r and seg_dist(C, *w[:2]) < 0.35:
+                    continue  # not against what is left of its own leaf: two lines that make a thin, short wall
                 off = in_line(mid, w)
                 if off <= 0.35 and turn(C, closed, w[0], w[1]) < 0.17 and (best is None or (not leaf, off) < best[0]):
                     best = ((not leaf, off), closed, tip)
@@ -768,6 +807,8 @@ def bridges(walls, doors, segs, known=None):
     out, known = [], {} if known is None else known
     E = np.array([[*w[0], *w[1]] for w in walls], float).reshape(-1, 2, 2)
     way = np.arctan2(*(E[:, 1] - E[:, 0]).T[::-1])
+    hung = np.array([[*d[0], *d[1]] for d in doors], float).reshape(-1, 2, 2)  # the doors, from jamb to jamb
+    wide = np.hypot(*(hung[:, 1] - hung[:, 0]).T)
     for i, v in enumerate(walls):
         L = math.dist(v[0], v[1])
         u = ((v[1][0] - v[0][0]) / L, (v[1][1] - v[0][1]) / L)
@@ -787,7 +828,9 @@ def bridges(walls, doors, segs, known=None):
             out += [(*known[pair][:3], i, j, known[pair][3])] if known[pair] else []
             continue
         gap, t = s - L, max(v[2], w[2])
-        shut = any(off(d[0]) < 0.35 and off(d[1]) < 0.35 and min(map(along, d[:2])) > L - 0.3 and max(map(along, d[:2])) < s + 0.3 and math.dist(*d[:2]) > 0.4 * gap for d in doors)
+        Q = hung - v[0]
+        run, beside = Q @ np.array(u), abs(Q[:, :, 1] * u[0] - Q[:, :, 0] * u[1])
+        shut = bool(((beside.max(1) < 0.35) & (run.min(1) > L - 0.3) & (run.max(1) < s + 0.3) & (wide > 0.4 * gap)).any())
         lies = {}  # lines in one line count together: posts may break the glass
         for p, q, *_ in close_to(v[0], v[1], segs, t / 2 + 0.03, past=s - L):
             if max(off(p), off(q)) <= t / 2 + 0.03 and abs(off(p) - off(q)) < 0.02 and (run := min(max(along(p), along(q)), s) - max(min(along(p), along(q)), L)) > 0:
@@ -806,41 +849,60 @@ def bridges(walls, doors, segs, known=None):
 def carried(walls, doors, segs):
     """A wall with a wide door in it is drawn as two: here they are one again, since a door needs a wall to stand in."""
     walls, known = list(walls), {}
-    while join := next((b for b in bridges(walls, doors, segs, known) if b[5] and abs(walls[b[3]][2] - walls[b[4]][2]) < 0.05), None):
-        v, w = walls[join[3]], walls[join[4]]
-        ends = max(((p, q) for p in v[:2] for q in w[:2]), key=lambda e: math.dist(*e))
-        walls = [x for k, x in enumerate(walls) if k not in join[3:5]] + [[list(ends[0]), list(ends[1]), max(v[2], w[2])]]
-    return walls
+    while True:
+        used, whole_ = set(), []
+        for *_, i, j, door in bridges(walls, doors, segs, known):
+            v, w = walls[i], walls[j]
+            if door and abs(v[2] - w[2]) < 0.05 and not used & {i, j}:  # one with a third piece is joined to it the next time round
+                used |= {i, j}
+                ends = max(((p, q) for p in v[:2] for q in w[:2]), key=lambda e: math.dist(*e))
+                whole_.append([list(ends[0]), list(ends[1]), max(v[2], w[2])])
+        if not used:
+            return walls
+        walls = [x for k, x in enumerate(walls) if k not in used] + whole_
 
 
 def run_on(walls, doors, sides):
     """A wall may be drawn only up to a door that fills the rest of the way to the next wall, or to the next door, as along a row of toilet
     cubicles. Here such a wall runs on past the door, since a door needs a wall to stand in."""
     walls = [[list(w[0]), list(w[1]), w[2]] for w in walls]
-    todo = [d[:2] for d in doors]
-    while todo:
-        for d in todo:
-            for w in walls:
-                L = math.dist(*w[:2])
-                u = ((w[1][0] - w[0][0]) / L, (w[1][1] - w[0][1]) / L)
-                along, off = zip(*(((p[0] - w[0][0]) * u[0] + (p[1] - w[0][1]) * u[1], (p[1] - w[0][1]) * u[0] - (p[0] - w[0][0]) * u[1]) for p in d))
-                lo, hi = sorted(along)
-                end = 1 if hi > L + 0.3 and abs(lo - L) < 0.25 else 0 if lo < -0.3 and abs(hi) < 0.25 else None
-                if end is None or max(map(abs, off)) > w[2] / 2 + 0.1:
-                    continue
-                far = hi if end else lo
-                at = lambda s: (w[0][0] + u[0] * s, w[0][1] + u[1] * s)
-                if any(v is not w and turn(*w[:2], *v[:2]) < 0.05 and seg_dist(at(far - 0.2 if end else far + 0.2), *v[:2]) < 0.1 for v in walls):
-                    continue  # the wall is there already, on the far side
-                meets = [k * 0.05 for k in range(7) if any(turn(*w[:2], *v[:2]) > 0.9 and seg_dist(at(far + (k if end else -k) * 0.05), *v[:2]) <= 0.03 for v in walls + sides)]
-                w[end] = [round(v, 3) for v in at(far + (min(meets, default=0) if end else -min(meets, default=0)))]
-                break
-            else:
-                continue
-            todo = [e for e in todo if e is not d]
-            break
-        else:
-            break
+    P, T = np.array([[*w[0], *w[1]] for w in walls], float).reshape(-1, 2, 2), np.array([w[2] for w in walls])
+
+    def near(d):
+        """Which walls end where the door begins and lie in line with it: the few that are worth measuring."""
+        D = P[:, 1] - P[:, 0]
+        L = np.maximum(np.hypot(*D.T), 1e-9)
+        U, (p, q) = D / L[:, None], (np.array(e[:2], float) - P[:, 0] for e in d)
+        s = np.sort([(p * U).sum(1), (q * U).sum(1)], 0)
+        off = np.maximum(*(abs(e[:, 1] * U[:, 0] - e[:, 0] * U[:, 1]) for e in (p, q)))
+        return np.flatnonzero((off <= T / 2 + 0.11) & ((s[1] > L + 0.29) & (abs(s[0] - L) < 0.26) | (s[0] < -0.29) & (abs(s[1]) < 0.26))).tolist()
+
+    def longer(w, d):
+        """The end of the wall that the door follows, and where it goes to, if it does."""
+        L = math.dist(*w[:2])
+        u = ((w[1][0] - w[0][0]) / L, (w[1][1] - w[0][1]) / L)
+        along, off = zip(*(((p[0] - w[0][0]) * u[0] + (p[1] - w[0][1]) * u[1], (p[1] - w[0][1]) * u[0] - (p[0] - w[0][0]) * u[1]) for p in d))
+        lo, hi = sorted(along)
+        end = 1 if hi > L + 0.3 and abs(lo - L) < 0.25 else 0 if lo < -0.3 and abs(hi) < 0.25 else None
+        if end is None or max(map(abs, off)) > w[2] / 2 + 0.1:
+            return None
+        far = hi if end else lo
+        at = lambda s: (w[0][0] + u[0] * s, w[0][1] + u[1] * s)
+        if any(v is not w and turn(*w[:2], *v[:2]) < 0.05 and seg_dist(at(far - 0.2 if end else far + 0.2), *v[:2]) < 0.1 for v in walls):
+            return None  # the wall is there already, on the far side
+        meets = [k * 0.05 for k in range(7) if any(turn(*w[:2], *v[:2]) > 0.9 and seg_dist(at(far + (k if end else -k) * 0.05), *v[:2]) <= 0.03 for v in walls + sides)]
+        return end, [round(v, 3) for v in at(far + (min(meets, default=0) if end else -min(meets, default=0)))]
+    todo = dict(enumerate(d[:2] for d in doors))
+    left = {n: near(d) for n, d in todo.items()} if walls else {}  # the walls that each door has yet to be held against
+    while hit := next(((n, i, new) for n in left for i in left[n] if (new := longer(walls[i], todo[n]))), None):
+        n, i, (end, to) = hit
+        walls[i][end] = to
+        P[i, end] = to
+        for m in [m for m in left if m < n]:
+            left[m] = []  # they found none, and only a wall that has changed since can be another matter
+        del left[n]
+        for m in left:
+            left[m] = sorted({*left[m], i})
     return walls
 
 
@@ -1316,7 +1378,7 @@ def in_colour(page, box, X0, Y0, ppm, sw, dark):
                 count[c] = count.get(c, 0) + 1
     best = None
     for c in sorted(count, key=lambda c: (-count[c], c))[:16]:
-        segs = Lines(s for s in pdf_walls.strokes(page, box, X0, Y0, ppm, colours=lambda q, c=c: colour(q) == c) if not is_leaf(s[0], s[1], sw))
+        segs = no_leaves(pdf_walls.strokes(page, box, X0, Y0, ppm, colours=lambda q, c=c: colour(q) == c), sw)
         pairs = [w[:3] for w in pdf_walls.pair_walls(segs, min_w=0)]
         got = weigh(pairs, segs)
         if got[1] >= max(10, 3 * ours[1]) and (best is None or got[1] > best[0]):
@@ -1461,7 +1523,7 @@ def by_ink(solid, full, boards, pairs, sw, glass, curves, face):
 def outside(page, box, X0, Y0, ppm):
     """The first look at a plan: its door swings, its walls' lines, all its lines, the pairs of them that may be walls, the lines that would fill a gap in one, and the building's outer face, or None."""
     sw = swings(page, box, X0, Y0, ppm)
-    segs = unmeasured(page, Lines(s for s in pdf_walls.strokes(page, box, X0, Y0, ppm) if not is_leaf(s[0], s[1], sw)), X0, Y0, ppm)
+    segs = unmeasured(page, no_leaves(pdf_walls.strokes(page, box, X0, Y0, ppm), sw), X0, Y0, ppm)
     solid = Ink(page, box, X0, Y0, ppm) if scanned(page) else None
     full = solid.walls() if solid and solid.on.any() else []
     full, boards = [w for w in full if w[2] >= BOARD], [w for w in full if w[2] < BOARD]
@@ -1617,7 +1679,7 @@ def read(page, box, X0, Y0, ppm, span=None):
         ok = [(True, False) if o else (False, not d) for o, d in zip(on, doored)]
     maybe = [w for w, (_, out) in zip(walls, ok) if out]  # not built; the page can show them for a person to decide
     walls, sure = [w for w in walls if w not in maybe], [p for p, out in ok if not out]
-    lines, openings, doubts = level_sides + walls, [], []
+    lines, openings, doubts, own_walls = level_sides + walls, [], [], []
     past = [(side, (g - o) * way) for side, g, o, way in zip(SIDES, span or face.bounds, face.bounds, (1, 1, -1, -1))]  # how far each side stands out past its grid line
     if short := [side for side, by in past if by < -REACH]:
         doubts.append(f"{SHORT} ({', '.join(short)})")
@@ -1627,25 +1689,29 @@ def read(page, box, X0, Y0, ppm, span=None):
         long = [(math.dist(*w[:2]), face.buffer(0.5).contains(LineString(w[:2]))) for w in solid.walls() if w[2] >= BOARD]
         if sum(l for l, there in long if not there) > 0.3 * sum(l for l, _ in long):
             doubts.append('the outline: it goes round only part of the walls that are drawn, so part of the building may be missing')
-    loose = []  # doors that are drawn, with no wall to put them in: listed for a person, never dropped without a word
-    for q in sw:
-        if q[0] in lost and face.buffer(0.5).contains(Point(q[0])):
-            a, b = shut(q, glass)[0]
-            loose.append([[round(v, 3) for v in a], [round(v, 3) for v in b], 0.1, 'door'])
-            doubts.append(f'a door at {a[0]:.1f}, {a[1]:.1f}: its swing stands in no wall that was found')
+    # doors that are drawn, with no wall to put them in: each gets a short wall of its own, never sure. Most are real: on three floors of a building
+    # nobody tuned on, 80 of 95 were
+    doors += [(C, e, e2 if e == e1 else e1, False) for C, e1, e2, r in sw if C in lost and face.buffer(0.5).contains(Point(C)) for _, e in shut((C, e1, e2, r), glass)[:1] if math.dist(C, e) > SLIM
+              if all(math.dist([(C[k] + e[k]) / 2 for k in (0, 1)], [(d[0][k] + d[1][k]) / 2 for k in (0, 1)]) > 0.5 for d in doors)]  # not a door that was read already
+    holds = lambda a, b: [(seg_dist(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), *w[:2]), i) for i, w in enumerate(lines) if i not in bows and turn(a, b, *w[:2]) < 0.17]
+    free = lambda a, b: min(holds(a, b), default=(1,))[0] > 0.6
+    doors = [d for d in doors if math.dist(*d[:2]) > SLIM or not free(*d[:2])]  # one read in a wall that was dropped since
+    for a, b, *_ in doors:
+        if free(a, b):
+            u = [(b[k] - a[k]) / math.dist(a, b) * 0.1 for k in (0, 1)]
+            own_walls.append(len(lines))
+            lines.append(((round(a[0] - u[0], 3), round(a[1] - u[1], 3)), (round(b[0] + u[0], 3), round(b[1] + u[1], 3)), 0.1))
+            doubts.append(f'a door at {a[0]:.1f}, {a[1]:.1f}: its swing stands in no wall that was found, so it was given a short wall of its own')
+    walls, sure = lines[len(level_sides):], sure + [False] * len(own_walls)
 
     def opening(a, b, kind, **size):
-        mid, wide = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), math.dist(a, b)
-        at = [(seg_dist(mid, *w[:2]), i) for i, w in enumerate(lines) if i not in bows and turn(a, b, *w[:2]) < 0.17]
-        if not at or min(at)[0] > 0.6:
-            doubts.append(f'a {kind} at {mid[0]:.1f}, {mid[1]:.1f}: its wall was not found')
-            loose.append([[round(v, 3) for v in a], [round(v, 3) for v in b], 0.1, 'door'])
-            return
+        mid, wide, at = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), math.dist(a, b), holds(a, b)
         w = lines[min(at)[1]]
         L = math.dist(*w[:2])
         s = sum((mid[k] - w[0][k]) * (w[1][k] - w[0][k]) for k in (0, 1)) / L
         lo, hi = max(0, s - wide / 2), min(L, s + wide / 2)
-        if hi - lo >= 0.3:
+        twice = any(o['wall'] == min(at)[1] and min(hi, o['at'] + o['width']) - max(lo, o['at']) > 0.7 * min(hi - lo, o['width']) for o in openings)  # it swings both ways, or its swing is drawn twice
+        if hi - lo >= 0.3 and not twice:
             openings.append({'wall': min(at)[1], 'at': round(lo, 3), 'width': round(hi - lo, 3), 'kind': kind, **size})
     for a, b, *_ in doors:
         opening(a, b, 'door', height=2.1)
@@ -1679,4 +1745,4 @@ def read(page, box, X0, Y0, ppm, span=None):
     sure += [met == 2 or bool(hung[id(w)]) for w, _, met, _ in inner_curves]
     bows |= {i: round(w.bow, 3) for i, w, _, outer_ in bent if not outer_}
     return {'outline': outline, **({'sides': own} if own else {}), **({'curves': [{'wall': i, 'bow': b} for i, b in sorted(bows.items())]} if bows else {}), 'walls': [[list(w[0]), list(w[1]), w[2], {'from': 'lines', 'sure': bool(p)}] for w, p in zip(walls, sure)],
-            'openings': [{**o, 'from': 'lines', 'sure': 'door' in o} for o in openings], 'maybe': loose + [[list(w[0]), list(w[1]), w[2]] for w in maybe]}, round(t, 3), doubts
+            'openings': [{**o, 'from': 'lines', 'sure': 'door' in o and o['wall'] not in own_walls} for o in openings], 'maybe': [[list(w[0]), list(w[1]), w[2]] for w in maybe]}, round(t, 3), doubts

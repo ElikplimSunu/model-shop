@@ -15,6 +15,7 @@ benchmark/README.md says what an answer looks like and how the score is worked o
 """
 import html, json, math, random, subprocess, sys, tempfile, threading
 from concurrent.futures import ThreadPoolExecutor
+from itertools import groupby
 from pathlib import Path
 
 from shapely import unary_union
@@ -201,12 +202,13 @@ def cover(walls, others):
     lost = []
     for a, z in walls:
         n = max(1, int(math.dist(a, z) / 0.1))
-        pts = [(a[0] + (z[0] - a[0]) * i / n, a[1] + (z[1] - a[1]) * i / n) for i in range(n + 1)]
-        on = [near.distance(LineString([p, p])) < 1e-9 for p in pts]
+        at = lambda i: (a[0] + (z[0] - a[0]) * i / n, a[1] + (z[1] - a[1]) * i / n)
+        on = [near.distance(LineString([at(i)] * 2)) < 1e-9 for i in range(n + 1)]
         hit += sum(on); total += len(on)
-        run = [p for p, ok in zip(pts, on) if not ok]
-        if len(run) > 1:
-            lost.append((run[0], run[-1]))
+        for ok, run in groupby(range(n + 1), on.__getitem__):
+            run = list(run)
+            if not ok and len(run) > 1: # it ends halfway to the next point that is there
+                lost.append((at(max(0, run[0] - 0.5)), at(min(n, run[-1] + 0.5))))
     return hit, total, lost
 
 
@@ -235,6 +237,11 @@ def off(R, G):
     return out, long(cover(r, g)[2]), long(cover(g, r)[2])
 
 
+def share_of(v, q):
+    """The value that this share of them stays within, in whole numbers."""
+    return f'{sorted(v)[min(len(v) - 1, int(q * len(v)))]:.0f}' if v else '-'
+
+
 def in_mm(floors):
     """The same as a table, for floors as (true one, what was read or None)."""
     all_, missed, extra, spots_ = {'walls': [], 'places': [], 'widths': []}, 0, 0, [0, 0, 0]
@@ -249,12 +256,11 @@ def in_mm(floors):
         missed, extra = missed + m, extra + e
         for k in all_:
             all_[k] += one[k]
-    share = lambda v, q: f'{sorted(v)[min(len(v) - 1, int(q * len(v)))]:.0f}' if v else '-'
     total = sum(math.dist(*w) for R, _ in floors for w in segments(R))
     return '\n'.join(['| How far off, in mm | Half are within | 95% are within | Missed | Not there |', '|---|---|---|---|---|',
-                      f"| Walls | {share(all_['walls'], 0.5)} | {share(all_['walls'], 0.95)} | {missed:.0f} of {total:.0f} m | {extra:.0f} m |",
-                      f"| Doors and windows, the middle | {share(all_['places'], 0.5)} | {share(all_['places'], 0.95)} | {spots_[1]} of {spots_[0]} | {spots_[2]} |",
-                      f"| Doors and windows, the width | {share(all_['widths'], 0.5)} | {share(all_['widths'], 0.95)} | | |"])
+                      f"| Walls | {share_of(all_['walls'], 0.5)} | {share_of(all_['walls'], 0.95)} | {missed:.0f} of {total:.0f} m | {extra:.0f} m |",
+                      f"| Doors and windows, the middle | {share_of(all_['places'], 0.5)} | {share_of(all_['places'], 0.95)} | {spots_[1]} of {spots_[0]} | {spots_[2]} |",
+                      f"| Doors and windows, the width | {share_of(all_['widths'], 0.5)} | {share_of(all_['widths'], 0.95)} | | |"])
 
 
 def rooms_of(b, lv):

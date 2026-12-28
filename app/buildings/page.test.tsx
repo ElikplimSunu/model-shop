@@ -45,6 +45,18 @@ test('the assistant works the Buildings page through its own rules, and can undo
   expect(String(bad.reason)).toMatch(/wallThickness/);
   expect(numbers()).toBe(pretty(taller));
 
+  // one number named by its place: the rest stays, the same rules hold, and a place that is not there changes nothing
+  expect(run('changeNumbers', [{ at: 'levels.0.height', to: 3.4 }])).toMatchObject({ levels: [{ height_m: 3.4 }, {}] });
+  expect(numbers()).toBe(pretty({ ...taller, levels: taller.levels.map((l, i) => (i ? l : { ...l, height: 3.4 })) }));
+  run('undo');
+  for (const changes of [[{ at: 'levels.7.height', to: 3 }], [{ at: 'levels.0.name', to: 3 }], [{ at: '__proto__.x', to: 3 }], [{ at: 'levels.0.height', to: 3 }, { at: 'wallThickness', to: 0 }]])
+    expect(page().changeNumbers(changes)).toMatchObject({ ok: false, reason: expect.stringMatching(/^Nothing changed\. /) });
+  expect(numbers()).toBe(pretty(taller));
+
+  // the page's own numbers come only when asked for: a building's are longer than all the rest
+  expect(page().getState()).not.toHaveProperty('building');
+  expect(page().getState({ numbers: true })).toMatchObject({ building: taller });
+
   // undo walks back through the assistant's changes, roof and floors included, then says there is nothing left
   run('undo');
   expect(numbers()).toBe(pretty(SAMPLES[2]));
@@ -94,10 +106,12 @@ test('a drawing that must not leave this computer is not shown to the assistant'
   expect(screen.getByText(/no AI · check it/)).toBeTruthy();
   // every action the assistant really has (public/site-actions.js), with good and bad arguments: none tells anything
   const actions: Record<string, (a: object) => unknown> = {};
-  registerActions({ register: (a: { name: string; execute: (a: object) => unknown }) => { actions[a.name] = a.execute; } });
-  expect(Object.keys(actions).sort()).toEqual(['get_building', 'get_reading', 'set_building', 'set_view', 'show_sample', 'undo']);
+  let samples: unknown;
+  registerActions({ register: (a: { name: string; execute: (a: object) => unknown; inputSchema: { properties: { name?: { enum?: string[] } } } }) => { actions[a.name] = a.execute; if (a.name === 'show_sample') samples = a.inputSchema.properties.name?.enum; } });
+  expect(samples).toEqual(SAMPLES.map((s) => s.name));
+  expect(Object.keys(actions).sort()).toEqual(['change_numbers', 'get_building', 'get_reading', 'set_building', 'set_view', 'show_sample', 'undo']);
   const ask = (name: string, args: object = {}) => { let out: unknown; act(() => { out = actions[name](args); }); return JSON.stringify(out); };
-  for (const seen of [ask('get_building'), ask('set_view', { roof: false }), ask('set_view', { floors: 99 }), ask('undo'), ask('set_building', { building: '{}' }), ask('show_sample', { name: 'x' })])
+  for (const seen of [ask('get_building'), ask('set_view', { roof: false }), ask('set_view', { floors: 99 }), ask('undo'), ask('set_building', { building: '{}' }), ask('change_numbers', { changes: [{ at: 'levels.0.height', to: 3 }] }), ask('change_numbers', { changes: [{ at: 'levels.9.height', to: 3 }] }), ask('get_building', { numbers: true, floor: 1 }), ask('show_sample', { name: 'x' })])
     expect(seen).not.toMatch(/Secret|Kitchen|height_m|area_m2|from 1 to/);
   status({ lines: true, stage: 'read', log: ['12:00:00 Secret house, Kitchen'], floors: [{ name: 'Kitchen', state: 'walls', note: '' }], warning: 'Secret' }, 'abc123');
   expect(ask('get_reading')).not.toMatch(/Secret|Kitchen|length_m|floors|from_a_drawing/);

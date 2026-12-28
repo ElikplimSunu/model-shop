@@ -35,15 +35,21 @@ export const ends = (lv: Level, part: Part): { from: Point; to: Point; length: n
 export const markOf = (lv: Level, part: Part): Partial<Mark> | undefined => part.kind === 'opening' ? lv.openings?.[part.i] : part.kind === 'wall' ? wallsOf(lv)[part.i]?.mark : undefined;
 const open = (m?: Partial<Mark>) => m?.sure === false && !m.checked;
 
-/** A door that was drawn, with no wall found for it to stand in. */
+/** The door that a wall is there for, when that is all it is there for: a swing was drawn with no wall to stand in, so the reader gave it a short one. */
+export function ownWall(lv: Level, wall: number): number | null {
+  const w = wallsOf(lv)[wall], on = (lv.openings ?? []).flatMap((o, i) => (o.wall === wall ? [i] : [])), o = lv.openings?.[on[0]];
+  return wall >= lv.outline.length && on.length === 1 && o!.kind === 'door' && !!o!.door && open(o) && open(w.mark) && w.length <= o!.width + 0.25 ? on[0] : null;
+}
+/** The same door in a building read before the reader did that: left out, and listed. */
 export const loose = (lv: Level, part: Part) => part.kind === 'maybe' && lv.maybe![part.i][3] === 'door';
 /** The pairs of lines that were left out of a floor. */
 export const linesOut = (lv: Level, level: number) => (lv.maybe ?? []).map((_, i): Part => ({ level, kind: 'maybe', i })).filter((p) => !loose(lv, p));
 
 /** What to check on a floor, first what changes the rooms most: walls, the longest first, then doors, those in no wall before the rest, then windows. */
 export function toCheck(lv: Level, level: number): Part[] {
-  const walls = wallsOf(lv).map((w, i) => ({ w, i })).filter(({ w }) => open(w.mark)).sort((a, z) => z.w.length - a.w.length).map(({ i }): Part => ({ level, kind: 'wall', i }));
-  const holes = (lv.openings ?? []).map((o, i) => ({ o, i })).filter(({ o }) => open(o)).sort((a, z) => Number(a.o.kind === 'window') - Number(z.o.kind === 'window')).map(({ i }): Part => ({ level, kind: 'opening', i }));
+  const own = (o: Opening) => ownWall(lv, o.wall) !== null; // asked once, as a door, and not a second time as a wall
+  const walls = wallsOf(lv).map((w, i) => ({ w, i })).filter(({ w, i }) => open(w.mark) && ownWall(lv, i) === null).sort((a, z) => z.w.length - a.w.length).map(({ i }): Part => ({ level, kind: 'wall', i }));
+  const holes = (lv.openings ?? []).map((o, i) => ({ o, i })).filter(({ o }) => open(o)).sort((a, z) => Number(a.o.kind === 'window') - Number(z.o.kind === 'window') || Number(own(z.o)) - Number(own(a.o))).map(({ i }): Part => ({ level, kind: 'opening', i }));
   return [...walls, ...(lv.maybe ?? []).map((_, i): Part => ({ level, kind: 'maybe', i })).filter((p) => loose(lv, p)), ...holes];
 }
 
@@ -63,6 +69,7 @@ export function why(lv: Level, part: Part): string {
   if (m.checked) return 'You checked it.';
   if (m.from === 'tag') return 'Placed from its tag alone: no glass was found drawn there.';
   const o = part.kind === 'opening' ? lv.openings![part.i] : null;
+  if (o && ownWall(lv, o.wall) !== null) return 'A door\'s swing is drawn here, but no wall was found for it to stand in, so it was given a short wall of its own.';
   if (m.sure) return m.from === 'ai' ? 'Read by the AI model, and the drawing confirms it.' : 'Measured from the drawing, with a second sign that it is there.';
   if (lv.sheet?.scan) return 'Traced from a scan, so look at it yourself.';
   return m.from === 'ai' ? 'Read by the AI model. Nothing in the drawing\'s own lines confirms it.' : o?.kind === 'window' ? 'Thin lines across a wall, with no window tag beside them.' : o ? 'A gap in a wall, with no door swing drawn in it.' : 'Two lines side by side, and little else to say that it is there.';
@@ -90,8 +97,10 @@ function settle(before: Wall[], after: Wall[], openings: Opening[]): Opening[] {
   });
 }
 
-/** Take a part away. An outside wall stays: without it the floor has no outline. */
+/** Take a part away. An outside wall stays: without it the floor has no outline. A wall that was only there for a door goes with it. */
 export function remove(b: Building, { level, kind, i }: Part): Building {
+  const all = b.levels[level], wall = kind === 'opening' ? all.openings![i].wall : -1;
+  if (wall >= 0 && ownWall(all, wall) !== null) return remove(b, { level, kind: 'wall', i: wall });
   return change(b, level, (lv) => {
     if (kind === 'maybe') return { maybe: lv.maybe!.filter((_, j) => j !== i) };
     if (kind === 'opening') return { openings: lv.openings!.filter((_, j) => j !== i) };
@@ -104,6 +113,8 @@ export function remove(b: Building, { level, kind, i }: Part): Building {
 
 /** Say a part is right: it stays as it is and leaves the list of what to check. A pair of lines that was left out becomes a wall, and a door in no wall gets a short one to stand in. */
 export function accept(b: Building, { level, kind, i }: Part): Building {
+  const all = b.levels[level], wall = kind === 'opening' ? all.openings![i].wall : -1;
+  if (wall >= 0 && ownWall(all, wall) !== null) b = accept(b, { level, kind: 'wall', i: wall });
   return change(b, level, (lv) => {
     if (loose(lv, { level, kind, i })) {
       const [a, z] = lv.maybe![i], width = round(dist(a, z)), u = [(z[0] - a[0]) / width, (z[1] - a[1]) / width], out = (p: Point, by: number) => near([p[0] + u[0] * by, p[1] + u[1] * by]);

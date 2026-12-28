@@ -13,7 +13,7 @@ import { EYE, roomAt, walk, type Place, type Spot, type Stand } from '@/lib/walk
 export type Go = 'on' | 'back' | 'turnLeft' | 'turnRight' | 'left' | 'right';
 /** Where the walk is and what is held down. A ref, not state: it changes with every picture. */
 export type Way = { spot: Spot; look: number; tilt: number; held: Set<Go> };
-export const startAt = (s: Stand): Way => ({ spot: { at: s.at, feet: s.feet }, look: s.look, tilt: 0, held: new Set() });
+export const startAt = (s: Spot & { look: number }): Way => ({ spot: { at: s.at, feet: s.feet }, look: s.look, tilt: 0, held: new Set() });
 
 const KEYS: Record<string, Go> = { ArrowUp: 'on', w: 'on', ArrowDown: 'back', s: 'back', ArrowLeft: 'turnLeft', ArrowRight: 'turnRight', a: 'left', d: 'right' };
 const PACE = 1.6, TURN = 1.7; // metres and radians a second: an unhurried walk
@@ -117,22 +117,23 @@ export function Pad({ wayRef, place, still }: { wayRef: RefObject<Way>; place: P
 const called = (s: Stand) => [s.room.number, s.room.name].filter(Boolean).join(' ') || 'Room without a name';
 
 /** Go and stand in another room. */
-export function Rooms({ b, all, here, onGo }: { b: Building; all: Stand[]; here: Stand | null; onGo: (s: Stand) => void }) {
+export function Rooms({ b, all, here, onGo, more = [], onMore }: { b: Building; all: Stand[]; here: Stand | null; onGo: (s: Stand) => void; more?: { id: number; name: string }[]; onMore?: (id: number) => void }) {
   return (
     <label className="field">Stand in
-      <select value={here ? all.indexOf(here) : ''} onChange={(e) => { onGo(all[Number(e.target.value)]); e.target.blur(); }}>
+      <select value={here ? all.indexOf(here) : ''} onChange={(e) => { const v = e.target.value; if (v.startsWith('c')) onMore?.(Number(v.slice(1))); else onGo(all[Number(v)]); e.target.blur(); }}>
         {!here && <option value="" disabled>no room</option>}
         {b.levels.map((lv, l) => <optgroup key={l} label={lv.name}>{all.map((s, i) => s.level === l && <option key={i} value={i}>{called(s)}</option>)}</optgroup>).reverse()}
+        {more.length > 0 && <optgroup label="Captures">{more.map((h) => <option key={h.id} value={`c${h.id}`}>{h.name}</option>)}</optgroup>}
       </select>
     </label>
   );
 }
 
-export function Where({ b, all, spot, still }: { b: Building; all: Stand[]; spot: Spot; still: boolean }) {
+export function Where({ b, all, spot, still, capture }: { b: Building; all: Stand[]; spot: Spot; still: boolean; capture?: string }) {
   const s = roomAt(all, spot);
   return (
     <p className="sizes" data-spot={`${spot.at.map((v) => v.toFixed(4))},${spot.feet.toFixed(4)}`}>
-      <b role="status">{s ? `${called(s)}, ${b.levels[s.level].name}` : 'Between rooms'}</b>. {still ? 'Pick a room, and turn with the arrows. Drag to look up and down.' : 'Walk with the arrow keys, or hold the arrows on the view. Drag to look round.'}
+      <b role="status">{s ? `${called(s)}, ${b.levels[s.level].name}` : capture ? `In ${capture}` : 'Between rooms'}</b>. {still ? 'Pick a room, and turn with the arrows. Drag to look up and down.' : 'Walk with the arrow keys, or hold the arrows on the view. Drag to look round.'}
     </p>
   );
 }

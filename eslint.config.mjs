@@ -13,7 +13,7 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     // the agentify-website skill's browser runtime, copied unchanged (Apache 2.0)
-    "public/runtime/**",
+    "public/runtime/**", "public/draco/**",
     // local, gitignored: notes (with a clone of the challenge repo) and demo recordings
     "handoff/**",
     "demo/**",
