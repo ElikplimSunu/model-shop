@@ -14,6 +14,8 @@ import { go, newWay, InRoom, Pad, Rooms, useFinger, useFull, useMouse, useStill,
 import { Aim, Find, FloorMap, Trail, useTrip } from './Finding';
 import { Finishes, Surfaces, surfacesFor } from './Surfaces';
 import { Furnish, Hand, useFurnish, type Use } from './Furnish';
+import { tab } from '../tab';
+import { useObjects } from '../workshop';
 import { boxOnly, Models, modelsOf, useModels } from './Models';
 import { Headset, putOn, useHeadset } from './Headset';
 import { Captured, TapeLine } from './Captured';
@@ -262,6 +264,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
   const [ifc, setIfc] = useState<string | null>(null); // the IFC download: 'busy', or why it failed
   const shownLevels = Math.max(1, b.levels.length - hidden);
   const shown = useMemo(() => ({ ...b, levels: b.levels.slice(0, shownLevels) }), [b, shownLevels]);
+  const run = `${b.name}|${b.levels.length}`; // which building it is, whatever is changed in it
   // walking: from inside, at eye height, with every floor and the roof in place
   const [walking, setWalking] = useState(false), walk = walking && plan === null, still = useStill(), way = useRef(newWay());
   const stage = useRef<HTMLDivElement>(null), [full, fill] = useFull(stage, walk), mouse = useMouse();
@@ -287,6 +290,16 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
     stand(start);
     return true;
   };
+  const shop = useObjects(), handed = shop?.handed;
+  useEffect(() => { // an object comes from the Objects page: into the hands of who walks, where they last stood
+    if (!handed) return;
+    shop.hand(null); setDoing('furnish'); // eslint-disable-line react-hooks/set-state-in-effect -- it comes once, from another page
+    const was = tab.stood?.in === run ? tab.stood : null;
+    if (can3D && was) stand(was);
+    if (can3D && (was || enter())) return furnish.act.lift(handed, null, false);
+    setPlan(plan ?? 0); furnish.act.bring(handed);
+  }, [handed]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each object
+  useEffect(() => { const w = way.current; return walk ? () => { tab.stood = { at: w.spot.at, feet: w.spot.feet, look: w.look, in: run }; } : undefined; }, [walk, run]);
   const headset = useHeadset();
   const wear = async () => { // the same walk, in the headset that this browser runs in or is wired to
     if (!walk && !enter()) return;
@@ -308,7 +321,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
   };
   const brought = useModels(b); // models that people brought in stand there themselves, once their files are open
   const parts = useMemo(() => (!model && captured.length ? [] : walk ? openPieces(bare, true) : openPieces(shown, true).filter((p) => roof || !p.roof)).filter((p) => !boxOnly(p)), [bare, walk, shown, roof, model, captured.length, brought]); // eslint-disable-line react-hooks/exhaustive-deps -- `brought` changes when a model has come
-  const [built, setBuilt] = useState(''), run = `${b.name}|${b.levels.length}`; // built: which building the crew has put up
+  const [built, setBuilt] = useState(''); // built: which building the crew has put up
   const levels = walk ? b.levels.length : shownLevels, open = !walk && (!roof || hidden > 0); // open: looked into from above
   const colors = JSON.stringify(b.colors ?? {}), mats = useMemo(() => matsOf(JSON.parse(colors), walk), [colors, walk]);
   useEffect(() => () => Object.values(mats).forEach((m) => m.dispose()), [mats]);

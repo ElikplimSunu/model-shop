@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { tab } from '../tab';
 import type { Reading } from '@/lib/agent';
 import type { Building } from '@/lib/building';
 import type { Kept } from '@/lib/drawings';
@@ -126,7 +127,7 @@ export default function DrawingUpload({ onBuilding, onDeleted, onStatus }: { onB
   const [err, setErr] = useState('');
   const [round, setRound] = useState(0); // counts up when a drawing is opened, so that opening the same one again works
   const [begun, setBegun] = useState(''); // the drawing whose floors were just chosen: the question goes away at once, not when the app next says how far it is
-  const loaded = useRef(''), older = useRef(0); // older: the version asked for, when it is not the newest
+  const loaded = useRef(tab.read), older = useRef(0); // older: the version asked for, when it is not the newest
 
   const forget = () => { setId(null); setS(null); setPicked(null); try { localStorage.removeItem(KEY); } catch { /* fine */ } };
 
@@ -136,6 +137,7 @@ export default function DrawingUpload({ onBuilding, onDeleted, onStatus }: { onB
       older.current = Number(asked.get('version')) || 0;
       history.replaceState(null, '', location.pathname); // the drawing on screen can change, and a reload shows the last one opened anyway
       try { localStorage.setItem(KEY, one); } catch { /* it opens all the same */ }
+      loaded.current = '';
       // eslint-disable-next-line react-hooks/set-state-in-effect -- the address and storage are read after hydration; a lazy initial state would not match the server render
       setId(one); return;
     }
@@ -159,7 +161,7 @@ export default function DrawingUpload({ onBuilding, onDeleted, onStatus }: { onB
 
   useEffect(() => { // a finished building goes into the viewer once
     if (!id || !s?.building || loaded.current === id) return;
-    loaded.current = id;
+    loaded.current = tab.read = id;
     const key = s.lines ? `lines-${id}` : id, n = older.current;
     older.current = 0;
     const mine = s.role !== 'view';

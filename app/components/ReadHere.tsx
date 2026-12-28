@@ -98,7 +98,7 @@ export default function ReadHere({ onBuilding }: { onBuilding: (b: Building, id:
           </ul>
         )}
         {s?.warning && <div className="err" role="alert"><p>{s.warning}</p></div>}
-        {!busy && s && !err && <><LookOver /><p className="hint">It is gone when you leave this page, so download what you need.</p></>}
+        {!busy && s && !err && <><LookOver /><p className="hint">It is gone when you close this page or load it again, so download what you need.</p></>}
         {err && <div className="err" role="alert"><p>{err}</p></div>}
         {busy && <p className="hint"><button type="button" className="linkish" onClick={() => { stop(); setName(''); setS(null); }}>Stop</button></p>}
       </div>

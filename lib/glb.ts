@@ -16,6 +16,13 @@ export async function scaled(glb: Blob, k: number): Promise<Blob> {
   return new Blob([out.buffer, rest], { type: 'model/gltf-binary' });
 }
 
+/** Whether a .glb file carries a real size that somebody gave it here. */
+export async function sized(glb: Blob): Promise<boolean> {
+  const head = new DataView(await glb.slice(0, 20).arrayBuffer());
+  if (head.byteLength < 20 || head.getUint32(0, true) !== 0x46546c67 || head.getUint32(16, true) !== JSON_CHUNK) return false;
+  return (JSON.parse(await glb.slice(20, 20 + head.getUint32(12, true)).text()) as Gltf).asset.extras?.trueSize === true;
+}
+
 const UNITS: Record<string, number> = { mm: 0.001, cm: 0.01, '': 0.01, m: 1, in: 0.0254, '"': 0.0254, ft: 0.3048, "'": 0.3048 };
 /** What a person typed as a length, in metres: "85", "85 cm", "1,2 m", "34 in" or "2'10". A bare number is centimetres. */
 export function length(typed: string): number | null {
