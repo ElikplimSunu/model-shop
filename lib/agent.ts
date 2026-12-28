@@ -41,7 +41,7 @@ const ROOMS = 40; // so many rooms are listed at once; a larger building's are a
 
 /** What the assistant reads about the Buildings page: the facts the page shows. The numbers it may change come only when asked for: those of a real building are longer
  *  than all the rest of a conversation, and a model that runs on the visitor's own computer has to read every word again. */
-export function describe(b: Building, view: { roof: boolean; floors: number }, page: { sample: string | null; fromDrawing: boolean; issues: string[] }, ask: { numbers?: boolean; floor?: number } = {}) {
+export function describe(b: Building, view: { roof: boolean; floors: number }, page: { sample: string | null; fromDrawing: boolean; issues: string[]; objects?: string[] }, ask: { numbers?: boolean; floor?: number } = {}) {
   const e = extents(b), floors = levelFacts(b), all = floors.reduce((n, f) => n + f.rooms.length, 0) <= ROOMS;
   const { accepted: _, ...building } = b; // eslint-disable-line @typescript-eslint/no-unused-vars -- a person's name is no business of the assistant's model
   const own = b.levels.flatMap((lv) => roomsOf(b, lv).map((r) => ({ room: called(r), ...chosen(b, lv, r) }))).filter((s) => Object.keys(s).length > 1), chose = own.length > ROOMS ? [...own.slice(0, ROOMS), `and ${own.length - ROOMS} more rooms`] : own;
@@ -54,6 +54,7 @@ export function describe(b: Building, view: { roof: boolean; floors: number }, p
     levels: floors.map((f, i) => (all || ask.floor === i + 1 ? f : { ...f, rooms: `${f.rooms.length}, not listed here: ask again with floor ${i + 1}` })),
     surfaces: chose.length ? chose : 'none chosen: every room shows what its kind usually has, which the drawing does not say',
     ...(held.size > 0 && { furniture: Object.fromEntries([...held].slice(0, ROOMS)) }),
+    ...(page.objects?.length && { your_objects: page.objects.slice(0, ROOMS) }), // models of the visitor's own that can be put into a room; the newest first
     rooms_measured: RULES.faces, // the page can also show them to the middle of the walls
     rooms_to_check: doubts.length > FIRST ? [...doubts.slice(0, FIRST), `and ${doubts.length - FIRST} more`] : doubts,
     view: { roof_on: view.roof, floors_shown: view.floors, floors: b.levels.length },

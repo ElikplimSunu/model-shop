@@ -227,7 +227,10 @@ export function placeFor(b: Building, place: Place, level: number, room: Room, f
   });
   else { const { at } = clear([room.outline, room.holes]), { into } = wallBy(room, at); for (let r = 0; r < 4; r += 0.3) for (let k = 0, n = Math.max(1, Math.round(r * 16)); k < n; k++) { const a = (k * 2 * Math.PI) / n; spots.push({ f: { ...f, at: [at[0] + r * Math.cos(a), at[1] + r * Math.sin(a)], rot: turnOf(...into) }, worth: r }); } }
   if (small(f) && tallOf(f) < 0.4) for (const kind of ['desk', 'table', 'counter', 'cabinet', 'shelves']) for (const t of b.levels[level].fixtures ?? []) if (t.kind === kind && holds(room, t.at)) { // a mug belongs on a desk; what is as high as a seat may be one
-    for (const up of [...new Set(boxesOf(t, 0).map((o) => o.top))].filter((v) => v > 0.05 && v <= REACH).sort((p, q) => q - p)) { const got = settle(place, null, { ...f, at: t.at, rot: t.rot ?? 0, up }, floor, 0.9); if (got) return got; }
+    for (const up of [...new Set(boxesOf(t, 0).map((o) => o.top))].filter((v) => v > 0.05 && v <= REACH).sort((p, q) => q - p)) for (const air of [0.1, 0]) { // with some air round it, where there is room for that
+      const got = settle(place, null, { ...f, at: t.at, rot: t.rot ?? 0, up, size: [f.size[0] + air, f.size[1] + air] }, floor, 0.9);
+      if (got) return { ...got, size: f.size };
+    }
   }
   if (f.kind === 'chair') for (const t of b.levels[level].fixtures ?? []) if ((t.kind === 'desk' || t.kind === 'table') && holds(room, t.at)) { // to where people sit, before the middle of the room
     const r = ((t.rot ?? 0) * Math.PI) / 180, [c, s] = [Math.cos(r), Math.sin(r)], n = t.kind === 'desk' ? 1 : Math.max(1, Math.floor(t.size[0] / 0.7));
@@ -247,15 +250,18 @@ export const roomOf = (b: Building, level: number, p: Point) => roomsOf(b, b.lev
 
 /**
  * Things put into a room, or taken out of it, in words, as the assistant does it: the room by its number or name, the thing by its name in the list, and how many.
+ * `own` is a model of the visitor's own, already open; one that stands in the building already can be put down again by its name.
  * Each finds its place by itself. When only some of them fit, those are put in and the answer says how many. What is unclear changes nothing.
  */
-export function furnish(b: Building, ask: { room: string; thing: string; count?: number; out?: boolean }): { b?: Building; room?: string; thing?: string; done?: number; now?: number; reason?: string } {
-  const low = (s: string) => s.trim().toLowerCase(), { fits } = roomsNamed(b, ask.room), n = ask.count ?? 1, what = CATALOG.find((c) => low(c.name) === low(ask.thing));
+export function furnish(b: Building, ask: { room: string; thing: string; count?: number; out?: boolean }, own?: Fixture): { b?: Building; room?: string; thing?: string; done?: number; now?: number; reason?: string } {
+  const low = (s: string) => s.trim().toLowerCase(), { fits } = roomsNamed(b, ask.room), n = ask.count ?? 1;
+  const model = own ?? b.levels.flatMap((lv) => lv.fixtures ?? []).find((f) => f.kind === 'model' && low(thingName(f)) === low(ask.thing));
+  const what = own ? undefined : CATALOG.find((c) => low(c.name) === low(ask.thing)), called = what?.name ?? (model ? thingName(model) : ask.thing);
   if (!Number.isInteger(n) || n < 1 || n > 50) return { reason: 'count must be a whole number from 1 to 50.' };
   if (!fits.length) return { reason: `There is no room called "${ask.room}".` };
   if (fits.length > 1) return { reason: `${fits.length} rooms fit "${ask.room}": ${fits.slice(0, 8).map((x) => x.name).join('; ')}${fits.length > 8 ? '; and more' : ''}. Name one by its number.` };
-  const { level, room, name } = fits[0], here = (x: Building) => (x.levels[level].fixtures ?? []).flatMap((f, i) => (loose(f) && holds(room, f.at) && low(thingName(f)) === low(ask.thing) ? [i] : []));
-  if (!what && !ask.out) return { reason: `There is no "${ask.thing}" to add. It can be ${CATALOG.map((c) => c.name).join(', ')}.` };
+  const { level, room, name } = fits[0], here = (x: Building) => (x.levels[level].fixtures ?? []).flatMap((f, i) => (loose(f) && holds(room, f.at) && low(thingName(f)) === low(called) ? [i] : []));
+  if (!what && !model && !ask.out) return { reason: `There is no "${ask.thing}" to add. It can be ${CATALOG.map((c) => c.name).join(', ')}.` };
   let next = b, done = 0;
   if (ask.out) {
     const last = here(b).slice(-n), gone = new Set(last.flatMap((i) => [i, ...loadOf(b, { level, i }).on.keys()])); // the newest first, and what stands on them
@@ -263,11 +269,11 @@ export function furnish(b: Building, ask: { room: string; thing: string; count?:
     if (!done) return { reason: `There is no ${low(ask.thing)} in ${name}.` };
     next = withThings(b, level, (all) => all.filter((_, i) => !gone.has(i)));
   } else for (const place = placeOf(b), floor = floorsOf(b)[level]; done < n; done++) {
-    const f = placeFor(next, place, level, room, { kind: what!.kind, size: what!.size, at: room.at });
+    const f = placeFor(next, place, level, room, what ? { kind: what.kind, size: what.size, at: room.at } : { ...model!, at: room.at, rot: 0, up: 0 });
     if (!f) break;
     next = add(next, level, f);
     for (const box of boxesOf(f, floor)) putIn(place.near, box);
   }
-  if (!done) return { reason: `There is no place left for a ${low(what!.name)} in ${name} where it would not stand in a door or a way.` };
-  return { b: next, room: name, thing: what?.name ?? ask.thing, done, now: here(next).length };
+  if (!done) return { reason: `There is no place left for a ${low(called)} in ${name} where it would not stand in a door or a way.` };
+  return { b: next, room: name, thing: called, done, now: here(next).length };
 }

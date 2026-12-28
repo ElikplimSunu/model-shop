@@ -16,7 +16,7 @@ import { Finishes, Surfaces, surfacesFor } from './Surfaces';
 import { Furnish, Hand, useFurnish, type Use } from './Furnish';
 import { tab } from '../tab';
 import { useObjects } from '../workshop';
-import { boxOnly, Models, modelsOf, useModels } from './Models';
+import { boxOnly, Models, modelsOf, shapesFor, useModels } from './Models';
 import { Headset, putOn, useHeadset } from './Headset';
 import { Captured, TapeLine } from './Captured';
 import { lengthOf, type Held, type Tape } from './Captures';
@@ -355,7 +355,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
   const downloadIfc = async () => {
     setIfc('busy');
     try {
-      const res = await fetch(`/api/building-ifc?without=${without.join()}&schema=${schema}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ building: b, codes }) });
+      const res = await fetch(`/api/building-ifc?without=${without.join()}&schema=${schema}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ building: b, codes, shapes: without.includes('furniture') ? {} : await shapesFor(b) }) });
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `The IFC writer answered ${res.status}.`);
       save(await res.blob(), 'ifc');
       setIfc(null);

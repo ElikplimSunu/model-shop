@@ -97,7 +97,7 @@ def in_view(f):
         assert set(line) & (NAMED - ABSTRACT), f'{kind} is not in the Reference View'
     assert f.schema == 'IFC4' and f.header.file_description.description == ('ViewDefinition [ReferenceView_V1.2]',)
     for r in f.by_type('IfcShapeRepresentation'):
-        assert (r.RepresentationIdentifier, r.RepresentationType) in {('Body', 'SweptSolid'), ('Body', 'Tessellation'), ('Reference', 'SweptSolid'), ('FootPrint', 'GeometricCurveSet')} and r.ContextOfItems.ContextIdentifier == r.RepresentationIdentifier, r
+        assert (r.RepresentationIdentifier, r.RepresentationType) in {('Body', 'SweptSolid'), ('Body', 'Tessellation'), ('Body', 'MappedRepresentation'), ('Reference', 'SweptSolid'), ('FootPrint', 'GeometricCurveSet')} and r.ContextOfItems.ContextIdentifier == r.RepresentationIdentifier, r
     for s in f.by_type('IfcExtrudedAreaSolid'):
         assert all(c.is_a('IfcIndexedPolyCurve') for c in [s.SweptArea.OuterCurve, *getattr(s.SweptArea, 'InnerCurves', ())]), s
     for c in f.by_type('IfcIndexedPolyCurve'):
@@ -143,7 +143,7 @@ EXTRA = ('IfcStair', 'IfcStairFlight', 'IfcFlowTerminal', 'IfcFurnishingElement'
 
 
 def given(b, without=()):
-    return node(f"import {{ forIfc }} from './lib/ifc.ts'; import {{ readFileSync }} from 'node:fs'; console.log(JSON.stringify(forIfc(JSON.parse(readFileSync(0, 'utf8')), {json.dumps(list(without))})))", b)
+    return node(f"import {{ forIfc }} from './lib/ifc.ts'; import {{ readFileSync }} from 'node:fs'; const b = JSON.parse(readFileSync(0, 'utf8')); console.log(JSON.stringify(forIfc(b, {json.dumps(list(without))}, null, b.shapes ?? {{}})))", b)
 
 
 FOUR = {'IfcFlowTerminal': 'IfcSanitaryTerminal', 'IfcFurnishingElement': 'IfcFurniture'}  # IFC4's nearer names
@@ -180,7 +180,7 @@ def by_the_rules(f):
 
 def extras(b, f):
     """Stairs, furniture, parapet, ground and colours: how many, of which class, and each one's place and size, worked out here from the numbers."""
-    floor, n, four = b.get('base', 0), 0, f.schema == 'IFC4'
+    floor, n, four, shared = b.get('base', 0), 0, f.schema == 'IFC4', {}
     for storey, lv in zip(f.by_type('IfcBuildingStorey'), b['levels']):
         for i, t in enumerate(lv['things']):
             c, s = math.cos(math.radians(t['rot'])), math.sin(math.radians(t['rot']))
@@ -191,6 +191,15 @@ def extras(b, f):
             a, z = box(el)
             assert np.allclose(a, pts.min(0), atol=1e-6) and np.allclose(z, pts.max(0), atol=1e-6), (el.Name, a, z, pts.min(0), pts.max(0))
             assert ue.get_materials(el), el.Name
+            if t.get('shape'):  # its own shape, and the same one wherever it stands in that size
+                item, = el.Representation.Representations[0].Items
+                body, = item.MappingSource.MappedRepresentation.Items
+                assert len(body.Faces if four else body.FbsmFaces[0].CfsFaces) == len(b['shapes'][t['shape']]['faces']) and shared.setdefault((t['shape'], t['wide']), item.MappingSource) == item.MappingSource, el
+                assert [m.Name for m in ue.get_materials(el)] == ['Not stated'], el
+                if b['look']:
+                    paint_ = body.StyledByItem[0].Styles[0]
+                    paint_ = (paint_.Styles[0] if paint_.is_a('IfcPresentationStyleAssignment') else paint_).Styles[0].SurfaceColour
+                    assert np.allclose([paint_.Red, paint_.Green, paint_.Blue], b['shapes'][t['shape']]['colour']), paint_
             if t['kind'] == 'stair':
                 said = ue.get_psets(el)['Pset_StairFlightCommon'] if four else el.get_info()
                 assert (steps := said['NumberOfRiser']) == len(t['parts']) and el.Decomposes[0].RelatingObject.is_a('IfcStair') and abs(said['RiserHeight'] * steps - (pts[:, 2].max() - pts[:, 2].min())) < 1e-6, el
@@ -436,6 +445,12 @@ full = {**house, 'name': 'House with everything', 'finishes': {'home': {'floor':
                                                        {'kind': 'wc', 'at': [1, 1], 'size': [0.4, 0.7]}, {'kind': 'planter', 'at': [8, 1], 'size': [0.5, 0.5]},
                                                        {'kind': 'bed', 'at': [8, 3], 'size': [0.95, 2.05], 'rot': 90}, {'kind': 'model', 'name': 'Reception desk, "oak"', 'file': '0' * 64, 'at': [5.5, 5], 'size': [1.2, 0.8], 'h': 1.1, 'rot': 15}]}] + house['levels'][1:]}
 
+# models that somebody brought in, with their shapes: two alike, one of them on a desk, one twice as large, and one whose shape is not at hand
+tent = {'points': [[-0.5, -0.4, 0], [0.5, -0.4, 0], [0.5, 0.4, 0], [-0.5, 0.4, 0], [0, -0.4, 0.6], [0, 0.4, 0.6]], 'faces': [[0, 2, 1], [0, 3, 2], [0, 1, 4], [2, 3, 5], [1, 2, 5], [1, 5, 4], [3, 0, 4], [3, 4, 5]], 'colour': [0.8, 0.5, 0.1]}
+one = {'kind': 'model', 'name': 'Tent', 'file': 'a' * 64, 'size': [0.5, 0.4], 'h': 0.3}
+own = {**house, 'name': 'House with models of its own', 'shapes': {'a' * 64: tent}, 'levels': house['levels'][:1] + [{**house['levels'][1], 'fixtures': [
+    {'kind': 'desk', 'at': [7, 5], 'size': [1.4, 0.8]}, {**one, 'at': [7, 5], 'rot': 30, 'up': 0.75}, {**one, 'at': [5, 5]}, {**one, 'at': [5, 2], 'size': [1, 0.8], 'h': 0.6, 'rot': 200}, {**one, 'at': [7, 2], 'file': 'b' * 64}]}]}
+
 
 def count(f):
     return {c: len(f.by_type(c)) for c in (*EXTRA, 'IfcSlab')} | {'parapet': sum(w.Name.startswith('Parapet') for w in f.by_type('IfcWall')), 'ground': int(bool(land_of(f)))}
@@ -466,7 +481,7 @@ def told(what, *given_):
 
 
 def ours():
-    return samples + [round_, riddled, mixed, basement, ring, full, json.loads((ROOT / 'public/samples/clinic.json').read_text()), json.loads((ROOT / 'public/samples/clinic-drawing/building.json').read_text())]
+    return samples + [round_, riddled, mixed, basement, ring, full, own, json.loads((ROOT / 'public/samples/clinic.json').read_text()), json.loads((ROOT / 'public/samples/clinic-drawing/building.json').read_text())]
 
 
 if __name__ == '__main__':

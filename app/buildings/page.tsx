@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { forget, tab, type Open, type Shown } from '../tab';
 import BuildingViewer, { type Hands } from '../components/BuildingViewer';
 import Captures, { type Held, type Tape } from '../components/Captures';
@@ -13,7 +13,9 @@ import { type Picked } from '../components/FloorPlan';
 import FloorRooms from '../components/FloorRooms';
 import ReadHere, { type Here } from '../components/ReadHere';
 import SampleDrawing from '../components/SampleDrawing';
-import { FIRST, pretty, problems, SAMPLES, type Building } from '@/lib/building';
+import { bringAsked, byName } from '../components/objects';
+import { useObjects } from '../workshop';
+import { FIRST, pretty, problems, SAMPLES, type Building, type Fixture } from '@/lib/building';
 import { readCodes, type Codes } from '@/lib/codes';
 import { asBuilt, takeOver } from '@/lib/as-built';
 import { compare, type Change, type Comparison } from '@/lib/compare';
@@ -130,7 +132,9 @@ export default function Buildings() {
   // A model can send several calls in one reply, run with no redraw between them, so the object keeps what is
   // on screen in `now` and updates it at once; after each redraw, `now` is set from the page again.
   const now = useRef<Shown>({ pick: FIRST, view: String(FIRST), text: pretty(SAMPLES[FIRST]), good: SAMPLES[FIRST], roof: true, hidden: 0 });
-  useEffect(() => { now.current = { pick, view, text, good, roof, hidden }; });
+  const shop = useObjects(), objects = useRef(shop); // what the visitor made or opened on the Objects page
+  // with the redraw and not after it: a call in between would build on what was there before the last one
+  useLayoutEffect(() => { now.current = { pick, view, text, good, roof, hidden }; objects.current = shop; });
   const panel = useRef<{ r: Reading; id: string } | null>(null); // the drawing in the upload panel, and how far it is
   const onStatus = useCallback((r: Reading | null, id: string | null) => { panel.current = id ? { r: r ?? {}, id } : null; }, []);
   const dropDrawing = (id: string) => { // a deleted drawing leaves the screen too, and undo cannot bring it back
@@ -149,7 +153,7 @@ export default function Buildings() {
     };
     // a drawing that must not leave this computer is not shown to the assistant either: its model runs in a cloud
     const state = (c = now.current, ask: { numbers?: boolean; floor?: number } = {}): Record<string, unknown> => c.view.startsWith('drawing-lines-') ? { private: true, note: 'The building on screen comes from a drawing its owner marked as not leaving this computer, so nothing about it can be read here. Say so.' } : describe(c.good, { roof: c.roof, floors: Math.max(1, c.good.levels.length - c.hidden) },
-      { sample: c.pick >= 0 ? SAMPLES[c.pick].name : null, fromDrawing: c.view.startsWith('drawing'), issues: read(c.text).issues }, ask);
+      { sample: c.pick >= 0 ? SAMPLES[c.pick].name : null, fromDrawing: c.view.startsWith('drawing'), issues: read(c.text).issues, objects: [...byName(objects.current?.runs ?? []).keys()] }, ask);
     const replace = (next: Partial<Shown>) => { tab.undo.push(now.current); return state(set(next)); };
     // the same view key, as when the visitor types: the camera stays where they put it
     const take = (r: ReturnType<typeof read>) => (r.b ? replace({ pick: -1, text: pretty(r.b), good: r.b }) : { ok: false, reason: `Nothing changed. ${r.issues.join(' ')}` });
@@ -190,13 +194,17 @@ export default function Buildings() {
           set({ pick: -1, text: pretty(b), good: b });
           return { ok: true, side: ask.side, surface: is, rooms: rooms.length > 12 ? `${rooms.length} rooms` : rooms };
         },
-        furnish: ({ take_out: out, ...ask }: { room: string; thing: string; count?: number; take_out?: boolean }) => {
-          if (now.current.view.startsWith('drawing-lines-')) return state(); // whether a room is there would tell what is in it
-          const { b, reason, ...did } = furnish(now.current.good, { ...ask, out });
-          if (!b) return { ok: false, reason: `Nothing changed. ${reason}` };
-          tab.undo.push(now.current);
-          set({ pick: -1, text: pretty(b), good: b });
-          return { ok: true, ...did, ...(did.done! < (ask.count ?? 1) && { note: out ? 'There were no more of them.' : 'There was no room for more of them.' }) };
+        furnish: ({ take_out: out, height_m: high, ...ask }: { room: string; thing: string; count?: number; take_out?: boolean; height_m?: number }) => {
+          const put = (own?: Fixture | string) => {
+            if (now.current.view.startsWith('drawing-lines-')) return state(); // whether a room is there would tell what is in it
+            const { b, reason, ...did } = typeof own === 'string' ? { reason: own } : furnish(now.current.good, { ...ask, out }, own);
+            if (!b) return { ok: false, reason: `Nothing changed. ${reason}` };
+            tab.undo.push(now.current);
+            set({ pick: -1, text: pretty(b), good: b });
+            return { ok: true, ...did, ...(did.done! < (ask.count ?? 1) && { note: out ? 'There were no more of them.' : 'There was no room for more of them.' }) };
+          };
+          const shop = objects.current, run = !out && shop && [...byName(shop.runs)].find(([name]) => name.toLowerCase() === ask.thing.trim().toLowerCase())?.[1];
+          return run ? bringAsked(run, high, shop.setMetres).catch((e: Error) => e.message).then(put) : put();
         },
         takeTo: (place: string) => {
           if (now.current.view.startsWith('drawing-lines-')) return state(); // whether a room is there would tell what is in it
@@ -276,7 +284,7 @@ export default function Buildings() {
                     <label className="check" key={k}><input type="radio" name="schema" checked={schema === k} onChange={() => setSchema(k)} />{KINDS[k]}</label>
                   ))}
                 </fieldset>
-                <p>Furniture is plain boxes at the right place and size, your own models too. What it is made of, and most colours, are this app&apos;s choice, not the drawing&apos;s.</p>
+                <p>Furniture is plain boxes at the right place and size. A model of your own has its own shape, simplified and in one colour, as long as this browser still has its file. What furniture is made of, and most colours, are this app&apos;s choice, not the drawing&apos;s.</p>
               </details>
             )}
             <Handover b={good} codes={codes} setCodes={setCodes} without={without} schema={schema} />
