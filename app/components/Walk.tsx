@@ -1,7 +1,7 @@
 'use client';
 
 import { useFrame, useThree } from '@react-three/fiber';
-import { ComponentRef, RefObject, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ComponentRef, ReactNode, RefObject, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import type { OrbitControls } from '@react-three/drei';
 import type { Building, Point } from '@/lib/building';
@@ -86,10 +86,10 @@ export function Walker({ wayRef, place, still, busy, onRoom, onOut, onFull }: { 
 
   useEffect(() => {
     const { camera, controls, gl } = get(), cam = camera as THREE.PerspectiveCamera, orbit = controls as ComponentRef<typeof OrbitControls> | null;
-    const was = { at: cam.position.clone(), turn: cam.quaternion.clone(), fov: cam.fov, near: cam.near };
+    const was = { at: cam.position.clone(), turn: cam.quaternion.clone(), fov: cam.fov, near: cam.near, far: cam.far };
     if (orbit) orbit.enabled = false;
     return () => {
-      cam.position.copy(was.at); cam.quaternion.copy(was.turn); cam.fov = was.fov; cam.near = was.near; cam.updateProjectionMatrix();
+      cam.position.copy(was.at); cam.quaternion.copy(was.turn); cam.fov = was.fov; cam.near = was.near; cam.far = was.far; cam.updateProjectionMatrix();
       if (orbit) orbit.enabled = true;
       if (document.pointerLockElement === gl.domElement) document.exitPointerLock();
     };
@@ -159,7 +159,7 @@ export function Walker({ wayRef, place, still, busy, onRoom, onOut, onFull }: { 
     cam.position.set(w.spot.at[0], eye.current, -w.spot.at[1]);
     cam.rotation.set(w.tilt, w.look - Math.PI / 2, 0, 'YXZ');
     const fov = cam.aspect < 1 ? 78 : 62;
-    if (cam.fov !== fov || cam.near !== 0.05) { cam.fov = fov; cam.near = 0.05; cam.updateProjectionMatrix(); }
+    if (cam.fov !== fov || cam.near !== 0.05) { cam.fov = fov; cam.near = 0.05; cam.far = 700; cam.updateProjectionMatrix(); } // far enough for the horizon
     tell(w, told, gl.domElement);
   });
   return null;
@@ -200,6 +200,11 @@ export function Rooms({ b, all, wayRef, onGo, more = [], onMore }: { b: Building
       </select>
     </label>
   );
+}
+
+/** Something about the room one is in. Drawn again only in another room. */
+export function InRoom({ all, wayRef, children }: { all: Stand[]; wayRef: RefObject<Way>; children: (s: Stand | null) => ReactNode }) {
+  return children(useHere(wayRef, (s) => roomAt(all, s)));
 }
 
 /** Which room one is in, and how to go about with what is at hand. */

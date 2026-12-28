@@ -322,7 +322,7 @@ def check(b, version='IFC2X3'):
         floor += lv['height'] + slab
 
     # rooms: part of their storey, named, standing on its floor, and as big as they say (volume over height, holes and all)
-    floor, rooms = base, 0
+    floor, rooms, dressed = base, 0, 0
     for storey, lv in zip(f.by_type('IfcBuildingStorey'), b['levels']):
         own = sorted((el for rel in storey.IsDecomposedBy for el in rel.RelatedObjects if el.is_a('IfcSpace')), key=lambda el: el.id())  # a relation keeps no order
         assert len(own) == len(lv['spaces']) > 0, (lv['name'], len(own))
@@ -333,8 +333,12 @@ def check(b, version='IFC2X3'):
             volume = ifcopenshell.util.shape.get_volume(ifcopenshell.geom.create_shape(settings, el).geometry)
             area = ue.get_psets(el, qtos_only=True)['Qto_SpaceBaseQuantities' if four else 'BaseQuantities']['NetFloorArea']
             assert abs(volume / lv['height'] - area) < 1e-4 and abs(area - s['area']) < 1e-5, (el.Name, volume / lv['height'], area, s['area'])
+            said = {k: v for k, v in ue.get_psets(el, psets_only=True).get('Pset_SpaceCoveringRequirements' if four else 'Pset_SpaceCommon', {}).items() if k.endswith('Covering')}
+            dressed += len(said)
+            assert said == {f'{k.capitalize()}Covering': v for k, v in (s.get('finishes') or {}).items()}, (el.Name, said)  # what was chosen for its surfaces, and nothing that is assumed
         rooms += len(own)
         floor += lv['height'] + slab
+    assert bool(dressed) == bool(b.get('finishes')), dressed
 
     # every door and window inside its own hole (by GlobalId: names repeat)
     fills = f.by_type('IfcDoor') + f.by_type('IfcWindow')
@@ -427,7 +431,7 @@ def check(b, version='IFC2X3'):
 
 
 # a building with everything, and each kind of part left out in turn: it goes, the rest stays, and the walls, doors and windows do not change
-full = {**house, 'name': 'House with everything', 'parapet': 0.6, 'balustrade': 0.5, 'site': [{'level': 0}, {'level': -1.2, 'outline': [[10, 0], [14, 0], [14, 4], [10, 4]]}], 'colors': {'outside': 'rgb(200, 100, 50)'},
+full = {**house, 'name': 'House with everything', 'finishes': {'home': {'floor': 'oak', 'wall': 'blue'}, 'wet': {'ceiling': 'boards'}}, 'parapet': 0.6, 'balustrade': 0.5, 'site': [{'level': 0}, {'level': -1.2, 'outline': [[10, 0], [14, 0], [14, 4], [10, 4]]}], 'colors': {'outside': 'rgb(200, 100, 50)'},
         'levels': [{**house['levels'][0], 'fixtures': [{'kind': 'stair', 'at': [4, 3], 'size': [1, 3], 'rot': 90, 'to': 1.5}, {'kind': 'landing', 'at': [2, 3], 'size': [1, 1], 'h': 1.5}, {'kind': 'desk', 'at': [7, 5], 'size': [1.4, 0.7], 'rot': 30},
                                                        {'kind': 'wc', 'at': [1, 1], 'size': [0.4, 0.7]}, {'kind': 'planter', 'at': [8, 1], 'size': [0.5, 0.5]}]}] + house['levels'][1:]}
 

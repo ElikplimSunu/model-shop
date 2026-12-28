@@ -403,6 +403,54 @@ const checks = [
     await p.getByRole('alert').getByText('The headset did not start. The headset is in use.').waitFor();
   }, { still: false }),
 
+  ...['desktop', 'phone'].map((size) => () => check(`the surfaces of a room are chosen, for it alone and for all of its kind, and go into the files, ${size}`, async (p, { button, tidy, download }) => {
+    await p.goto(`${at}/buildings/`);
+    await p.getByRole('tab', { name: 'Numbers' }).click();
+    await numbers(p).fill(String(read('public/samples/clinic.json')));
+    await button('Walk').click();
+    const stand = p.getByRole('combobox', { name: 'Stand in' }), has = async () => JSON.parse(await numbers(p).inputValue()), side = (n) => p.getByRole('group', { name: /^Surfaces of / }).getByRole('combobox', { name: n }), shows = (n) => side(n).evaluate((e) => e.selectedOptions[0].textContent);
+    await stand.selectOption({ label: '201 Open office' });
+    await button('Surfaces').click();
+    await p.getByRole('group', { name: 'Surfaces of 201 Open office' }).waitFor();
+    assert.deepEqual([await shows('Floor'), await shows('Walls'), await shows('Ceiling')], ['Carpet, grey (assumed)', 'Paint, white (assumed)', 'Ceiling tiles (assumed)']);
+    await p.getByText('Assumed: usual for offices and meeting rooms. The drawing does not say.').waitFor();
+    await tidy('choosing surfaces', '.view');
+    /** How red against blue the whole picture of the room is: wood is, grey carpet is not. */
+    const warmth = async () => { await p.waitForTimeout(700); const png = (await p.locator('.view canvas').screenshot()).toString('base64'); return p.evaluate(async (d) => { const i = new Image(); i.src = `data:image/png;base64,${d}`; await i.decode(); const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), g = c.getContext('2d'); g.drawImage(i, 0, 0, 64, 64); const a = g.getImageData(0, 0, 64, 64).data; let sum = 0; for (let k = 0; k < a.length; k += 4) sum += a[k] - a[k + 2]; return sum / (a.length / 4); }, png); };
+    const grey = await warmth();
+    await side('Floor').selectOption({ label: 'Oak boards' });
+    const oak = await warmth();
+    assert.ok(oak > grey + 3, `boards are seen on the floor: ${grey} before, ${oak} after`);
+    let b = await has();
+    assert.deepEqual([b.levels[1].finishes.map((f) => f.floor), b.levels[0].finishes, b.finishes], [['oak'], undefined, undefined]);
+    await stand.selectOption({ label: '204 Meeting room' });
+    assert.equal(await shows('Floor'), 'Carpet, grey (assumed)', 'the meeting room is as it was');
+    await p.getByRole('checkbox', { name: 'For all offices and meeting rooms' }).check();
+    await side('Floor').selectOption({ label: 'Stone tiles, dark' });
+    b = await has();
+    assert.deepEqual([b.levels[1].finishes, b.finishes], [undefined, { work: { floor: 'slate' } }]);
+    await stand.selectOption({ label: '201 Open office' });
+    assert.equal(await shows('Floor'), 'Stone tiles, dark');
+
+    // on the plan too, for the room that is picked there
+    await button('Plan').click();
+    await p.getByRole('combobox', { name: 'Floor', exact: true }).selectOption({ label: 'First floor' });
+    await p.getByRole('tab', { name: 'Rooms' }).click();
+    await p.locator('.rooms').getByRole('button', { name: /Kitchen/ }).click();
+    await p.getByRole('group', { name: 'Surfaces of 207 Kitchen' }).waitFor();
+    await p.getByRole('checkbox', { name: 'For all kitchens' }).uncheck();
+    await side('Walls').selectOption({ label: 'Brick' });
+    await tidy('surfaces on the plan', '.view');
+    await button('3D').click();
+    const glb = (await download('3D .glb')).data.toString('latin1'), xlsx = (await download('Excel .xlsx')).data.toString('latin1');
+    for (const name of ['Floor of 201 Open office, Stone tiles, dark', 'Walls of 207 Kitchen, Brick', 'Floor of 207 Kitchen, Tiles, light (assumed)']) assert.ok(glb.includes(`"${name}"`), name);
+    assert.match(xlsx, /Surfaces by room[^]*Stone tiles, dark/);
+    if (!STATIC) {
+      const ifc = (await download('Revit .ifc')).data.toString();
+      assert.match(ifc, /'WallCovering',\$,IFCLABEL\('Brick'\)/);
+      assert.doesNotMatch(ifc, /assumed|CeilingCovering/); // nobody chose a ceiling
+    }
+  }, { size })),
   () => check('a walk by hand on a phone, and still views for those who ask for less motion', async (p, { button, tidy }) => {
     await p.goto(`${at}/buildings/`);
     await button('Walk').click();

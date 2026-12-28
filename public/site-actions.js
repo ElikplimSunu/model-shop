@@ -46,6 +46,13 @@ const SAMPLES = [
   "L-shaped bungalow with a hipped roof", "House with two gabled wings",
 ];
 
+/** The surfaces of lib/surfaces.ts, for the same reason and compared in the same test. */
+const SURFACES = {
+  floor: ["oak", "walnut", "carpet", "carpetblue", "vinyl", "tiles", "slate", "terrazzo", "concrete"],
+  wall: ["white", "cream", "grey", "green", "blue", "clay", "tiles", "brick", "panel", "concrete"],
+  ceiling: ["plaster", "grid", "boards", "concrete"],
+};
+
 const NO_ARGS = { type: "object", properties: {}, additionalProperties: false };
 
 /**
@@ -133,6 +140,23 @@ export function registerActions(actions) {
       },
     },
     execute: doing((page, args) => page.setView(args), viewed),
+  });
+  actions.register({
+    name: "set_surface",
+    description: "Choose what the floor, the walls or the ceiling of a room look like, for that room or for all rooms of its kind. Until somebody chooses, a room shows what its kind usually has, marked as assumed. Returns the rooms it changed, or ok false with the reason. website_undo reverses it.",
+    effect: "write",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["room", "side", "surface"],
+      properties: {
+        room: { type: "string", minLength: 1, maxLength: 80, description: "Its number or name, such as 201 or Open office." },
+        side: { type: "string", enum: Object.keys(SURFACES) },
+        surface: { type: "string", enum: [...new Set(Object.values(SURFACES).flat()), "usual"], description: `${Object.entries(SURFACES).map(([side, all]) => `${side}: ${all.join(", ")}`).join("; ")}. usual: back to what is assumed.` },
+        all: { type: "boolean", description: "true: every room of the same kind, such as all offices." },
+      },
+    },
+    execute: doing((page, args) => page.setSurface(args), ({ room, side, surface, all }) => `chose ${surface === "usual" ? "the usual surface" : surface} for the ${side} of ${all ? `all rooms like ${room}` : room}`),
   });
   actions.register({
     name: "take_to",

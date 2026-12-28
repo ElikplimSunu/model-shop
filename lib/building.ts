@@ -1,6 +1,7 @@
 // A building described as numbers (metres), turned into exact pieces for the 3D view.
 // Generative models guess shapes; drawings carry measurements, so buildings are built, not generated.
 import { hipped, shared, square, trim, winged } from './hip.ts';
+import { wrongFinishes, type Finish } from './surfaces.ts';
 
 export type Point = [number, number]; // plan coordinates in metres: x to the right, y up the sheet (north)
 
@@ -45,6 +46,7 @@ export type Level = {
   fixtures?: Fixture[];
   sheet?: Sheet;
   rooms?: { name: string; number?: string; at: Point }[]; // labels only, each at a point inside its room: the walls make the rooms (lib/rooms.ts)
+  finishes?: (Finish & { at: Point })[]; // what somebody chose for the floor, the walls or the ceiling of one room, each at a point inside it (lib/surfaces.ts)
 };
 
 /** Where a level was read: the page of the drawing set, and where the plan's zero point is on its picture (pixels) and on the paper (mm). */
@@ -69,6 +71,7 @@ export type Building = {
   // each later one covers only its outline: a sunken yard, a raised terrace. Default: just under the ground-floor slab.
   site?: { level: number; outline?: Point[] }[];
   colors?: { outside?: string; inside?: string; frame?: string; glass?: string }; // CSS colours, when the drawings name the materials
+  finishes?: Record<string, Finish>; // what somebody chose for all rooms of a kind (lib/surfaces.ts). A room's own choice goes before it
   grids?: { name: string; x?: number; y?: number }[]; // structural grid lines: x for a line up the plan at that x, y for one across it
 };
 
@@ -289,6 +292,7 @@ export function problems(b: Building): string[] {
     else if (r.ridge < r.eaves + ROOF + 0.1) out.push(`roof: the ridge must be at least ${(ROOF + 0.1).toFixed(1)} m above the eaves.`);
     else if (b.parapet || b.balustrade) out.push('roof: a pitched roof has no parapet or balustrade. Take one or the other out.');
   }
+  if (!out.length) out.push(...wrongFinishes(b));
   return out;
 }
 

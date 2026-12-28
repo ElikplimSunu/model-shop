@@ -28,13 +28,13 @@ function shapeOf(p: Piece): THREE.BufferGeometry {
 const placeIn = (p: Piece): { position: [number, number, number]; rotation: [number, number, number] } => p.kind === 'slab' ? { position: [0, p.y, 0], rotation: [-Math.PI / 2, 0, 0] } : p.kind === 'solid' ? { position: [0, 0, 0], rotation: [0, 0, 0] } : { position: p.center, rotation: [0, p.rotY, 0] };
 
 /** A default look (light render outside, white inside, tinted glass, dark aluminium frames), with the building's own colours where its drawings name them. */
-export function matsOf(c: NonNullable<Building['colors']>) {
+export function matsOf(c: NonNullable<Building['colors']>, inside = false) {
   const std = (color: string, roughness: number, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
   return {
     outside: std(c.outside ?? '#d6d1c7', 0.9),
     inside: std(c.inside ?? '#f1eee8', 0.85),
     slab: std('#a8a39a', 0.9), roof: std('#8a5a48', 0.85),
-    glass: new THREE.MeshStandardMaterial({ color: c.glass ?? '#4f6b7d', roughness: 0.04, metalness: 0.35, transparent: true, opacity: 0.6, envMapIntensity: 1.4 }),
+    glass: new THREE.MeshStandardMaterial({ color: c.glass ?? '#4f6b7d', roughness: 0.04, metalness: 0.35, transparent: true, opacity: inside ? 0.16 : 0.6, envMapIntensity: 1.4 }), // from inside one looks through it
     frame: std(c.frame ?? '#3b3f44', 0.45, 0.6),
     // ponytail: fittings share six fixed materials; per-item colours when a drawing gives them
     wood: std('#b08a5e', 0.7), fabric: std('#3f444c', 0.95), porcelain: std('#f7f6f2', 0.25), steel: std('#b7bcc2', 0.35, 0.7),
@@ -52,6 +52,24 @@ export function Solid({ p, mats }: { p: Piece; mats: Mats }) {
   return box ? <mesh {...rest}><boxGeometry args={box} /></mesh> : <mesh {...rest} geometry={geo!} />;
 }
 
+/** For each wall piece, the parts of its two ends (at its far end, and at its near one) that another piece does not stand against, as heights. A face that is hidden so, seen from its edge, would show as a hair of light down the wall. */
+function endsOf(parts: Piece[]) {
+  type End = { low: number; top: number; thick: number; way: number };
+  const at = new Map<string, End[]>(), out = new Map<Piece, [number, number][][]>(), walls = parts.flatMap((p) => (p.kind === 'wall' ? [p] : []));
+  const end = (p: (typeof walls)[number], s: 1 | -1) => {
+    const [c, n] = [Math.cos(p.rotY), Math.sin(p.rotY)], back = c < -1e-6 || (Math.abs(c) <= 1e-6 && n < 0) ? -1 : 1, a = (Math.atan2(n * back, c * back) + Math.PI) % Math.PI; // one name for a line, whichever way it runs
+    return { key: [p.center[0] + (c * s * p.size[0]) / 2, -p.center[2] + (n * s * p.size[0]) / 2, a].map((v) => Math.round(v * 500)).join(), it: { low: p.center[1] - p.size[1] / 2, top: p.center[1] + p.size[1] / 2, thick: p.size[2], way: s * back } };
+  };
+  for (const p of walls) for (const s of [1, -1] as const) { const { key, it } = end(p, s), l = at.get(key); if (l) l.push(it); else at.set(key, [it]); }
+  for (const p of walls) out.set(p, ([1, -1] as const).map((s) => {
+    const { key, it } = end(p, s);
+    let left: [number, number][] = [[it.low, it.top]];
+    for (const o of at.get(key)!) if (o.way !== it.way && o.thick > it.thick - 1e-6) left = left.flatMap(([a, z]): [number, number][] => [[a, Math.min(z, o.low)], [Math.max(a, o.top), z]]).filter(([a, z]) => z - a > 1e-6);
+    return left;
+  }));
+  return out;
+}
+
 const TILE = 20, HIGH = 3.5; // metres: what is of one material within a tile is one body, so that what is far off or behind one's back is still left out of the picture
 
 /** The whole building as few bodies as will do. A browser spends its time on how many things it draws, a headset doubly so: it draws everything once for each eye. */
@@ -62,11 +80,18 @@ export function Whole({ parts, mats }: { parts: Piece[]; mats: Mats }) {
       const [x, y, z] = p.kind === 'slab' ? [p.outline[0][0], p.y, p.outline[0][1]] : p.kind === 'solid' ? p.points[0] : p.center, k = [matOf(p), Math.floor(x / TILE), Math.floor(y / HIGH), Math.floor(z / TILE)].join('|');
       const l = by.get(k); if (l) l.push(p); else by.set(k, [p]);
     }
-    const m = new THREE.Matrix4(), turn = new THREE.Euler();
+    const m = new THREE.Matrix4(), turn = new THREE.Euler(), ends = endsOf(parts);
     return [...by].map(([k, ps]) => {
       const all = ps.map((p) => {
-        const own = shapeOf(p), g = own.index ? own.toNonIndexed() : own, { position, rotation } = placeIn(p);
+        const own = shapeOf(p), { position, rotation } = placeIn(p);
+        let g = own.index ? own.toNonIndexed() : own;
         g.deleteAttribute('uv');
+        const seen = p.kind === 'wall' && ends.get(p); // a box starts with its two ends, of six corners each
+        if (seen) {
+          const { position: at, normal } = g.attributes, pts = [...at.array.slice(36)], ns = [...normal.array.slice(36)], [mid, half] = [position[1], (p.kind === 'wall' ? p.size[1] : 0) / 2];
+          seen.forEach((bits, k) => bits.forEach(([a, z]) => { for (let i = k * 6; i < k * 6 + 6; i++) { pts.push(at.getX(i), (at.getY(i) < 0 ? Math.max(a - mid, -half) : Math.min(z - mid, half)), at.getZ(i)); ns.push(normal.getX(i), 0, 0); } }));
+          g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)).setAttribute('normal', new THREE.Float32BufferAttribute(ns, 3));
+        }
         return g.applyMatrix4(m.makeRotationFromEuler(turn.set(...rotation)).setPosition(...position));
       });
       return { k, mat: k.split('|')[0] as keyof Mats, geo: mergeGeometries(all) };

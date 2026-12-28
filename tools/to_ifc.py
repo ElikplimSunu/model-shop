@@ -432,6 +432,8 @@ def build(b, schema='IFC2X3'):
             setattr(space, 'PredefinedType' if four else 'InteriorOrExteriorSpace', 'INTERNAL')
             api.aggregate.assign_object(f, products=[space], relating_object=storey)
             code(space, s.get('code'))
+            if s.get('finishes'):  # only what somebody chose; what the page assumes stays out of the file
+                pset(space, 'Pset_SpaceCoveringRequirements' if four else 'Pset_SpaceCommon', {f'{k.capitalize()}Covering': v for k, v in s['finishes'].items()})
             api.geometry.edit_object_placement(f, product=space, matrix=place(0, 0, floor))
             api.geometry.assign_representation(f, product=space, representation=solids([solid(s['outline'], 0, H, s['holes'])]))
             if four:

@@ -28,6 +28,17 @@ test('the demo building, against numbers from its drawing generator', () => { //
   }
 });
 
+test('surfaces: every room once for each side, what is assumed counted apart from what was chosen', () => {
+  const of = (b: Building, name: string) => tablesOf(b).find((t) => t.name === name)!.rows as (string | number | null)[][], b: Building = { ...demo, finishes: { work: { floor: 'oak' } } };
+  expect(of(demo, 'Surfaces by room')).toHaveLength(18 * 3);
+  expect(totals(demo, 'Surfaces by room')['Area, m²']).toBeCloseTo(totals(demo, 'Surfaces')['Area, m²'] as number, 1);
+  const floor = (x: Building) => of(x, 'Surfaces').filter((r) => r[0] === 'Floor').reduce<[number, number]>((s, r) => [s[0] + Number(r[3]), s[1] + Number(r[4])], [0, 0]);
+  expect(floor(b)[0]).toBeCloseTo(floor(demo)[0], 2); // the same floor, whatever lies on it, and none of the chosen part is assumed
+  const oak = of(b, 'Surfaces').find((r) => r[1] === 'Oak boards')!.map(Number);
+  expect(oak[4]).toBe(0); expect(floor(demo)[1] - floor(b)[1]).toBeCloseTo(oak[3], 2);
+  expect(of(b, 'Surfaces by room').filter((r) => r[3] === 'Oak boards').every((r) => r[4] === null)).toBe(true);
+});
+
 test('a name that looks like a formula stays text', () => {
   const text = new TextDecoder().decode(workbook(tablesOf({ ...SAMPLES[0], levels: [{ ...SAMPLES[0].levels[0], name: '=1+1 <x>' }] })));
   expect(text).toContain('t="inlineStr"><is><t xml:space="preserve">=1+1 &#60;x&#62;</t>');
