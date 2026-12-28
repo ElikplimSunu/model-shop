@@ -15,7 +15,7 @@ import { FIRST, pretty, problems, SAMPLES, type Building } from '@/lib/building'
 import { readCodes, type Codes } from '@/lib/codes';
 import { asBuilt, takeOver } from '@/lib/as-built';
 import { compare, type Change, type Comparison } from '@/lib/compare';
-import { checks as toLookAt, describe, levelFacts, PRIVATE, progress, read, type Reading } from '@/lib/agent';
+import { change as withChanges, checks as toLookAt, describe, levelFacts, PRIVATE, progress, read, type Reading } from '@/lib/agent';
 import { exists, type Part } from '@/lib/edit';
 import { EXTRAS, KINDS, type Extra, type Kind } from '@/lib/ifc';
 import { RULES } from '@/lib/outlines';
@@ -138,13 +138,15 @@ export default function Buildings() {
       return c;
     };
     // a drawing that must not leave this computer is not shown to the assistant either: its model runs in a cloud
-    const state = (c = now.current): Record<string, unknown> => c.view.startsWith('drawing-lines-') ? { private: true, note: 'The building on screen comes from a drawing its owner marked as not leaving this computer, so nothing about it can be read here. Say so.' } : describe(c.good, { roof: c.roof, floors: Math.max(1, c.good.levels.length - c.hidden) },
-      { sample: c.pick >= 0 ? SAMPLES[c.pick].name : null, fromDrawing: c.view.startsWith('drawing'), issues: read(c.text).issues });
+    const state = (c = now.current, ask: { numbers?: boolean; floor?: number } = {}): Record<string, unknown> => c.view.startsWith('drawing-lines-') ? { private: true, note: 'The building on screen comes from a drawing its owner marked as not leaving this computer, so nothing about it can be read here. Say so.' } : describe(c.good, { roof: c.roof, floors: Math.max(1, c.good.levels.length - c.hidden) },
+      { sample: c.pick >= 0 ? SAMPLES[c.pick].name : null, fromDrawing: c.view.startsWith('drawing'), issues: read(c.text).issues }, ask);
     const replace = (next: Partial<Shown>) => { undo.current.push(now.current); return state(set(next)); };
+    // the same view key, as when the visitor types: the camera stays where they put it
+    const take = (r: ReturnType<typeof read>) => (r.b ? replace({ pick: -1, text: pretty(r.b), good: r.b }) : { ok: false, reason: `Nothing changed. ${r.issues.join(' ')}` });
     const w = window as unknown as { ModelShop?: object };
     w.ModelShop = {
       page: {
-        getState: () => state(),
+        getState: (ask: { numbers?: boolean; floor?: number } = {}) => state(now.current, ask),
         getReading: () => { // tells and never starts anything: a reading by a cloud model costs money
           const c = now.current, p = panel.current;
           return {
@@ -157,12 +159,8 @@ export default function Buildings() {
           if (i < 0) return { ok: false, reason: `There is no sample called "${name}". The samples are: ${SAMPLES.map((s) => s.name).join('; ')}.` };
           return replace({ pick: i, view: String(i), text: pretty(SAMPLES[i]), good: SAMPLES[i], roof: true, hidden: 0 });
         },
-        setBuilding: (json: string) => {
-          const r = read(json);
-          if (!r.b) return { ok: false, reason: `Nothing changed. ${r.issues.join(' ')}` };
-          // the same view key, as when the visitor types: the camera stays where they put it
-          return replace({ pick: -1, text: pretty(r.b), good: r.b });
-        },
+        setBuilding: (json: string) => take(read(json)),
+        changeNumbers: (changes: { at: string; to: number }[]) => (now.current.view.startsWith('drawing-lines-') ? state() : take(withChanges(now.current.good, changes))), // a refusal would tell what is in it
         undo: () => {
           const last = undo.current.pop();
           return last ? state(set(last)) : { ok: false, reason: 'There is no change of the assistant\'s left to undo.' };
@@ -171,7 +169,8 @@ export default function Buildings() {
           if (now.current.view.startsWith('drawing-lines-')) return state(); // even a refusal would tell how many floors there are
           const n = now.current.good.levels.length;
           if (floors !== undefined && !(Number.isInteger(floors) && floors >= 1 && floors <= n)) return { ok: false, reason: `floors must be a whole number from 1 to ${n}, the floors this building has.` };
-          return state(set({ ...(on !== undefined && { roof: on }), ...(floors !== undefined && { hidden: n - floors }) }));
+          const { view: shown } = state(set({ ...(on !== undefined && { roof: on }), ...(floors !== undefined && { hidden: n - floors }) }));
+          return { view: shown }; // nothing else changed
         },
       },
     };

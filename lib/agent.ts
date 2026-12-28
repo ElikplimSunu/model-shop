@@ -1,4 +1,4 @@
-import { area, extents, outlineOf, problems, SAMPLES, wallsOf, type Building } from './building';
+import { area, extents, outlineOf, problems, wallsOf, type Building } from './building';
 import { ends, linesOut, markOf, nameOf, toCheck, why } from './edit';
 import { roomDoubts, RULES } from './outlines';
 import { roomsOf } from './rooms';
@@ -14,6 +14,18 @@ export function read(text: string): { b?: Building; issues: string[] } {
   }
 }
 
+/** The building with some of its numbers changed, each named by its place in the Numbers box ("levels.0.height"), or why not. So a small change needs no copy of all the rest. */
+export function change(b: Building, changes: { at: string; to: number }[]): { b?: Building; issues: string[] } {
+  const next = structuredClone(b), issues: string[] = [];
+  for (const { at: place, to } of changes) {
+    const steps = place.split(/[.[\]]+/).filter(Boolean), last = steps.pop() ?? '';
+    const holder = steps.reduce<unknown>((o, k) => (o !== null && typeof o === 'object' && Object.hasOwn(o, k) ? (o as Record<string, unknown>)[k] : undefined), next);
+    if (holder !== null && typeof holder === 'object' && Object.hasOwn(holder, last) && typeof (holder as Record<string, unknown>)[last] === 'number') (holder as Record<string, unknown>)[last] = to;
+    else issues.push(`There is no number at "${place.slice(0, 80)}". Levels, walls, openings and corners are counted from 0.`);
+  }
+  return issues.length ? { issues } : read(JSON.stringify(next));
+}
+
 /** Per level, what the page's Measured list shows: area inside the wall centrelines, walls, doors and windows, and the rooms, measured inside the wall faces. */
 export const levelFacts = (b: Building) => b.levels.map((lv) => {
   const doors = (lv.openings ?? []).filter((o) => o.kind === 'door' || o.sill === undefined).length;
@@ -21,21 +33,26 @@ export const levelFacts = (b: Building) => b.levels.map((lv) => {
     rooms: roomsOf(b, lv).map((r) => ({ name: r.name, number: r.number, area_m2: +r.area.toFixed(1) })) };
 });
 
-/** What the assistant reads about the Buildings page: the numbers it may change and the facts the page shows. */
-export function describe(b: Building, view: { roof: boolean; floors: number }, page: { sample: string | null; fromDrawing: boolean; issues: string[] }) {
-  const e = extents(b);
+const FIRST = 10; // how many parts to check are named; the rest are counted
+const ROOMS = 40; // so many rooms are listed at once; a larger building's are asked for floor by floor
+
+/** What the assistant reads about the Buildings page: the facts the page shows. The numbers it may change come only when asked for: those of a real building are longer
+ *  than all the rest of a conversation, and a model that runs on the visitor's own computer has to read every word again. */
+export function describe(b: Building, view: { roof: boolean; floors: number }, page: { sample: string | null; fromDrawing: boolean; issues: string[] }, ask: { numbers?: boolean; floor?: number } = {}) {
+  const e = extents(b), floors = levelFacts(b), all = floors.reduce((n, f) => n + f.rooms.length, 0) <= ROOMS;
   const { accepted: _, ...building } = b; // eslint-disable-line @typescript-eslint/no-unused-vars -- a person's name is no business of the assistant's model
+  const doubts = b.levels.flatMap((lv) => roomDoubts(b, lv).map((d) => `${lv.name}: ${d}`));
   return {
-    building,
-    levels: levelFacts(b),
-    rooms_measured: RULES.faces, // the page can also show them to the middle of the walls
-    rooms_to_check: b.levels.flatMap((lv) => roomDoubts(b, lv).map((d) => `${lv.name}: ${d}`)),
+    name: b.name,
     outside_m: { width: +e.width.toFixed(2), depth: +e.depth.toFixed(2), height_ground_to_roof_top: +(e.height - e.ground).toFixed(2) },
+    levels: floors.map((f, i) => (all || ask.floor === i + 1 ? f : { ...f, rooms: `${f.rooms.length}, not listed here: ask again with floor ${i + 1}` })),
+    rooms_measured: RULES.faces, // the page can also show them to the middle of the walls
+    rooms_to_check: doubts.length > FIRST ? [...doubts.slice(0, FIRST), `and ${doubts.length - FIRST} more`] : doubts,
     view: { roof_on: view.roof, floors_shown: view.floors, floors: b.levels.length },
     sample: page.sample,
     read_from_a_drawing: page.fromDrawing,
     numbers_box_problems: page.issues, // what is wrong with the visitor's own typing; the 3D view keeps the last version that worked
-    samples: SAMPLES.map((s) => s.name),
+    ...(ask.numbers && { building }),
   };
 }
 
@@ -46,7 +63,6 @@ export type Reading = {
 };
 
 export const PRIVATE = { private: true, note: 'This drawing is read on its owner\'s computer alone and is marked as not leaving it, so nothing about it can be read here. Say so.' };
-const FIRST = 10; // how many parts to check are named; the rest are counted
 const at = ([x, y]: [number, number]) => [+x.toFixed(2), +y.toFixed(2)];
 
 /** How far the reading in the upload panel is, and what it warns of. Only the visitor can start, go on with or stop one: a cloud model's reading costs money. */

@@ -21,6 +21,7 @@ NOT_WALL = re.compile(r'PATT|HATCH|HTCH|IDEN|ANNO|TEXT|TXT|DIM|FINI|TILE|PAPER|T
 GRID = re.compile(r'(?<![A-Z])(GRID|AXIS|AXES|CENTRE|CENTER|CENTERLINE|CNTR)(?![A-Z])')
 UNITS = {1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1.0, 14: 0.1}  # $INSUNITS: inches, feet, mm, cm, m, dm
 SIDE = 14000  # points: the largest page a PDF can have is 14400
+BROAD = 1.0  # metres: twice an area over its rim, which for a long band is its breadth
 CAP = 0.718  # Helvetica's capitals, as a part of its size
 MAX_ITEMS = 800_000  # a floor plan has a few thousand lines, a whole tower a few hundred thousand
 
@@ -57,6 +58,7 @@ def _painter():
     from ezdxf.fonts import fonts
     from ezdxf.math import Vec2
     from ezdxf.path import Command
+    from ezdxf.render.abstract_mtext_renderer import AbstractMTextRenderer
     from reportlab.pdfbase.pdfmetrics import stringWidth
 
     class Helvetica(fonts.MonospaceFont):
@@ -65,6 +67,8 @@ def _painter():
 
         def space_width(self):
             return self.text_width_ex(' ', self.measurements.cap_height)
+
+    AbstractMTextRenderer.get_font = lambda self, ctx: Helvetica(ctx.cap_height, ctx.width_factor)  # a paragraph with formatting in it measures its words by itself
 
     class Words:
         own = Helvetica(1.0)
@@ -167,6 +171,22 @@ def _box(items):
     return out[0][0], out[1][0], out[0][1], out[1][1]
 
 
+def _colouring(items, metre):
+    """The items without the areas that are too broad to be a wall or a column, by the file's own unit: rooms coloured in by who uses them. In black they
+    would hide the plan."""
+    from shapely import Polygon, make_valid
+    def broad(rings):
+        rim = sum(math.dist(a, b) for r in rings for a, b in zip(r, r[1:] + r[:1]))
+        parts = [Polygon(r) for r in rings]
+        if 2 * sum(p.area for p in parts) <= BROAD * metre * rim:
+            return False
+        whole = Polygon()
+        for p in parts:  # a ring inside a ring is a hole: walls filled in all round a room are not the room
+            whole = whole.symmetric_difference(make_valid(p))
+        return 2 * whole.area > BROAD * metre * rim
+    return [i for i in items if i[0] != 'area' or not broad(i[1])] if metre else items
+
+
 def _page(c, items, box, k):
     """One page: k points for each of the drawing's units."""
     edge = 20
@@ -258,7 +278,7 @@ def lay_out(source: Path, out: Path):
                 (x, y, *_), w, h = vp.dxf.center, vp.dxf.width, vp.dxf.height
                 (a, b), (d, e) = P((x - w / 2, y - h / 2)), P((x + w / 2, y + h / 2))
                 areas.append((len(pages), [a, H - e, d, H - b], h / vp.dxf.view_height * k * metre))
-    items = drawn(doc.modelspace())
+    items = _colouring(drawn(doc.modelspace()), metre)
     box = _box(items)
     if box:
         wide = max(box[2] - box[0], box[3] - box[1])

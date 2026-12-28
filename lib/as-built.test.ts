@@ -37,6 +37,21 @@ test('a few centimetres, a wall that is missing and one that nobody drew', () =>
   expect(extra.found[0].now!.from[0]).toBeCloseTo(2, 1);
 }, 60_000);
 
+test('a scan of a few rooms of a long floor finds its own place there, and only what is drawn round it is compared', () => {
+  const ends = [0, 4.1, 9.3, 12.8, 18.9, 23.2, 28.4, 31.7, 38.3, 42.1, 47.2, 50.9, 55.6, 60], names = ends.slice(1).map((_, i) => `Room ${i + 1}`);
+  const long: Building = { name: 'Long', wallThickness: 0.3, levels: [{ name: 'Ground', height: 3, outline: [[0, 0], [60, 0], [60, 8], [0, 8]], walls: [[[0, 5], [60, 5], 0.15], ...ends.slice(1, -1).map((x): [[number, number], [number, number], number] => [[x, 0], [x, 5], 0.1])], rooms: names.map((name, i) => ({ name, at: [(ends[i] + ends[i + 1]) / 2, 2] })) }] };
+  const wall = wallsOf(long.levels[0]).findIndex((w) => w.from[0] === 42.1), r = asBuilt(long, 0, pretendCloud(push(long, wall, 0.3, 0), 0, { ...few, from: ['Room 8', 'Room 9', 'Room 10'], turn: 1, by: [7, -80] }));
+  expect(said(r)).toEqual(['Inside wall stands 0.30 m to the right from where it was drawn']);
+  expect(r.seen).toBeLessThan(10);
+  expect(r.notes.join()).toMatch(/of a part of this floor. The \d+ walls beyond it were not compared/);
+  const x = r.dots.map((p) => p[0]); expect(Math.min(...x)).toBeCloseTo(31.75, 1); expect(Math.max(...x)).toBeCloseTo(47.15, 1);
+}, 60_000);
+
+test('a wall seen from one side only: where the floor was seen says which face it is', () => {
+  const wall = wallsOf(drawn.levels[0]).findIndex((w) => !w.exterior && Math.abs(w.from[1] - 4.4) < 0.01), from = ['Waiting room', 'Corridor'];
+  for (const [by, words] of [[0.11, '0.11 m up'], [-0.11, '0.11 m down']] as const) expect(said(asBuilt(drawn, 0, pretendCloud(push(drawn, wall, 0, by), 0, { rays: 200_000, from })))).toEqual([`Inside wall stands ${words} from where it was drawn`]);
+}, 60_000);
+
 test('a scan of something else is refused, not forced to fit', () => {
   expect(() => asBuilt(drawn, 0, pretendCloud(SAMPLES[1], 0, { ...few, by: [3, 3] }))).toThrow(/does not fit this floor/);
 }, 60_000);

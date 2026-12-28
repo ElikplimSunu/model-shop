@@ -44,6 +44,7 @@ export class AssistantMount {
       booted.engine.onActionConfirm = AssistantMount.review;
       AssistantMount.defaultConsent = booted.engine.onConsent;
       booted.engine.onConsent = AssistantMount.consent;
+      AssistantMount.receipts(booted.engine.trace);
       // Without a key the chat cannot answer yet. This is the same test as the
       // runtime's "API key required" badge in runtime/ui.js.
       const needsKey = !booted.engine.mockLLM
@@ -75,6 +76,34 @@ export class AssistantMount {
     if (first) {
       first.textContent = AssistantMount.GREETING;
     }
+  }
+
+  /**
+   * Put a line under each answer that says what was really done on the page, from the
+   * page itself (the event of public/site-actions.js) and not from the model: a small
+   * model can say that it took the roof off when it did not, or answer without looking.
+   *
+   * :param trace: The runtime's trace, where each message is a span of kind "run".
+   */
+  static receipts(trace) {
+    let done = [];
+    let looked = false;
+    window.addEventListener("modelshop:done", (event) => done.push(event.detail));
+    window.addEventListener("modelshop:looked", () => { looked = true; });
+    trace.addEventListener("event", ({ detail: span }) => {
+      if (span.kind !== "run" || !globalThis.ModelShop?.page) return;
+      if (span.phase === "start") [done, looked] = [[], false];
+      if (span.phase !== "end") return;
+      const line = document.createElement("p");
+      line.className = "assistant-receipt";
+      line.textContent = done.length ? `On the page: ${done.join(", then ")}.` : `On the page: nothing changed${looked ? "" : ", and nothing was looked up for this answer"}.`;
+      // The answer itself is drawn just after the run has ended.
+      setTimeout(() => {
+        const messages = document.querySelector("#ns-msgs");
+        messages?.append(line);
+        if (messages) messages.scrollTop = messages.scrollHeight;
+      }, 100);
+    });
   }
 
   /**

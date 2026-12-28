@@ -236,6 +236,8 @@ def sort_pages(job, pdf, only):
         content.append({'type': 'text', 'text': SORT})
         job.log(f"Sorting page(s) {', '.join(map(str, some))} of {len(pdf.pages)}")
         d = ask(job, 'sort', content, lambda d: d['pages'][0]['kind'] and [pdf.pages[int(p['page']) - 1] for p in d['pages']], tokens_in=1600 * (len(content) // 2) + 1500)
+        if len(some) == 1 and len(d['pages']) == 1:
+            d['pages'][0]['page'] = some[0]  # asked about one page, a small model may call it page 1 whatever its number
         pages += [p for p in d['pages'] if int(p['page']) in some]
         project = project or d.get('project')
     plans = []
@@ -554,6 +556,15 @@ def find_plans(pdf, path):
         if p['name'] in [q['name'] for q in plans[:i]]:
             p['name'] += f" (page {p['page']})"
     return plans
+
+
+def plans_by_unit(page, k):
+    """The plans of a drawing that names none, when its file says how large it is (k points to the metre): each large group of walls is one."""
+    import read_lines
+    here = [[x0 * k, -y1 * k, x1 * k, -y0 * k] for x0, y0, x1, y1 in read_lines.clusters(page, paper(page), k)]
+    large = lambda h: (h[2] - h[0]) * (h[3] - h[1])
+    big = sorted((h for h in here if large(h) > 0.05 * max(map(large, here))), key=lambda h: (h[0], h[1]))
+    return [{'page': page.page_number, 'name': f'Plan {i}' if len(big) > 1 else 'Floor plan', 'level': None, 'box': b, 'title': 0, 'bare': True} for i, b in enumerate(beside(big, page), 1)]
 
 
 def named_by_hand(pdf, n):
@@ -1293,7 +1304,7 @@ def read_floor(job, pdf, i, f, legend, rows):
         with PDFIUM:  # one floor at a time: pdfplumber reads the shared file too
             page = there, f['box'], f['X0'], f['Y0'], f['ppm']
             sw = read_lines.swings(*page)
-            segs = [s for s in pdf_walls.strokes(*page) if not read_lines.is_leaf(s[0], s[1], sw)]  # an open door's leaf is no wall face
+            segs = read_lines.no_leaves(pdf_walls.strokes(*page), sw)  # an open door's leaf is no wall face
         found, there_, rounds, out = read_lines.once(pdf_walls.pair_walls(segs)), lv, [], []
         if drawn.get('curves'):  # only the lines say how a wall that is an arc runs, and what stands in it
             there_, rounds, out = read_lines.curved_too(lv, drawn)
@@ -1591,6 +1602,11 @@ def run(job, a):
         job.log(f'Step 1: finding the floor plans among {len(pdf.pages)} pages from their text (no AI)', stage='sort')
         project, (plans, kinds, unsure) = None, by_text(pdf, the_pdf(job), True)
         legends = []
+        if not plans and not asked and said and said['areas']:  # a file drawn at full size needs no title and no number: its walls and its unit are enough
+            n = len(pdf.pages)
+            if k := dxf_sheets.scale_at(said, n, [0, 0, pdf.pages[-1].width, pdf.pages[-1].height]):
+                plans = plans_by_unit(pdf.pages[-1], k)
+                kinds |= {n: 'floor plans'} if plans else {}
         if not plans and not asked:
             raise Stop('no floor plan found without AI. This way needs a title such as First floor plan beside each plan, and either grid bubbles '
                        '(A, B, C and 1, 2, 3) as text along two of its sides or, for a building without a grid, dimension lines with their numbers')

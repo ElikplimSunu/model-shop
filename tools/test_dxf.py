@@ -142,6 +142,35 @@ def case(i):
     return what, alike(want, got), s.get('warning'), says is None or says in log, log[:1500]
 
 
+def as_kept(doc):
+    """As the people who run a building keep its plan: no title, no grid, no dimension; each room coloured in by who uses it, over the walls' own lines, with its name as formatted text; and
+    round columns, each two circles, one in the other."""
+    msp, walls = doc.modelspace(), []
+    for e in list(msp.query('TEXT CIRCLE')):
+        msp.delete_entity(e)
+    for e in msp.query('LINE[layer=="A-WALL"]'):
+        walls += [e.dxf.start, e.dxf.end]
+    x0, y0, x1, y1 = min(p.x for p in walls), min(p.y for p in walls), max(p.x for p in walls), max(p.y for p in walls)
+    for i in range(4):
+        a, b = x0 + (x1 - x0) * i / 4, x0 + (x1 - x0) * (i + 1) / 4
+        msp.add_hatch(color=i + 1, dxfattribs={'layer': 'A-AREA'}).paths.add_polyline_path([(a, y0), (b, y0), (b, y1), (a, y1)])
+        msp.add_mtext(r'{\fArial|b1|i0;Office} \H0.7x;' + str(i), dxfattribs={'layer': 'A-ANNO', 'char_height': 200, 'insert': ((a + b) / 2, (y0 + y1) / 2)})
+        for r in (520, 600):
+            msp.add_circle(((a + b) / 2, y0 + (y1 - y0) / 4), r, dxfattribs={'layer': 'S-COLS'})
+
+
+def kept():
+    """That plan against the same one with its grid and its titles: the same walls and openings, counted from its own corner."""
+    (want, _), (got, s) = read(FLOORS[2], 'pdf'), read(FLOORS[2], 'dxf', {}, as_kept)
+    for b in (want, got):
+        for lv in b['levels']:
+            x, y = min(p[0] for p in lv['outline']), min(p[1] for p in lv['outline'])
+            move = lambda p: [p[0] - x, p[1] - y]
+            lv['outline'], lv['walls'], lv['rooms'] = [move(p) for p in lv['outline']], [[move(w[0]), move(w[1]), *w[2:]] for w in lv['walls']], []
+            lv['height'], lv['openings'] = 3, [{k: v for k, v in o.items() if k != 'tag'} for o in lv['openings']]  # a door's number is a text too
+    return alike(want, got), s
+
+
 def broken():
     """Files that are not what they say. Each is read as the app reads an upload: shut in, with little time and memory."""
     with tempfile.TemporaryDirectory() as d:
@@ -193,6 +222,11 @@ if __name__ == '__main__':
             print(f"{'ok ' if fine else 'BAD'} {what}: {'the same building as from the PDF' if not off else off[:4]}{'' if said else ', and its log does not say so'}{f', {warning}' if warning else ''}")
             if not fine:
                 bad.append((what, log))
+    off, s = kept()
+    fine = not off and [f['name'] for f in s['floors']] == ['Floor plan'] and not any('a door at' in d for d in s['floors'][0].get('doubts') or [])  # a round column is no door
+    print(f"{'ok ' if fine else 'BAD'} a plan with no title, grid or dimension, its rooms coloured in: {'the same walls as from the PDF' if not off else off[:4]}")
+    if not fine:
+        bad.append(('kept', str(s['log'])[:1500]))
     with ThreadPoolExecutor(4) as ex:
         for name, s, took, log in ex.map(hostile, broken().items()):
             e = s.get('error') or ''

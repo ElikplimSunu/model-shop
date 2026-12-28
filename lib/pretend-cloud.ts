@@ -1,14 +1,15 @@
 // A made-up scan of one floor of a model, for the tests and for trying the comparison without a scanner: from the middle of each
-// room, rays go out in all directions and stop at the first wall, floor, ceiling or piece of furniture, as a laser scanner's do.
+// room (or of those named in `from`), rays go out in all directions and stop at the first wall, floor, ceiling or piece of furniture, as a laser scanner's do.
 import { pieces, type Building } from './building.ts';
 import { clear, roomsOf } from './rooms.ts';
 
-export function pretendCloud(b: Building, level: number, { rays = 40_000, noise = 0.006, turn = 0, by = [0, 0] as [number, number], seed = 1, yUp = false } = {}): Float64Array {
+export function pretendCloud(b: Building, level: number, { rays = 40_000, noise = 0.006, turn = 0, by = [0, 0] as [number, number], seed = 1, yUp = false, from = [] as string[] } = {}): Float64Array {
   const only = { ...b, base: 0, roof: undefined, parapet: undefined, levels: [b.levels[level]] } as Building, high = b.levels[level].height;
   let s = seed; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }, bell = () => rnd() + rnd() + rnd() + rnd() - 2;
   const boxes = pieces(only).flatMap((p) => (p.kind === 'slab' || p.kind === 'solid' || p.kind === 'glass' ? [] : [{ x: p.center[0], y: -p.center[2], z: p.center[1], h: p.size.map((v) => v / 2), c: Math.cos(p.rotY), s: Math.sin(p.rotY) }]));
   const out: number[] = [], [c, d] = [Math.cos(turn), Math.sin(turn)];
   for (const r of roomsOf(only, only.levels[0])) {
+    if (from.length && !from.includes(r.name ?? '')) continue;
     const { at: [ox, oy], width } = clear([r.outline, r.holes]); if (width < 0.5) continue;
     for (let i = 0; i < rays; i++) {
       const up = 2 * rnd() - 1, a = 2 * Math.PI * rnd(), flat = Math.sqrt(1 - up * up), [dx, dy] = [flat * Math.cos(a), flat * Math.sin(a)], oz = 1.5;

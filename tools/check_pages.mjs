@@ -433,6 +433,36 @@ const checks = [
     await p.locator('.assistant > summary').click();
     await p.getByRole('region', { name: 'Ask Model Shop' }).waitFor({ state: 'hidden' });
   }, { size: 'phone' }),
+
+  // a stand-in for the visitor's own model: it does the first thing it is asked, and only says that it did the second
+  () => check('the line under an answer says what the assistant really did', async (p) => {
+    const says = [{ tool: ['website_set_view', { roof: false }] }, { text: 'The roof is off.' }, { text: 'I have put the roof back on.' }, { tool: ['website_get_building', {}] }, { text: 'It is a studio.' }], sent = [];
+    await p.route('https://model.test/**', (r) => {
+      const head = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+      if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: head });
+      if (!r.request().url().endsWith('/chat/completions')) return r.fulfill({ headers: head, json: { data: [{ id: 'stand-in' }] } });
+      sent.push(r.request().postDataJSON());
+      const { tool, text = '' } = says[sent.length - 1];
+      const line = { model: 'stand-in', choices: [{ index: 0, finish_reason: tool ? 'tool_calls' : 'stop', delta: { role: 'assistant', content: text, ...(tool && { tool_calls: [{ index: 0, id: 'one', type: 'function', function: { name: tool[0], arguments: JSON.stringify(tool[1]) } }] }) } }] };
+      return r.fulfill({ headers: head, contentType: 'text/event-stream', body: `data: ${JSON.stringify(line)}\n\ndata: [DONE]\n\n` });
+    });
+    await p.goto(`${at}/buildings/`);
+    await p.locator('.assistant > summary').click();
+    await p.getByText('Advanced settings (optional)').click();
+    await p.locator('#ns-key').fill('stand-in');
+    await p.locator('#ns-router').fill('https://model.test/v1');
+    await p.locator('#ns-model').fill('stand-in');
+    await Promise.all([p.waitForEvent('load'), p.locator('#ns-apply').click()]); // it keeps the setup and starts the page again
+    await p.getByText('Assistant connected').waitFor({ state: 'attached' });
+    await p.locator('.assistant > summary').click();
+    const ask = async (words, nth) => { await p.locator('#ns-input').fill(words); await p.locator('#ns-input').press('Enter'); const line = p.locator('.assistant-receipt').nth(nth); await line.waitFor(); return line.textContent(); };
+    assert.equal(await ask('Take the roof off', 0), 'On the page: took the roof off.');
+    await p.locator('button[aria-pressed=true]', { hasText: 'Lift roof' }).waitFor();
+    assert.equal(await ask('Put it back', 1), 'On the page: nothing changed, and nothing was looked up for this answer.');
+    assert.equal(await ask('What is it?', 2), 'On the page: nothing changed.');
+    assert.equal(await p.locator('#ns-msgs > :last-child').getAttribute('class'), 'assistant-receipt'); // under the answer, not over it
+    assert.equal(sent.length, 5);
+  }),
 ];
 
 /** A drawing as the app on a computer reads it with no AI. */

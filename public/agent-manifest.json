@@ -73,6 +73,7 @@
       "get_building",
       "get_reading",
       "show_sample",
+      "change_numbers",
       "set_building",
       "set_view",
       "undo"

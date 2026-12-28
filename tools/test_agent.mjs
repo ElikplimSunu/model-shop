@@ -13,7 +13,7 @@ import { registerActions } from "../public/site-actions.js";
 
 const BASE = "http://127.0.0.1:8080";
 const NETWORK = "model_shop";
-const TOOLS = ["get_building", "get_reading", "show_sample", "set_building", "set_view", "undo"];
+const TOOLS = ["get_building", "get_reading", "show_sample", "change_numbers", "set_building", "set_view", "undo"];
 const CALL_BUDGET = 16000; // most characters of system prompt plus tool definitions per model call (the skill's limit)
 const json = async (name) => JSON.parse(await readFile(new URL(`../public/${name}`, import.meta.url), "utf8"));
 
@@ -42,6 +42,7 @@ function stubPage() {
       upload_panel: { state: "reading", doing_now: "Step 3", spent_usd: 0.4, warnings: ["The scale could not be measured reliably"], is_the_building_on_screen: false },
     }),
     showSample: note("showSample", { sample: "Studio" }),
+    changeNumbers: note("changeNumbers", { levels: [{ height_m: 3.2 }] }),
     setBuilding: note("setBuilding", { building: { name: "Studio" } }),
     setView: note("setView", { view: { roof_on: false } }),
     undo: note("undo", { ok: false, reason: "nothing to undo" }),
@@ -82,10 +83,20 @@ test("a turn reads the building, lifts the roof, and the page gets exactly that"
   ]);
   const { ctx } = await setup(model);
   const out = await runAgent(ctx, ctx.frontMan, "Lift the roof", null, []);
-  assert.deepEqual(stub.calls, [["getState"], ["setView", { roof: false }]]);
+  assert.deepEqual(stub.calls, [["getState", {}], ["setView", { roof: false }]]);
   assert.equal(model.results(1)[0].status, "succeeded");
   assert.equal(model.results(2).at(-1).status, "succeeded");
   assert.match(out.text, /roof is off/);
+});
+
+test("one changed number is sent alone, not the whole building", async () => {
+  const stub = stubPage();
+  globalThis.ModelShop = { page: stub.page };
+  const changes = [{ at: "levels.0.height", to: 3.2 }];
+  const model = new ScriptedModel([{ tool: "website_get_building", arguments: { numbers: true } }, { tool: "website_change_numbers", arguments: { changes } }, { text: "The ground floor is 3.20 m high." }]);
+  const { ctx } = await setup(model);
+  await runAgent(ctx, ctx.frontMan, "Make the ground floor 3.2 m high", null, []);
+  assert.deepEqual(stub.calls, [["getState", { numbers: true }], ["changeNumbers", changes]]);
 });
 
 test("a question about the drawing goes to the drawings specialist, which only reads", async () => {
@@ -145,6 +156,7 @@ test("arguments outside the schema never reach the page", async () => {
   const { ctx, tool } = await setup(new ScriptedModel([]));
   await assert.rejects(dispatchToolCall(ctx, tool("set_view"), { floors: 0 }, null, []), /(Invalid|Missing) arguments/);
   await assert.rejects(dispatchToolCall(ctx, tool("show_sample"), {}, null, []), /(Invalid|Missing) arguments/);
+  await assert.rejects(dispatchToolCall(ctx, tool("change_numbers"), { changes: [{ at: "levels.0.height", to: "3.2" }] }, null, []), /(Invalid|Missing) arguments/);
   await assert.rejects(dispatchToolCall(ctx, tool("set_building"), { building: { name: "a house" } }, null, []), /(Invalid|Missing) arguments/);
   assert.deepEqual(stub.calls, []);
 });
