@@ -76,6 +76,7 @@
       "change_numbers",
       "set_building",
       "set_view",
+      "take_to",
       "undo"
     ]
   }

@@ -135,6 +135,18 @@ export function registerActions(actions) {
     execute: doing((page, args) => page.setView(args), viewed),
   });
   actions.register({
+    name: "take_to",
+    description: "Stand the visitor inside the building and show them the way to a room or a door: arrows on the floor, and how far it is. For \"take me to\", \"where is\" and \"how do I get to\". Changes no numbers.",
+    effect: "write",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["place"],
+      properties: { place: { type: "string", minLength: 1, maxLength: 80, description: "A room's number or name, or a door's mark, such as 201, Open office or Door D4. For a name that several rooms have, the nearest." } },
+    },
+    execute: doing((page, args) => page.takeTo(args.place), ({ place }) => `showed the way to ${place}`),
+  });
+  actions.register({
     name: "undo",
     description: "Undo the assistant's last change to the building (a sample switch or new numbers), one step each call. It does not undo the visitor's own typing.",
     effect: "write",

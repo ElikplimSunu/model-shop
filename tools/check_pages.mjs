@@ -221,7 +221,10 @@ const checks = [
   }, { still: false }),
 
   () => check('the view takes the mouse, fills the screen and listens to a game controller', async (p, { button, tidy }) => {
-    await p.addInitScript(() => { window.pads = [null]; navigator.getGamepads = () => window.pads; }); // a controller of our own
+    await p.addInitScript(() => {
+      window.pads = [null]; navigator.getGamepads = () => window.pads; // a controller of our own
+      window.addEventListener('mousemove', (e) => { if (e.isTrusted && document.pointerLockElement) e.stopImmediatePropagation(); }, true); // and a mouse of our own: a browser without a window sends each move there and back again, some of it late
+    });
     if (BROWSER === 'webkit') await p.addInitScript(() => { // Safari hands a page the mouse, but its engine without a window never does: here that part is played
       let has = null; const give = (to) => { has = to; document.dispatchEvent(new Event('pointerlockchange')); };
       Object.defineProperty(document, 'pointerLockElement', { get: () => has });
@@ -240,7 +243,7 @@ const checks = [
     await p.mouse.click(...mid);
     await status.getByText('Esc gives the mouse back').waitFor();
     assert.equal(await button('Walk forward').count(), 0); // nothing can be pressed without a pointer
-    const move = (x, y) => p.evaluate(([movementX, movementY]) => { document.dispatchEvent(new MouseEvent('mousemove', { movementX, movementY })); }, [x, y]); // a browser without a window sends each move there and back again
+    const move = (x, y) => p.evaluate(([movementX, movementY]) => { document.dispatchEvent(new MouseEvent('mousemove', { movementX, movementY })); }, [x, y]);
     await move(5, 0); await p.waitForTimeout(500);
     const from = await now();
     await move(100, 50);
@@ -273,6 +276,48 @@ const checks = [
     await hold([0, 0, 0, 0], [5]); await p.waitForFunction((r) => Number(document.querySelector('.viewbar .field select').value) === r + 1, room); await hold([0, 0, 0, 0]); await p.waitForTimeout(400);
     await hold([0, 0, 0, 0], [4]); await p.waitForFunction((r) => Number(document.querySelector('.viewbar .field select').value) === r, room); await hold([0, 0, 0, 0]); await p.waitForTimeout(400);
     await hold([0, 0, 0, 0], [1]); await p.getByText('Grid: 1 m squares').waitFor(); // B leaves
+  }, { still: false }),
+
+  () => check('inside, what one looks at is named, a room is found and walked to, and the map shows where one is', async (p, { button, tidy }) => {
+    await p.goto(`${at}/buildings/`);
+    await p.getByRole('tab', { name: 'Numbers' }).click();
+    await numbers(p).fill(String(read('public/samples/clinic.json')));
+    await button('Walk').click();
+    await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: 'G01 Waiting room' });
+    await p.locator('.aim').getByText('Door D1 to the outside').waitFor(); // it looks at the front door from the middle of the room
+    await p.locator('.aim').getByText('1.80 m wide, 2.40 m high').waitFor();
+
+    const find = p.getByRole('combobox', { name: 'Find' }), trip = p.locator('.trip'), view = p.locator('.view canvas');
+    await find.fill('swimming pool'); await find.press('Enter');
+    await p.getByRole('alert').getByText('Nothing here is called swimming pool').waitFor();
+    await find.fill('consulting 1'); await find.press('Enter');
+    await trip.getByText('to G02 Consulting 1').waitFor();
+    const left = async () => Number((await trip.locator('.num').textContent()).match(/\d+/)[0]), from = await left();
+    assert.ok(from >= 5 && from <= 12, `${from} m from the waiting room to consulting 1`);
+    assert.equal(await p.locator('.map .way').count(), 1);
+    await tidy('finding a room', '.view');
+    // it turned to the first arrow, so walking straight on is walking the way
+    await p.keyboard.down('ArrowUp');
+    await p.waitForFunction((m) => { const n = document.querySelector('.trip .num'); return n && Number(n.textContent.match(/\d+/)[0]) <= m - 2; }, from);
+    await p.keyboard.up('ArrowUp');
+    await button('Stand there').click();
+    await p.locator('.sizes').getByText('G02 Consulting 1, Ground floor').waitFor();
+    await find.waitFor();
+
+    // a click on the map stands you there: the lower left of it is the waiting room
+    const map = p.getByRole('img', { name: 'Map of Ground floor' }), { width, height } = await map.boundingBox();
+    await map.click({ position: { x: width * 0.2, y: height * 0.55 } });
+    await p.locator('.sizes').getByText('G01 Waiting room, Ground floor').waitFor();
+
+    // up the stairs, with nothing in the way: the assistant asks for the same thing
+    const said = await p.evaluate(() => window.ModelShop.page.takeTo('open office'));
+    assert.ok(said.ok && said.to === '201 Open office' && said.floor === 'First floor' && said.metres > 14 && said.metres < 26, JSON.stringify(said));
+    await trip.getByText('to 201 Open office').waitFor();
+    assert.equal(await p.evaluate(() => window.ModelShop.page.takeTo('ballroom').ok), false);
+    await p.waitForTimeout(500);
+    const spot = () => view.getAttribute('data-spot'), was = await spot();
+    await button('Stop').click(); await find.waitFor();
+    assert.equal(await spot(), was);
   }, { still: false }),
 
   () => check('a walk by hand on a phone, and still views for those who ask for less motion', async (p, { button, tidy }) => {
