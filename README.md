@@ -463,11 +463,11 @@ The [SLABIM](https://huggingface.co/datasets/BobH62/SLABIM) dataset of the Hong 
 
 | Floor | Walls | Doors | Walls, first try | Doors, first try |
 |---|---|---|---|---|
-| Third, the part whose doors are in the model | 0.93 | 0.91 | 0.93 | 0.90 |
-| Fourth, the part that is in the model | 0.92 | 0.90 | 0.93 | 0.88 |
-| Fifth | 0.92 | 0.90 | 0.92 | 0.87 |
+| Third, the part whose doors are in the model | 0.93 | 0.93 | 0.93 | 0.90 |
+| Fourth, the part that is in the model | 0.92 | 0.94 | 0.93 | 0.88 |
+| Fifth | 0.92 | 0.93 | 0.92 | 0.87 |
 
-These are F1 scores (1 is perfect). A wall counts within 10 cm of its place, a door within 80 cm. Of the walls it built, 96 to 99% are there; it misses 11 to 13%, mostly a wing that curves away at an angle. The fourth floor was open while the reader learned to open such files, because it could not at first: the plan has no title and its words are written with several fonts in one line. The rules for walls and doors were not touched for it. The third and fifth floors were read once, and then once more after a mend for round columns, which had been taken for the swings of doors. On the whole third floor the doors score 0.72, because the model has none in the southern half of it. A floor takes about three minutes; before this work it took too long to be of any use.
+These are F1 scores (1 is perfect). A wall counts within 10 cm of its place, a door within 80 cm. Of the walls it built, 96 to 99% are there; it misses 11 to 13%, mostly a wing that curves away at an angle. The fourth floor was open while the reader learned to open such files, because it could not at first: the plan has no title and its words are written with several fonts in one line. The rules for walls and doors were not touched for it. The third and fifth floors were read once, and then again after two mends: round columns had been taken for the swings of doors, and a door whose swing stands in no wall was only listed. It is now built, in a short wall of its own and marked to check, because of the 95 such doors in these parts 80 were right. On the whole third floor the doors score far lower, because the model has none in the southern half of it. A floor takes about three minutes; before this work it took too long to be of any use.
 
 **The scans.** Three scans, each of part of a floor, were laid on the building read from the drawings. The page was not told where they belong. All three found their place, within 1 to 4 cm of where the university puts them, and 71 to 82% of what stands in them lies on a drawn wall. The rest is lockers, columns and glass.
 
@@ -742,6 +742,7 @@ lib/sign-in.ts                  Signing in with an organization's own accounts (
 lib/accept.ts                   A named person accepting a reading, withdrawn by any later change, and the one-page report
 Dockerfile                      The buildings side as one container; tools/check_container.mjs tries it with no network
 tools/benchmark.py              Draws the benchmark, scores any reader on it and shows where it went wrong
+tools/score_ifc.py              Scores a reading against the building's own digital model (.ifc)
 tools/draw_building.py          A building to a CAD-style drawing set, PDF or DXF, with exact answers
 tools/test_drawings.py          Checks the reader's free steps and the no-AI reading on the demo clinic's drawings
 tools/test_models.py            Runs the whole reader with a stand-in for the AI model

@@ -74,6 +74,7 @@ jobs:
       - run: uv run --quiet tools/test_hostile.py
       - run: uv run --quiet tools/benchmark.py ours --check
       - run: uv run --quiet tools/check_ifc.py
+      - run: uv run --quiet tools/score_ifc.py --check # the scorer that takes a building's own digital model for the answers
       - run: node tools/read_ifc.mjs # the same files, read by a program that did not write them
       - run: uv run --quiet tools/test_ids.py # classification codes, and a buyer's requirements file
       - run: uv run --quiet tools/check_gbxml.py # in OpenStudio and EnergyPlus

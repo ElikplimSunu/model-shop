@@ -235,6 +235,11 @@ def off(R, G):
     return out, long(cover(r, g)[2]), long(cover(g, r)[2])
 
 
+def share_of(v, q):
+    """The value that this share of them stays within, in whole numbers."""
+    return f'{sorted(v)[min(len(v) - 1, int(q * len(v)))]:.0f}' if v else '-'
+
+
 def in_mm(floors):
     """The same as a table, for floors as (true one, what was read or None)."""
     all_, missed, extra, spots_ = {'walls': [], 'places': [], 'widths': []}, 0, 0, [0, 0, 0]
@@ -249,12 +254,11 @@ def in_mm(floors):
         missed, extra = missed + m, extra + e
         for k in all_:
             all_[k] += one[k]
-    share = lambda v, q: f'{sorted(v)[min(len(v) - 1, int(q * len(v)))]:.0f}' if v else '-'
     total = sum(math.dist(*w) for R, _ in floors for w in segments(R))
     return '\n'.join(['| How far off, in mm | Half are within | 95% are within | Missed | Not there |', '|---|---|---|---|---|',
-                      f"| Walls | {share(all_['walls'], 0.5)} | {share(all_['walls'], 0.95)} | {missed:.0f} of {total:.0f} m | {extra:.0f} m |",
-                      f"| Doors and windows, the middle | {share(all_['places'], 0.5)} | {share(all_['places'], 0.95)} | {spots_[1]} of {spots_[0]} | {spots_[2]} |",
-                      f"| Doors and windows, the width | {share(all_['widths'], 0.5)} | {share(all_['widths'], 0.95)} | | |"])
+                      f"| Walls | {share_of(all_['walls'], 0.5)} | {share_of(all_['walls'], 0.95)} | {missed:.0f} of {total:.0f} m | {extra:.0f} m |",
+                      f"| Doors and windows, the middle | {share_of(all_['places'], 0.5)} | {share_of(all_['places'], 0.95)} | {spots_[1]} of {spots_[0]} | {spots_[2]} |",
+                      f"| Doors and windows, the width | {share_of(all_['widths'], 0.5)} | {share_of(all_['widths'], 0.95)} | | |"])
 
 
 def rooms_of(b, lv):
