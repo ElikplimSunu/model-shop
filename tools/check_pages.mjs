@@ -143,6 +143,8 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (m) => { heard.push(`${took()} ${m.type()}: ${m.text().slice(0, 200)}`); if (m.type() === 'error') errors.push(`${m.text()} ${m.location().url}`); });
   p.on('request', (r) => { if (r.method() === 'DELETE') gone.add(new URL(r.url()).searchParams.get('id')); });
+  const drop = p.request.delete.bind(p.request); // the same when a check clears up after itself, which the page does not see
+  p.request.delete = (url, ...more) => { gone.add(new URL(url).searchParams.get('id')); return drop(url, ...more); };
   p.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
   const button = (n) => p.getByRole('button', { name: n, exact: typeof n === 'string' });
   const tidy = (what, inside) => fits(p, what, inside);
