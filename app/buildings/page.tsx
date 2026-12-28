@@ -276,7 +276,7 @@ export default function Buildings() {
                     <label className="check" key={k}><input type="radio" name="schema" checked={schema === k} onChange={() => setSchema(k)} />{KINDS[k]}</label>
                   ))}
                 </fieldset>
-                <p>Furniture is plain boxes at the right place and size, your own models too. What it is made of, and most colours, are this app&apos;s choice, not the drawing&apos;s.</p>
+                <p>Furniture is plain boxes at the right place and size. A model of your own has its own shape, simplified and in one colour; if its file is not in this browser, it is a box too. What furniture is made of, and most colours, are this app&apos;s choice, not the drawing&apos;s.</p>
               </details>
             )}
             <Handover b={good} codes={codes} setCodes={setCodes} without={without} schema={schema} />

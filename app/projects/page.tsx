@@ -57,7 +57,7 @@ function Row({ d, role = 'admin', others, onChange, onError }: { d: Drawing; rol
       if (kind === 'json') download(JSON.stringify(got.building, null, 1), name, 'json', d.id);
       else if (kind === 'xlsx') download([workbook(tablesOf(got.building))], name, 'xlsx', d.id);
       else {
-        const r = await fetch('/api/building-ifc?without=site', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(got.building) });
+        const r = await fetch('/api/building-ifc?without=site', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ building: got.building, shapes: got.building.levels.some((lv) => lv.fixtures?.some((f) => f.kind === 'model')) ? await (await import('../components/Models')).shapesFor(got.building) : {} }) });
         if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? 'The .ifc could not be made.');
         download(await r.blob(), name, 'ifc', d.id);
       }

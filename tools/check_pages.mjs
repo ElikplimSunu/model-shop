@@ -863,7 +863,7 @@ const checks = [
     assert.equal(await p.locator('.log li').count(), 1);
   }, { size })),
 
-  ...['desktop', 'phone'].map((size) => () => check(`a small object stands on the table that one looks at, and goes where that goes, ${size}`, async (p, { button, tidy }) => {
+  ...['desktop', 'phone'].map((size) => () => check(`a small object stands on the table that one looks at, and goes where that goes, ${size}`, async (p, { button, tidy, download }) => {
     const phone = size === 'phone', view = p.locator('.view canvas'), panel = p.getByRole('group', { name: 'Furnish' }), act = (n) => panel.getByRole('button', { name: n, exact: true }).click();
     const room = { name: 'A room with a table', wallThickness: 0.2, levels: [{ name: 'Ground', height: 2.7, outline: [[0, 0], [6, 0], [6, 5], [0, 5]], openings: [{ wall: 0, kind: 'door', at: 0.5, width: 0.9, height: 2.1 }], fixtures: [{ kind: 'table', at: [3, 2.5], size: [3, 1.8] }] }] };
     const things = async () => JSON.parse(await numbers(p).inputValue()).levels[0].fixtures ?? [], near = (a, b, what) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.002, `${what}: ${a} and not ${b}`);
@@ -884,6 +884,11 @@ const checks = [
     const [table, mug] = await things();
     assert.equal(mug?.up, 0.75, `${JSON.stringify(mug)} is on the table`);
     await tidy('an object on a table', '.view');
+    if (!STATIC) { // in the file for Revit with its own shape, not as a box
+      const ifc = (await download('Revit .ifc')).data.toString(), faces = ifc.match(/=IFCFACE\(/g)?.length ?? 0;
+      assert.ok(/IFCFACEBASEDSURFACEMODEL/.test(ifc) && faces > 1000 && faces <= 6000, `${faces} faces`);
+      assert.match(ifc, /IFCFURNISHINGELEMENT\([^;]*'mug 2'/);
+    }
 
     // the table is moved, turned and taken out, and what is on it with it
     await button('Plan').click();

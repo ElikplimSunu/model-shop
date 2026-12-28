@@ -248,6 +248,24 @@ def build(b, schema='IFC2X3'):
         return f.createIfcShapeRepresentation(body, 'Body', 'Brep', [f.createIfcFacetedBrep(shell)])
 
     solids = lambda items: f.createIfcShapeRepresentation(body, 'Body', 'SweptSolid', items)
+    modelled = {}  # a model that somebody brought in, once for each size it stands there in: all of them point to that
+
+    def own_shape(key, wide):
+        if (key, wide) not in modelled:
+            s = b['shapes'][key]
+            points = [tuple(float(v * wide) for v in p) for p in s['points']]
+            if four:
+                rep = f.createIfcShapeRepresentation(body, 'Body', 'Tessellation', [f.createIfcTriangulatedFaceSet(f.createIfcCartesianPointList3D(points), None, False, [[i + 1 for i in face] for face in s['faces']], None)])
+            else:  # not a solid: nobody has closed the shape of a chair in a photo
+                P = [f.createIfcCartesianPoint(p) for p in points]
+                faces = [f.createIfcFace([f.createIfcFaceOuterBound(f.createIfcPolyLoop([P[i] for i in face]), True)]) for face in s['faces']]
+                rep = f.createIfcShapeRepresentation(body, 'Body', 'SurfaceModel', [f.createIfcFaceBasedSurfaceModel([f.createIfcConnectedFaceSet(faces)])])
+            if look:
+                look[f'model {len(modelled) + 1}'] = s['colour']
+                paint(rep, f'model {len(modelled) + 1}')
+            modelled[key, wide] = rep
+        return api.geometry.map_representation(f, representation=modelled[key, wide])
+
     materials = {}
 
     def made_of(el, names):
@@ -399,7 +417,10 @@ def build(b, schema='IFC2X3'):
         for ti, th_ in enumerate(lv.get('things') or []):
             parts, kind = th_['parts'], th_['kind']
             at = place(*th_['at'], floor, math.radians(th_['rot']))
-            rep = paint(solids([solid([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], z0, z1 - z0) for x0, x1, y0, y1, z0, z1, _ in parts]), *[p[6] for p in parts])
+            if th_.get('shape'):
+                at, rep = place(*th_['at'], floor + th_['up'], math.radians(th_['rot'])), own_shape(th_['shape'], th_['wide'])
+            else:
+                rep = paint(solids([solid([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], z0, z1 - z0) for x0, x1, y0, y1, z0, z1, _ in parts]), *[p[6] for p in parts])
             name = f"{th_['name']} {ti + 1}"
             if kind == 'stair':  # the steps are a flight, and the flight is part of the stair
                 stair = add('IfcStair', name, None, at)
@@ -423,7 +444,7 @@ def build(b, schema='IFC2X3'):
                 el = add('IfcSanitaryTerminal', name, rep, at, plumbed) if four else add('IfcFlowTerminal', name, rep, at)
             else:
                 el = add('IfcFurniture' if four else 'IfcFurnishingElement', name, rep, at)
-            made_of(el, list(dict.fromkeys(p[6] for p in parts)))
+            made_of(el, ['not stated'] if kind == 'model' else list(dict.fromkeys(p[6] for p in parts)))
 
         # rooms: a space is part of its storey, not something standing in it. IFC puts the room number in Name and the name in LongName
         for si, s in enumerate(lv.get('spaces') or []):

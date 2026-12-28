@@ -4,12 +4,14 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { Building, Fixture, Piece } from '@/lib/building';
 import { floorsOf } from '@/lib/edit';
+import { MOST_FACES, type Shape } from '@/lib/ifc-shape';
 import { sha256 } from '@/lib/sha256';
 import { BASE } from '@/lib/site';
-import { lighten } from './lighter';
+import { lighten, lighter } from './lighter';
 import { find, keep } from './shelf';
 
 // Things that somebody brings in as a .glb file, such as one from the Objects page. The building's numbers name the file by its fingerprint;
@@ -81,4 +83,48 @@ export function modelsOf(b: Building, levels: number): THREE.Group {
 export function Models({ b, levels, at }: { b: Building; levels: number; at: number }) {
   const all = useMemo(() => modelsOf(b, levels), [b, levels, at]); // eslint-disable-line react-hooks/exhaustive-deps -- `at` changes when a model has come
   return all.children.length > 0 && <primitive object={all} dispose={null} />;
+}
+
+/** What colour a model has on the whole: its picture, looked at where the model wears it. */
+function colourOf(all: THREE.Mesh[]): [number, number, number] {
+  const sum = [0, 0, 0], c = new THREE.Color();
+  let n = 0;
+  for (const { geometry, material } of all) {
+    const m = [material].flat()[0] as THREE.MeshStandardMaterial, uv = geometry.attributes.uv, image = m.map?.image as CanvasImageSource & { width: number } | undefined, S = 128;
+    let dots: Uint8ClampedArray | null = null;
+    if (image && uv) try { const g = Object.assign(document.createElement('canvas'), { width: S, height: S }).getContext('2d', { willReadFrequently: true })!; g.drawImage(image, 0, 0, S, S); dots = g.getImageData(0, 0, S, S).data; } catch { /* its plain colour then */ }
+    for (let i = 0; i < geometry.attributes.position.count; i += 7) {
+      c.copy(m.color ?? c.set('#999'));
+      if (dots) { const at = (v: number) => Math.min(S - 1, Math.floor((v - Math.floor(v)) * S)), k = (at(uv.getY(i)) * S + at(uv.getX(i))) * 4; c.multiply(new THREE.Color().setRGB(dots[k] / 255, dots[k + 1] / 255, dots[k + 2] / 255, THREE.SRGBColorSpace)); }
+      sum[0] += c.r; sum[1] += c.g; sum[2] += c.b; n++;
+    }
+  }
+  c.setRGB(sum[0] / n, sum[1] / n, sum[2] / n).convertLinearToSRGB();
+  return [c.r, c.g, c.b].map((v) => Math.round(Math.min(1, v) * 1e4) / 1e4) as [number, number, number];
+}
+const shapes = new Map<string, Promise<Shape | null>>();
+/** The shape of a model for the .ifc file: without its picture, in one colour, and much lighter, because the programs that open such a file are made for walls. 1 across; null when that cannot be done. */
+const shapeOf = (id: string, m: Model) => {
+  if (!shapes.has(id)) shapes.set(id, (async () => {
+    const all: THREE.Mesh[] = [];
+    m.body.updateMatrixWorld(true);
+    m.body.traverse((o) => { if (o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh)) all.push(o); });
+    const bare = all.map((o) => { const g = new THREE.BufferGeometry(), p = o.geometry.attributes.position, at = new THREE.Vector3(), v = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) at.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).multiplyScalar(1 / m.size[0]).toArray(v, i * 3); g.setAttribute('position', new THREE.BufferAttribute(v, 3)); return g.setIndex(o.geometry.index ? [...o.geometry.index.array] : Array.from({ length: p.count }, (_, i) => i)); });
+    const whole = mergeVertices(mergeGeometries(bare)!, 1e-4), light = await lighter(whole, MOST_FACES / 2, 1), p = light.attributes.position, index = light.index!.array;
+    if (index.length / 3 > MOST_FACES) return null;
+    const r = (v: number) => Math.round(v * 1e4) / 1e4;
+    const points = Array.from({ length: p.count }, (_, i): [number, number, number] => [r(p.getX(i)), r(-p.getZ(i)), r(p.getY(i))]);
+    return { points, faces: Array.from({ length: index.length / 3 }, (_, i): [number, number, number] => [index[i * 3], index[i * 3 + 1], index[i * 3 + 2]]), colour: colourOf(all) };
+  })().catch(() => null));
+  return shapes.get(id)!;
+};
+/** The shapes of the models in a building that are at hand in this browser, by their files. */
+export async function shapesFor(b: Building): Promise<Record<string, Shape>> {
+  const out: Record<string, Shape> = {};
+  for (const id of new Set(b.levels.flatMap((lv) => (lv.fixtures ?? []).flatMap((f) => (f.kind === 'model' && f.file ? [f.file] : []))))) {
+    if (!models.get(id)) { const bytes = await find<ArrayBuffer>('models', id), m = bytes && await open(bytes).catch(() => null); if (m) know(id, m); }
+    const m = models.get(id), shape = m && await shapeOf(id, m);
+    if (shape) out[id] = shape;
+  }
+  return out;
 }
