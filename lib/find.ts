@@ -1,8 +1,8 @@
 // Finding one's way in a building: what a person is looking at, what there is to look for, and the way there on foot.
 // Like lib/walk.ts, no drawing here: lib/find.test.ts asks the demo clinic without a browser.
-import { leavesOf, partsOf, pointOn, straights, wallsOf, type Building, type Point } from './building.ts';
+import { leavesOf, partsOf, pointOn, straights, wallsOf, type Building, type Fixture, type Point } from './building.ts';
 import { floorsOf, heightOf, markOf, nameOf, type Part } from './edit.ts';
-import { holds, type Room } from './rooms.ts';
+import { holds, roomsOf, type Room } from './rooms.ts';
 import { floorAt, free, over, STEP, walk, type Box, type Place, type Spot, type Stand } from './walk.ts';
 
 export type Eye = { at: Point; up: number; look: number; tilt: number }; // radians: anticlockwise from the plan's right, and up from level
@@ -11,7 +11,14 @@ type Sight = Box & { level: number; part?: Part; thing?: string };
 export type Seen = { name: string; size: string; doubt: boolean; level: number; part?: Part; far: number };
 
 export const called = (r: Room) => [r.number, r.name].filter(Boolean).join(' ') || 'Room without a name';
-const THINGS: Record<string, string> = { wc: 'Toilet', stair: 'Stairs', planter: 'Plant', basin: 'Washbasin' };
+/** Every room of the building, and those that somebody means by a number or a name as the page shows it. */
+export function roomsNamed(b: Building, words: string) {
+  const low = (s: string) => s.trim().toLowerCase(), want = low(words), every = b.levels.flatMap((lv, level) => roomsOf(b, lv).map((room) => ({ level, room, name: called(room) })));
+  return { every, fits: [(r: Room) => low(r.number ?? '') === want || low(called(r)) === want, (r: Room) => low(r.name ?? '') === want, (r: Room) => !!want && low(called(r)).includes(want)].map((f) => every.filter((x) => f(x.room))).find((l) => l.length) ?? [] };
+}
+const THINGS: Record<string, string> = { wc: 'Toilet', stair: 'Stairs', planter: 'Plant', basin: 'Washbasin', counter: 'Worktop' };
+/** What people call a piece of furniture or a fitting. */
+export const thingName = (f: Fixture) => f.name || (f.kind === 'bed' && f.size[0] < 1.2 && 'Single bed') || THINGS[f.kind] || f.kind.replace(/^./, (x) => x.toUpperCase());
 const m = (v: number) => `${v.toFixed(2)} m`;
 
 /** Everything that can be looked at, as boxes. A door is one too, though one walks through it: a little thicker than its wall, so that it is met first. */
@@ -32,7 +39,7 @@ export function sightsOf(b: Building): Sight[] {
       if (!z) for (const { hinge, tip } of leavesOf(w, o, b.wallThickness)) along(hinge, tip, 0.04, [0, o.height], { part });
     });
     for (const f of lv.fixtures ?? []) {
-      const r = ((f.rot ?? 0) * Math.PI) / 180, [c, s] = [Math.cos(r), Math.sin(r)], name = THINGS[f.kind] ?? f.kind.replace(/^./, (x) => x.toUpperCase());
+      const r = ((f.rot ?? 0) * Math.PI) / 180, [c, s] = [Math.cos(r), Math.sin(r)], name = thingName(f);
       for (const [x0, x1, y0, y1, z0, z1] of partsOf(f)) { const [x, y] = [(x0 + x1) / 2, (y0 + y1) / 2]; out.push({ c: [f.at[0] + x * c - y * s, f.at[1] + x * s + y * c], u: [c, s], half: [(x1 - x0) / 2, (y1 - y0) / 2], low: low + z0, top: low + z1, level, thing: `${name}|${m(f.size[0])} by ${m(f.size[1])}` }); }
     }
     return out;
@@ -40,7 +47,7 @@ export function sightsOf(b: Building): Sight[] {
 }
 
 /** How far along a look a box is met, or null. One that the eye is in is looked through. */
-function meets(b: Box, [x, y]: Point, z: number, [dx, dy, dz]: [number, number, number]): number | null {
+export function meets(b: Box, [x, y]: Point, z: number, [dx, dy, dz]: [number, number, number]): number | null {
   let [near, far] = [1e-6, Infinity];
   const [px, py] = [x - b.c[0], y - b.c[1]];
   for (const [p, d, lo, hi] of [[px * b.u[0] + py * b.u[1], dx * b.u[0] + dy * b.u[1], -b.half[0], b.half[0]], [py * b.u[0] - px * b.u[1], dy * b.u[0] - dx * b.u[1], -b.half[1], b.half[1]], [z, dz, b.low, b.top]]) {

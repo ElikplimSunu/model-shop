@@ -13,7 +13,7 @@ import { registerActions } from "../public/site-actions.js";
 
 const BASE = "http://127.0.0.1:8080";
 const NETWORK = "model_shop";
-const TOOLS = ["get_building", "get_reading", "show_sample", "change_numbers", "set_building", "set_view", "set_surface", "take_to", "undo"];
+const TOOLS = ["get_building", "get_reading", "show_sample", "change_numbers", "set_building", "set_view", "set_surface", "furnish", "take_to", "undo"];
 const CALL_BUDGET = 16000; // most characters of system prompt plus tool definitions per model call (the skill's limit)
 const json = async (name) => JSON.parse(await readFile(new URL(`../public/${name}`, import.meta.url), "utf8"));
 
@@ -46,6 +46,7 @@ function stubPage() {
     setBuilding: note("setBuilding", { building: { name: "Studio" } }),
     setView: note("setView", { view: { roof_on: false } }),
     setSurface: note("setSurface", { ok: true, side: "floor", surface: "Oak boards", rooms: ["201 Open office"] }),
+    furnish: note("furnish", { ok: true, room: "201 Open office", thing: "Desk", done: 4, now: 4 }),
     takeTo: note("takeTo", { ok: true, to: "201 Open office", floor: "First floor", metres: 19 }),
     undo: note("undo", { ok: false, reason: "nothing to undo" }),
   } };
@@ -159,6 +160,7 @@ test("arguments outside the schema never reach the page", async () => {
   await assert.rejects(dispatchToolCall(ctx, tool("set_view"), { floors: 0 }, null, []), /(Invalid|Missing) arguments/);
   await assert.rejects(dispatchToolCall(ctx, tool("show_sample"), {}, null, []), /(Invalid|Missing) arguments/);
   await assert.rejects(dispatchToolCall(ctx, tool("set_surface"), { room: "201", side: "door", surface: "oak" }, null, []), /(Invalid|Missing) arguments/);
+  await assert.rejects(dispatchToolCall(ctx, tool("furnish"), { room: "201", thing: "piano" }, null, []), /(Invalid|Missing) arguments/);
   await assert.rejects(dispatchToolCall(ctx, tool("take_to"), {}, null, []), /(Invalid|Missing) arguments/);
   await assert.rejects(dispatchToolCall(ctx, tool("change_numbers"), { changes: [{ at: "levels.0.height", to: "3.2" }] }, null, []), /(Invalid|Missing) arguments/);
   await assert.rejects(dispatchToolCall(ctx, tool("set_building"), { building: { name: "a house" } }, null, []), /(Invalid|Missing) arguments/);

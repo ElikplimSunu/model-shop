@@ -18,6 +18,7 @@ import { asBuilt, takeOver } from '@/lib/as-built';
 import { compare, type Change, type Comparison } from '@/lib/compare';
 import { change as withChanges, checks as toLookAt, describe, levelFacts, PRIVATE, progress, read, type Reading } from '@/lib/agent';
 import { exists, type Part } from '@/lib/edit';
+import { furnish } from '@/lib/furnish';
 import { EXTRAS, KINDS, type Extra, type Kind } from '@/lib/ifc';
 import { RULES } from '@/lib/outlines';
 import type { Rule } from '@/lib/rooms';
@@ -139,8 +140,9 @@ export default function Buildings() {
   // Each method returns what the assistant sees next, or {ok: false, reason} with nothing changed.
   useEffect(() => {
     const set = (next: Partial<Shown>) => {
-      const c = { ...now.current, ...next };
+      const was = now.current, c = { ...was, ...next };
       now.current = c;
+      if (c.view !== was.view) setPast([]); else if (c.text !== was.text) setPast((p) => [...p, { text: was.text, good: was.good }]); // the visitor's own Undo goes back over it too
       setPick(c.pick); setView(c.view); setText(c.text); setGood(c.good); setRoof(c.roof); setHidden(c.hidden);
       return c;
     };
@@ -187,6 +189,14 @@ export default function Buildings() {
           set({ pick: -1, text: pretty(b), good: b });
           return { ok: true, side: ask.side, surface: is, rooms: rooms.length > 12 ? `${rooms.length} rooms` : rooms };
         },
+        furnish: ({ take_out: out, ...ask }: { room: string; thing: string; count?: number; take_out?: boolean }) => {
+          if (now.current.view.startsWith('drawing-lines-')) return state(); // whether a room is there would tell what is in it
+          const { b, reason, ...did } = furnish(now.current.good, { ...ask, out });
+          if (!b) return { ok: false, reason: `Nothing changed. ${reason}` };
+          undo.current.push(now.current);
+          set({ pick: -1, text: pretty(b), good: b });
+          return { ok: true, ...did, ...(did.done! < (ask.count ?? 1) && { note: out ? 'There were no more of them.' : 'There was no room for more of them.' }) };
+        },
         takeTo: (place: string) => {
           if (now.current.view.startsWith('drawing-lines-')) return state(); // whether a room is there would tell what is in it
           setPlan(null);
@@ -220,7 +230,7 @@ export default function Buildings() {
         <BuildingViewer ref={hands} key={view} real={{ all: held, model, tape, setTape }} b={good} roof={roof} setRoof={setRoof} hidden={hidden} setHidden={setHidden}
           without={without} schema={schema} codes={codes} comparing={found && { changes: found.changes, on: change === null ? undefined : found.changes[change], ...(scan && real && typeof real === 'object' && { dots: real.dots, level: scan.level }) }}
           rule={rule} plan={floor} setPlan={(n) => { setPlan(n); if (n !== picked?.level) setPicked(null); }} picked={picked} setPicked={(p) => { setPicked(p); if (p) setPart(null); }}
-          onChange={(b) => { if (checks) fix(b); else edit(pretty(b)); }}
+          onChange={(b) => { if (checks) fix(b); else { setPast((p) => [...p, { text, good }]); edit(pretty(b)); } }} undo={past.length ? undoFix : null}
           reading={!checks ? null : {
             src: (n) => (own ? own.sheets[n] : sampled ? `${folder}/sheet-${n}.jpg` : `/api/read-drawing?id=${job}&file=sheet-${n}.jpg`),
             onSheet, setOnSheet, part: exists(good, part) ? part : null, setPart: (p) => { setPart(p); if (p) setPicked(null); }, onEdit: fix, undo: past.length ? undoFix : null,
@@ -265,7 +275,7 @@ export default function Buildings() {
                     <label className="check" key={k}><input type="radio" name="schema" checked={schema === k} onChange={() => setSchema(k)} />{KINDS[k]}</label>
                   ))}
                 </fieldset>
-                <p>Furniture is plain boxes at the right place and size. What it is made of, and most colours, are this app&apos;s choice, not the drawing&apos;s.</p>
+                <p>Furniture is plain boxes at the right place and size, your own models too. What it is made of, and most colours, are this app&apos;s choice, not the drawing&apos;s.</p>
               </details>
             )}
             <Handover b={good} codes={codes} setCodes={setCodes} without={without} schema={schema} />
@@ -274,7 +284,7 @@ export default function Buildings() {
               <p>A floor&apos;s own area is measured inside the wall centrelines. A room is a space closed by walls: two names on one room mean an open plan or a missing wall.</p>
               <p>The .dxf and .geojson files hold one floor&apos;s room outlines, in metres from the building&apos;s own corner. The .ifc file is for Revit and other building programs: storeys, walls with their thickness, doors, windows, floors, roof, rooms (to the wall faces) and grid lines (both ways), and what is ticked under What goes into the .ifc file.</p>
               <p>The .gbxml file is for energy programs. In it a room reaches to the middle of its walls and from floor to floor, so that neighbours touch. It says nothing about what walls and glass are made of, because the drawing does not: set that in your energy program. Say where north is on the plan first.</p>
-              <p>The .xlsx file is a spreadsheet of quantities: floors, rooms, walls by type, doors and windows. It states the rule for each number, and where on which sheet each part was drawn.</p>
+              <p>The .xlsx file is a spreadsheet of quantities: floors, rooms, surfaces, walls by type, doors, windows and furniture. It states the rule for each number, and where on which sheet each part was drawn.</p>
             </details>
           </div>
 
@@ -306,17 +316,17 @@ export default function Buildings() {
                 <ul>{issues.map((m) => <li key={m}>{m}</li>)}</ul>
               </div>
             )}
-            <textarea className="spec mono" spellCheck={false} value={text} onChange={(e) => edit(e.target.value)}
+            <textarea className="spec mono" spellCheck={false} value={text} onChange={(e) => { if (!checks) setPast([]); edit(e.target.value); }}
               onPaste={(e) => { // a pasted building is laid out one item per line; anything that is not JSON pastes as usual
                 const ta = e.currentTarget, next = ta.value.slice(0, ta.selectionStart) + e.clipboardData.getData('text') + ta.value.slice(ta.selectionEnd);
-                try { const b = JSON.parse(next) as Building; e.preventDefault(); edit(pretty(b)); } catch { /* not whole JSON yet: let it paste */ }
+                try { const b = JSON.parse(next) as Building; e.preventDefault(); if (!checks) setPast([]); edit(pretty(b)); } catch { /* not whole JSON yet: let it paste */ }
               }}
               aria-label="The building as numbers" aria-describedby="spec-help" />
             <details className="about">
               <summary>What each part means</summary>
               <p id="spec-help">
                 <b>outline</b>: wall centrelines, corner by corner. <b>sides</b>: a thickness for each outside wall, when they differ. <b>walls</b>: inside walls, each with an optional third number for its own thickness. <b>openings</b>: wall number (outline sides from 0, then inside walls),
-                distance along it, width, height, and sill for windows. A door can also say how it opens: <b>door</b> (single, double, sliding or folding), <b>hinge</b> (the jamb nearer the wall&apos;s start or end) and <b>opens</b> (to the left or right of the wall, seen from its start); <b>tag</b> is its mark on the drawing. <b>rooms</b> (optional): a name, a number, and a point inside the room. <b>grids</b> (optional): grid lines, like {'{ "name": "A", "x": 0 }'}. <b>north</b> (optional): degrees clockwise from up the plan. <b>finishes</b> (optional): the floor, wall and ceiling that were chosen: in a floor, for the room around a point; after the floors, for all rooms of a kind.
+                distance along it, width, height, and sill for windows. A door can also say how it opens: <b>door</b> (single, double, sliding or folding), <b>hinge</b> (the jamb nearer the wall&apos;s start or end) and <b>opens</b> (to the left or right of the wall, seen from its start); <b>tag</b> is its mark on the drawing. <b>rooms</b> (optional): a name, a number, and a point inside the room. <b>grids</b> (optional): grid lines, like {'{ "name": "A", "x": 0 }'}. <b>north</b> (optional): degrees clockwise from up the plan. <b>fixtures</b> (optional): furniture and fittings, each with its middle, its width and depth, and how far it is turned (<b>rot</b>, in degrees); a model of your own also has a <b>name</b>, its height <b>h</b> and its <b>file</b>&apos;s fingerprint. <b>finishes</b> (optional): the floor, wall and ceiling that were chosen: in a floor, for the room around a point; after the floors, for all rooms of a kind.
               </p>
             </details>
           </div>

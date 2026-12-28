@@ -39,6 +39,17 @@ test('surfaces: every room once for each side, what is assumed counted apart fro
   expect(of(b, 'Surfaces by room').filter((r) => r[3] === 'Oak boards').every((r) => r[4] === null)).toBe(true);
 });
 
+test('furniture: every piece once, in the room it stands in, a model under its own name', () => {
+  const rows = (b: Building) => tablesOf(b).find((t) => t.name === 'Furniture')?.rows, clinic = JSON.parse(readFileSync('public/samples/clinic.json', 'utf8')) as Building;
+  const loose = clinic.levels.flatMap((lv) => lv.fixtures!.filter((f) => f.kind !== 'stair' && f.kind !== 'landing'));
+  expect(totals(clinic, 'Furniture')).toEqual({ Count: loose.length });
+  const office = rows(clinic)!.filter((r) => r[1] === '201 Open office');
+  expect(office.find((r) => r[2] === 'Desk')).toEqual(['First floor', '201 Open office', 'Desk', expect.any(Number), expect.any(Number), 750, loose.filter((f) => f.kind === 'desk' && clinic.levels[1].fixtures!.includes(f) && f.at[0] < 6 && f.at[1] < 7).length]);
+  const own: Building = { ...SAMPLES[0], levels: [{ ...SAMPLES[0].levels[0], fixtures: [{ kind: 'model', name: 'Kiln', file: '0'.repeat(64), h: 1.234, size: [1, 0.5], at: [3, 2] }] }] };
+  expect(rows(own)).toEqual([[own.levels[0].name, expect.any(String), 'Kiln', 1000, 500, 1234, 1]]);
+  expect(rows({ ...own, levels: [{ ...own.levels[0], fixtures: undefined }] })).toBeUndefined();
+});
+
 test('a name that looks like a formula stays text', () => {
   const text = new TextDecoder().decode(workbook(tablesOf({ ...SAMPLES[0], levels: [{ ...SAMPLES[0].levels[0], name: '=1+1 <x>' }] })));
   expect(text).toContain('t="inlineStr"><is><t xml:space="preserve">=1+1 &#60;x&#62;</t>');

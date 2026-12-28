@@ -10,9 +10,11 @@ import type { Extra, Kind } from '@/lib/ifc';
 import FloorPlan, { keyOf, titleOf, type Picked } from './FloorPlan';
 import { areaOf, matsOf, objectOf, Solid, Whole } from './Solids';
 import { AtRest, In3D, pointers, Studio, useCan3D, useDark } from './ModelViewer';
-import { go, newWay, InRoom, Pad, Rooms, useFull, useMouse, useStill, Walker, Where } from './Walk';
+import { go, newWay, InRoom, Pad, Rooms, useFinger, useFull, useMouse, useStill, Walker, Where } from './Walk';
 import { Aim, Find, FloorMap, Trail, useTrip } from './Finding';
 import { Finishes, Surfaces, surfacesFor } from './Surfaces';
+import { Furnish, Hand, useFurnish, type Use } from './Furnish';
+import { boxOnly, Models, modelsOf, useModels } from './Models';
 import { Headset, putOn, useHeadset } from './Headset';
 import { Captured, TapeLine } from './Captured';
 import { lengthOf, type Held, type Tape } from './Captures';
@@ -27,6 +29,7 @@ import { tablesOf } from '@/lib/quantities';
 import { roomsOf, type Room, type Rule } from '@/lib/rooms';
 import { STATIC } from '@/lib/site';
 import { openPieces, placeOf, roomAt, stands } from '@/lib/walk';
+import { without as bareOf } from '@/lib/furnish';
 import { solidOf, startIn, together } from '@/lib/capture';
 import type { Codes } from '@/lib/codes';
 import { workbook } from '@/lib/xlsx';
@@ -82,9 +85,9 @@ function Outdoors({ at: [x, y, z] }: { at: [number, number, number] }) {
 const FAR_OFF = 300; // metres
 
 /** Inside, where someone walks. Nothing moves in the building, so its shadows are worked out once, and not again for every picture; and with a roof on, less of the light from all round comes in. */
-function Indoors({ of: [parts, captured] }: { of: [Piece[], Held[]] }) {
+function Indoors({ of: [parts, captured, models] }: { of: [Piece[], Held[], number] }) {
   const get = useThree((s) => s.get);
-  useEffect(() => { const { shadowMap } = get().gl; shadowMap.autoUpdate = false; shadowMap.needsUpdate = true; return () => { shadowMap.autoUpdate = true; }; }, [get, parts, captured]);
+  useEffect(() => { const { shadowMap } = get().gl; shadowMap.autoUpdate = false; shadowMap.needsUpdate = true; return () => { shadowMap.autoUpdate = true; }; }, [get, parts, captured, models]);
   useEffect(() => { const { scene } = get(); scene.environmentIntensity = 0.62; return () => { scene.environmentIntensity = 1; }; }, [get]);
   return null;
 }
@@ -243,14 +246,14 @@ const TOOLS = { wall: 'Drag from one end of the wall to the other. It jumps to w
 export type Real = { all: Held[]; model: boolean; tape: Tape | null; setTape: Dispatch<SetStateAction<Tape | null>> };
 export type Hands = { walkIn: (capture: number) => unknown; walkTo: (name: string) => { ok: boolean; reason?: string; to?: string; floor?: string; metres?: number } };
 
-export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, comparing, onChange, without = [], schema = 'IFC2X3', codes = null }: { ref?: Ref<Hands>; real: Real; b: Building; without?: Extra[]; schema?: Kind; codes?: Codes | null;  reading: Reading | null; comparing?: { changes: Change[]; on?: Change; dots?: Point[]; level?: number } | null; onChange: (b: Building) => void } & Look & Above) {
+export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, comparing, onChange, undo = null, without = [], schema = 'IFC2X3', codes = null }: { ref?: Ref<Hands>; real: Real; b: Building; without?: Extra[]; schema?: Kind; codes?: Codes | null;  reading: Reading | null; comparing?: { changes: Change[]; on?: Change; dots?: Point[]; level?: number } | null; onChange: (b: Building) => void; undo?: (() => void) | null } & Look & Above) {
   const [tool, setTool] = useState<Tool>(null);
   const part = reading && exists(b, reading.part) ? reading.part : null, sheet = reading && plan !== null ? b.levels[plan].sheet : undefined;
   const onSheet = !!sheet && reading!.onSheet, anySheet = !!reading && b.levels.some((lv) => lv.sheet);
   const here = part && (plan === null || part.level === plan) ? part : null, mark = here && markOf(b.levels[here.level], here), size = here && ends(b.levels[here.level], here);
   const outer = here?.kind === 'wall' && here.i < b.levels[here.level].outline.length;
   const settle = (next: Building) => { reading!.onEdit(next); reading!.setPart(nextAfter(b, next, here!)); };
-  const [zoom, setZoom] = useState(1), [alike, setAlike] = useState(false), [dress, setDress] = useState(false); // alike: a surface is chosen for all rooms of a kind; dress: choosing them while walking
+  const [zoom, setZoom] = useState(1), [alike, setAlike] = useState(false), [doing, setDoing] = useState<'surfaces' | 'furnish' | null>(null); // alike: a surface is chosen for all rooms of a kind; doing: what is changed while walking or on the plan
   const room = plan === null || !picked ? undefined : roomsOf(b, b.levels[plan], rule).find((r) => keyOf(r) === picked.at);
   const doubt = room && doubtOf(b, b.levels[plan!], room);
   const dark = useDark(), can3D = useCan3D();
@@ -263,11 +266,13 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
   const [walking, setWalking] = useState(false), walk = walking && plan === null, still = useStill(), way = useRef(newWay());
   const stage = useRef<HTMLDivElement>(null), [full, fill] = useFull(stage, walk), mouse = useMouse();
   const { model, tape, setTape } = real, captured = useMemo(() => real.all.filter((h) => h.shown), [real.all]);
+  const furnish = useFurnish({ b, on: doing === 'furnish' && !onSheet, walk, plan, picked: room, onChange, undo }), { carry } = furnish, use = useRef<Use>(null), finger = useFinger();
+  const lifted = carry?.was ?? null, bare = useMemo(() => bareOf(b, lifted), [b, lifted]); // what somebody carries is not in the building meanwhile
   const worldOf = () => { // what one walks in: the model, the captures, or both
-    const own = placeOf(b), solid = captured.map(firm);
-    return { place: solid.length ? together(model ? own : null, solid.flat()) : own, all: model || !solid.length ? stands(b, own) : [], solid };
+    const own = placeOf(bare), solid = captured.map(firm);
+    return { place: solid.length ? together(model ? own : null, solid.flat()) : own, all: model || !solid.length ? stands(bare, own) : [], solid };
   };
-  const inside = useMemo(() => (walk ? worldOf() : null), [b, walk, captured, model]); // eslint-disable-line react-hooks/exhaustive-deps -- worldOf reads just these
+  const inside = useMemo(() => (walk ? worldOf() : null), [bare, walk, captured, model]); // eslint-disable-line react-hooks/exhaustive-deps -- worldOf reads just these
   const [trip, ask] = useTrip(b, inside?.place ?? null, way);
   const stand = (s: Parameters<typeof go>[1]) => { go(way.current, s); setIfc(null); setTool(null); setTape(null); setWalking(true); setPlan(null); };
   const walkIn = (id: number) => {
@@ -301,7 +306,8 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
     const { all } = inside!, i = all.indexOf(roomAt(all, way.current.spot)!);
     if (all.length) go(way.current, all[(Math.max(i, by < 0 ? 0 : -1) + by + all.length) % all.length]);
   };
-  const parts = useMemo(() => (!model && captured.length ? [] : walk ? openPieces(b, true) : openPieces(shown, true).filter((p) => roof || !p.roof)), [b, walk, shown, roof, model, captured.length]);
+  const brought = useModels(b); // models that people brought in stand there themselves, once their files are open
+  const parts = useMemo(() => (!model && captured.length ? [] : walk ? openPieces(bare, true) : openPieces(shown, true).filter((p) => roof || !p.roof)).filter((p) => !boxOnly(p)), [bare, walk, shown, roof, model, captured.length, brought]); // eslint-disable-line react-hooks/exhaustive-deps -- `brought` changes when a model has come
   const [built, setBuilt] = useState(''), run = `${b.name}|${b.levels.length}`; // built: which building the crew has put up
   const levels = walk ? b.levels.length : shownLevels, open = !walk && (!roof || hidden > 0); // open: looked into from above
   const colors = JSON.stringify(b.colors ?? {}), mats = useMemo(() => matsOf(JSON.parse(colors), walk), [colors, walk]);
@@ -327,7 +333,9 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
   const long = tape && lengthOf(tape);
   const save = (what: Parameters<typeof download>[0], ext: FileKind) => download(what, slug(b.name), ext);
   const saveScene = () => {
-    const done = objectOf(parts, mats, b.name).add(surfacesFor(b, levels, open)), empty = () => done.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+    const done = objectOf(parts, mats, b.name).add(surfacesFor(b, levels, open)), things = modelsOf(b, levels);
+    const empty = () => { done.remove(things); done.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); }); }; // the models are on the screen too
+    if (things.children.length) done.add(things);
     new GLTFExporter().parse(done, (out) => { save([out as ArrayBuffer], 'glb'); empty(); }, empty, { binary: true });
   };
   // the IFC is written on the server from the numbers (tools/to_ifc.py), not from the 3D scene
@@ -343,16 +351,18 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
     }
   };
 
-  const where = inside && <Where b={b} all={inside.all} wayRef={way} still={still} brief={full && !!trip} capture={(at) => captured.find((h) => within(h, at))?.name} />;
+  const where = inside && <Where b={b} all={inside.all} wayRef={way} still={still} brief={full && !!trip} clicks={full || doing !== 'furnish'} capture={(at) => captured.find((h) => within(h, at))?.name} />;
   const rooms = inside && <Rooms b={b} all={inside.all} wayRef={way} onGo={(s) => go(way.current, s)} more={captured} onMore={walkIn} />;
   const surfaces = (at: { level: number; room: Room } | null | undefined) => at && <Finishes b={b} level={at.level} room={at.room} all={alike} setAll={setAlike} onChange={onChange} />;
+  const things = <Furnish furnish={furnish} walk={walk} keys={mouse} finger={finger} low={full} undo={undo} />;
+  const furnishing = (!walk || inside!.all.length > 0) && <button type="button" aria-pressed={doing === 'furnish'} title="Put furniture and fittings into the building, move them, or take them out." onClick={() => setDoing(doing === 'furnish' ? null : 'furnish')}>Furnish</button>;
   const find = inside && inside.all.length > 0 && <Find b={b} place={inside.place} all={inside.all} wayRef={way} trip={trip} onAsk={ask} onGo={(s) => go(way.current, s)} />;
 
   return (
     <section className="view" aria-label={plan === null ? '3D view of the building' : 'Floor plan'}>
       <div className="stage" ref={stage} data-full={full || undefined}>
       {onSheet ? <SheetView key={plan} b={b} level={plan!} src={reading!.src(sheet.picture)} zoom={zoom} part={part} setPart={reading!.setPart} tool={tool} setTool={setTool} onEdit={reading!.onEdit} />
-        : plan !== null && <FloorPlan b={b} level={plan} rule={rule} picked={picked} onPick={setPicked} zoom={zoom} part={part} onPart={reading?.setPart} changes={comparing?.changes} change={comparing?.on} dots={comparing?.level === plan ? comparing?.dots : undefined} />}
+        : plan !== null && <FloorPlan b={b} level={plan} rule={rule} picked={picked} onPick={setPicked} zoom={zoom} furnish={doing === 'furnish' ? furnish : undefined} part={part} onPart={reading?.setPart} changes={comparing?.changes} change={comparing?.on} dots={comparing?.level === plan ? comparing?.dots : undefined} />}
       <div className="solid" inert={plan !== null}>{/* kept under the plan, at rest, so the camera stays where it was */}
       <In3D instead={<><p>The plan, the rooms and the other downloads work as usual.</p><button type="button" className="second" onClick={() => setPlan(0)}>Show the plan</button></>}>
       <Canvas events={pointers} frameloop={plan === null ? 'always' : 'never'} dpr={[1, 2]} shadows camera={{ fov: 35, position: [20, 15, 20] }} raycaster={RAYS}
@@ -369,15 +379,16 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
           ev.stopPropagation();
           reading.setPart(partAt(b, [ev.point.x, -ev.point.z], ev.point.y));
         } : undefined}>
-        <Crew run={run} name={b.name} onDone={setBuilt} late={parts.length > 0 && <Surfaces b={b} levels={levels} open={open} inside={walk} />}>{/* puts a new building up piece by piece */}
+        <Crew run={run} name={b.name} onDone={setBuilt} late={parts.length > 0 && <><Surfaces b={b} levels={levels} open={open} inside={walk} /><Models b={walk ? bare : b} levels={levels} at={brought} /></>}>{/* puts a new building up piece by piece */}
           {walk || built === run ? <Whole parts={parts} mats={mats} /> : parts.map((p, i) => <Solid key={i} p={p} mats={mats} />)}
         </Crew>
         </group>
         {captured.map((h) => <Captured key={h.id} h={h} cut={!roof && !walk} onPoint={tape ? (at) => mark3D(at, h.id) : null} />)}
         {tape && <TapeLine tape={tape} />}
-        {walk && inside && <Walker wayRef={way} place={inside.place} still={still} busy={!!tape} onRoom={hop} onOut={() => (full ? fill(false) : setWalking(false))} onFull={() => fill(!full)} />}
+        {walk && inside && <Walker wayRef={way} place={inside.place} still={still} busy={!!tape} use={doing === 'furnish' ? use : undefined} onRoom={hop} onOut={() => (full ? fill(false) : setWalking(false))} onFull={() => fill(!full)} />}
         {walk && inside && <Headset b={b} wayRef={way} place={inside.place} all={inside.all} still={still} onRoom={hop} />}
-        {walk && <Indoors of={[parts, captured]} />}
+        {walk && inside && doing === 'furnish' && <Hand ref={use} b={bare} place={inside.place} wayRef={way} furnish={furnish} mats={mats} full={full} />}
+        {walk && <Indoors of={[parts, captured, brought]} />}
         {walk && <Outdoors at={[(e.minX + e.maxX) / 2, low, -(e.minY + e.maxY) / 2]} />}
         {walk && trip?.way && !trip.there && <Trail way={trip.way} wayRef={way} />}
         {part && part.level < shownLevels && <Picked3D b={b} part={part} />}
@@ -388,15 +399,16 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
       </Canvas>
       </In3D>
       </div>
-      {walk && inside && !tape && inside.all.length > 0 && <Aim b={b} wayRef={way} />}
+      {walk && inside && !tape && inside.all.length > 0 && <Aim b={bare} wayRef={way} quiet={!!carry} />}
       {walk && inside && inside.all.length > 0 && <FloorMap b={b} place={inside.place} all={inside.all} wayRef={way} way={trip?.there ? null : trip?.way ?? null} onGo={(s) => go(way.current, s)} />}
       {walk && inside && !mouse && <Pad wayRef={way} place={inside.place} still={still} />}
       {full && inside && (
         <div className="viewbar hud">
           {where}
-          {!mouse && <>{!trip && rooms}{find}<button type="button" onClick={() => fill(false)}>Leave full screen</button></>}
+          {!mouse && <>{!trip && rooms}{find}{furnishing}<button type="button" onClick={() => fill(false)}>Leave full screen</button></>}
         </div>
       )}
+      {full && inside && doing === 'furnish' && things}
       </div>
 
       {tape && plan === null ? (
@@ -413,8 +425,9 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
         <p className="sizes"><b>{b.levels[plan].name}</b>{comparing?.dots ? comparing.level === plan ? <>, with the scan on it. <span className="key"><i data-kind="dots" />scan <i data-kind="was" />drawn <i data-kind="now" />as it stands</span></> : ', to scale. The scan is of another floor.' : comparing ? <>, and what changed. <span className="key"><i data-kind="was" />before <i data-kind="now" />now</span></> : ', to scale. Pick a room here or in the list.'}</p>
       ) : <p className="sizes"><b className="num">{e.width.toFixed(2)} × {e.depth.toFixed(2)} m</b> outside, <b className="num">{(e.height - e.ground).toFixed(2)} m</b> from ground to roof top{under > 0 && `, lowest floor ${under.toFixed(2)} m below ground`}</p>}
 
-      {walk && inside && dress && !full && <InRoom all={inside.all} wayRef={way}>{(s) => surfaces(s) ?? <p className="viewbar">Go into a room to choose its floor, walls and ceiling.</p>}</InRoom>}
-      {!walk && !onSheet && !here && room && surfaces({ level: plan!, room })}
+      {doing === 'furnish' && !onSheet && !full && (walk ? inside : plan !== null) && things}
+      {walk && inside && doing === 'surfaces' && !full && <InRoom all={inside.all} wayRef={way}>{(s) => surfaces(s) ?? <p className="viewbar">Go into a room to choose its floor, walls and ceiling.</p>}</InRoom>}
+      {!walk && !onSheet && !here && room && doing !== 'furnish' && surfaces({ level: plan!, room })}
 
       {!walk && (here || onSheet) && (
         <div className="viewbar fixbar">
@@ -457,7 +470,8 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
           </span>
         )}
         {plan !== null && !onSheet && <North value={b.north ?? 0} onSet={(north) => onChange({ ...b, north })} />}
-        {walk && inside && <>{!full && <>{rooms}{find}</>}{inside.all.length > 0 && <button type="button" aria-pressed={dress} title="Choose the floor, the walls and the ceiling of the room you are in." onClick={() => setDress(!dress)}>Surfaces</button>}<button type="button" title="The view over the whole screen. The F key does the same." onClick={() => fill(true)}>Full screen</button></>}
+        {!walk && plan !== null && !onSheet && furnishing}
+        {walk && inside && <>{!full && <>{rooms}{find}{furnishing}</>}{inside.all.length > 0 && <button type="button" aria-pressed={doing === 'surfaces'} title="Choose the floor, the walls and the ceiling of the room you are in." onClick={() => setDoing(doing === 'surfaces' ? null : 'surfaces')}>Surfaces</button>}<button type="button" title="The view over the whole screen. The F key does the same." onClick={() => fill(true)}>Full screen</button></>}
         {headset && plan === null && can3D && <button type="button" title="Walk through the building at its true size, in the headset that is here." onClick={wear}>Enter VR</button>}
         {plan === null && can3D && !walk && b.levels.length > 1 && (
           <label className="field">Show

@@ -2,7 +2,7 @@
 // chooses, a room has what rooms of its kind usually have, and that is called assumed wherever it is shown. Only what was chosen is kept.
 import { pointOn, wallsOf, type Building, type Level, type Point } from './building.ts';
 import { holds, net, roomsOf, shapes, type Room, type Shape } from './rooms.ts';
-import { called } from './find.ts';
+import { roomsNamed } from './find.ts';
 import { wells } from './walk.ts';
 import { FillRule } from 'clipper2-ts';
 
@@ -124,12 +124,11 @@ export function chosen(b: Building, lv: Level, room: Room): Finish {
 
 /** A surface chosen in words, as the assistant does it: the room by its number or name as the page shows it. What is unclear changes nothing. */
 export function choose(b: Building, ask: { room: string; side: Side; surface: string; all?: boolean }): { b?: Building; rooms: string[]; now?: string; reason?: string } {
-  const no = (reason: string) => ({ rooms: [], reason }), low = (s: string) => s.trim().toLowerCase(), want = low(ask.room);
+  const no = (reason: string) => ({ rooms: [], reason });
   if (!SIDES.includes(ask.side)) return no(`side must be one of ${SIDES.join(', ')}.`);
   const usual = ask.surface === 'usual', to = usual ? null : real(ask.side, ask.surface);
   if (to === undefined) return no(`There is no ${ask.side} called "${ask.surface}". It can be ${Object.keys(FINISHES[ask.side]).join(', ')}, or usual.`);
-  const every = b.levels.flatMap((lv, level) => roomsOf(b, lv).map((room) => ({ level, room, name: called(room) })));
-  const fits = [(r: Room) => low(r.number ?? '') === want || low(called(r)) === want, (r: Room) => low(r.name ?? '') === want, (r: Room) => !!want && low(called(r)).includes(want)].map((f) => every.filter((x) => f(x.room))).find((l) => l.length) ?? [];
+  const { every, fits } = roomsNamed(b, ask.room);
   if (!fits.length) return no(`There is no room called "${ask.room}".`);
   const kinds = new Set(fits.map((x) => sortOf(x.room).kind));
   if (ask.all ? kinds.size > 1 : fits.length > 1) return no(`${fits.length} rooms fit "${ask.room}": ${fits.slice(0, 8).map((x) => x.name).join('; ')}${fits.length > 8 ? '; and more' : ''}. Name one by its number${ask.all ? '' : ', or ask for all rooms of its kind'}.`);

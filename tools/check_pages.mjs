@@ -14,6 +14,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as playwright from 'playwright';
+import { floorsOf } from '../lib/edit.ts';
+import { stands, takeOut } from '../lib/furnish.ts';
 import { free, placeOf, sight, STEP } from '../lib/walk.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), STATIC = process.argv[2] === 'static', ONLY = process.argv[STATIC ? 3 : 2] ?? '', BROWSER = process.env.BROWSER || 'chromium';
@@ -454,6 +456,96 @@ const checks = [
       assert.match(ifc, /'WallCovering',\$,IFCLABEL\('Brick'\)/);
       assert.doesNotMatch(ifc, /assumed|CeilingCovering/); // nobody chose a ceiling
     }
+  }, { size })),
+  ...['desktop', 'phone'].map((size) => () => check(`a room is furnished: put in, turned, moved and taken out, from inside and on the plan, with a model of one's own, ${size}`, async (p, { button, tidy, download }) => {
+    const clinic = String(read('public/samples/clinic.json')), had = JSON.parse(clinic).levels[1].fixtures.length, phone = size === 'phone';
+    const open = async (page, text) => { await page.goto(`${at}/buildings/`); await page.getByRole('tab', { name: 'Numbers' }).click(); await numbers(page).fill(text); };
+    await open(p, clinic);
+    const view = p.locator('.view canvas'), panel = p.getByRole('group', { name: 'Furnish' }), act = (n) => panel.getByRole('button', { name: n, exact: true }).click(), add = (n) => panel.getByRole('combobox', { name: 'Add' }).selectOption({ label: n });
+    const has = async () => { const b = JSON.parse(await numbers(p).inputValue()); return { b, things: b.levels[1].fixtures, last: b.levels[1].fixtures.at(-1) }; };
+    /** Whatever was done, the thing stands on the floor and in nothing. */
+    const sound = async (what) => { const { b, last, things } = await has(); assert.ok(stands(placeOf(takeOut(b, { level: 1, i: things.length - 1 })), last, floorsOf(b)[1]), `${what}: ${JSON.stringify(last)} stands in something`); return last; };
+    const touch = async (down) => { await view.evaluate((e) => e.scrollIntoView({ block: 'center' })); const r = await view.boundingBox(), [x, y] = [r.x + r.width / 2, r.y + r.height * down]; if (phone) await p.touchscreen.tap(x, y); else { await p.mouse.move(x, y); await p.waitForTimeout(500); await p.mouse.click(x, y); } };
+    const put = async () => { // where the middle of the view is, a little lower
+      await touch(0.7);
+      if (phone) await act('Put it here');
+      await panel.getByRole('button', { name: 'Take out' }).waitFor();
+    };
+    await button('Walk').click();
+    await p.locator('.view canvas[data-spot]').waitFor();
+    await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '202 Manager' });
+    await button('Furnish').click();
+    await add('Armchair');
+    await tidy('carrying an armchair', '.view');
+    await put();
+    assert.equal((await has()).things.length, had + 1);
+    const chair = await sound('put down');
+    assert.deepEqual([chair.kind, chair.size], ['armchair', [0.85, 0.85]]);
+    await tidy('an armchair in the room', '.view');
+    await act('Turn');
+    assert.equal((((await sound('turned')).rot ?? 0) - (chair.rot ?? 0) + 360) % 360, 90);
+    await act('Undo');
+    assert.deepEqual((await has()).last, chair);
+
+    // carried off and left where it was, then a plant instead of it
+    for (const down of [0.7, 0.6, 0.8, 0.5]) if (!await panel.locator('b', { hasText: 'Armchair' }).count()) { await touch(down); await p.waitForTimeout(300); } // it went to where there is room, so near where it was asked for
+    await panel.locator('b', { hasText: 'Armchair' }).waitFor({ timeout: 5000 });
+    await act('Move'); await act('Leave it where it was');
+    assert.deepEqual((await has()).last, chair);
+    await act('Take out');
+    assert.equal((await has()).things.length, had);
+
+    // one's own model, as big as its file says
+    const mug = path.join(ROOT, 'public/samples/mug.glb'), bring = (page) => page.getByRole('group', { name: 'Furnish' }).locator('input[type=file]').setInputFiles(mug);
+    await panel.locator('input[type=file]').setInputFiles({ name: 'chair.glb', mimeType: 'model/gltf-binary', buffer: Buffer.from('a chair') });
+    await panel.getByRole('alert').filter({ hasText: 'This is not a .glb file' }).waitFor();
+    await bring(p);
+    await panel.getByText('Put it here').waitFor();
+    await put();
+    const own = await sound('a model');
+    assert.deepEqual([own.kind, own.name, own.size, own.h], ['model', 'mug', [0.76, 1.002], 0.73]);
+    await tidy('a model in the room', '.view');
+
+    // on the plan: a good place by itself, then dragged or moved with the arrow keys
+    await button('Plan').click();
+    await p.getByRole('combobox', { name: 'Floor', exact: true }).selectOption({ label: 'First floor' });
+    await add('Shelves');
+    let shelf = await sound('placed by itself');
+    assert.equal(shelf.kind, 'shelves');
+    await tidy('furniture on the plan', '.view');
+    const drawn = p.locator('.plan').getByRole('button', { name: /^Shelves, 1.00 by 0.35 m/, pressed: true });
+    await drawn.focus(); await p.keyboard.press('ArrowLeft'); await p.keyboard.press('ArrowUp'); await p.keyboard.press('ArrowRight');
+    await sound('moved with the keys');
+    if (!phone) {
+      const r = await drawn.boundingBox(), [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+      await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + 60, y + 60, { steps: 5 }); await p.mouse.move(x + 90, y + 80, { steps: 4 }); await p.mouse.up();
+      const now = await sound('dragged');
+      assert.ok(Math.hypot(now.at[0] - shelf.at[0], now.at[1] - shelf.at[1]) > 0.5, `it went along: ${shelf.at} to ${now.at}`);
+      shelf = now;
+      await p.keyboard.press('Delete');
+      assert.equal((await has()).last.kind, 'model');
+      await p.keyboard.press('Control+z');
+      assert.deepEqual((await has()).last, shelf);
+    }
+
+    // into the files, and kept: here for the next visit, elsewhere as a box until its file is brought in again
+    await button('Furnish').click(); await button('3D').click();
+    const glb = (await download('3D .glb')).data.toString('latin1'), xlsx = (await download('Excel .xlsx')).data.toString('latin1');
+    assert.ok(glb.includes('"mug"'), 'the model is in the .glb');
+    assert.match(xlsx, /Furniture[^]*202 Manager[^]*mug/);
+    if (!STATIC) { const ifc = (await download('Revit .ifc')).data.toString(); assert.match(ifc, /IFCFURNISHINGELEMENT\([^;]*'mug \d+'/); assert.match(ifc, /IFCFURNISHINGELEMENT\([^;]*'Shelves \d+'/); }
+    const text = await numbers(p).inputValue(), note = 'Its file is not in this browser';
+    const chosen = async (page) => { await page.getByRole('button', { name: 'Plan', exact: true }).click(); await page.getByRole('combobox', { name: 'Floor', exact: true }).selectOption({ label: 'First floor' }); await page.getByRole('button', { name: 'Furnish', exact: true }).click(); await page.locator('.plan').getByRole('button', { name: /^mug/ }).focus(); await page.getByRole('group', { name: 'Furnish' }).getByRole('button', { name: 'Take out' }).waitFor(); await page.waitForTimeout(800); };
+    await open(p, text); await chosen(p);
+    assert.equal(await panel.getByText(note).count(), 0, 'the model is still here after a new visit');
+    const other = await p.context().browser().newContext({ reducedMotion: 'reduce' }), q = await other.newPage(); // somebody else's browser
+    await q.addInitScript(slow);
+    await open(q, text); await chosen(q);
+    await q.getByText(note).waitFor();
+    await bring(q);
+    await q.getByText('mug is back in its place.').waitFor();
+    assert.equal(JSON.parse(await numbers(q).inputValue()).levels[1].fixtures.length, JSON.parse(text).levels[1].fixtures.length);
+    await other.close();
   }, { size })),
   () => check('a walk by hand on a phone, and still views for those who ask for less motion', async (p, { button, tidy }) => {
     await p.goto(`${at}/buildings/`);

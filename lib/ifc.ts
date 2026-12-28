@@ -2,6 +2,7 @@
 import { Color } from 'three';
 import { extents, grounds, outlineOf, partsOf, roofOf, type Building } from './building.ts';
 import { roomCode, SYSTEMS, titleOf, type Codes } from './codes.ts';
+import { thingName } from './find.ts';
 import { withRooms } from './rooms.ts';
 import { chosen } from './surfaces.ts';
 
@@ -23,7 +24,7 @@ export function forIfc(b: Building, without: Extra[] = [], codes: Codes | null =
     ...rooms,
     codes: codes && { name: SYSTEMS[codes.system].name, source: SYSTEMS[codes.system].source, edition: SYSTEMS[codes.system].edition,
       ...Object.fromEntries((['outside', 'inside', 'door', 'window', 'floor', 'roof'] as const).map((k) => [k, coded(codes[k])])) },
-    levels: rooms.levels.map((lv) => ({ ...lv, slab: outlineOf(lv), spaces: lv.spaces.map((s) => ({ ...s, finishes: chosen(b, lv, s), code: coded(codes ? roomCode(codes, s.name) : '') })), things: (lv.fixtures ?? []).filter((f) => on(stair(f.kind) ? 'stairs' : 'furniture')).map((f) => ({ kind: f.kind, at: f.at, rot: f.rot ?? 0, parts: partsOf(f) })) })),
+    levels: rooms.levels.map((lv) => ({ ...lv, slab: outlineOf(lv), spaces: lv.spaces.map((s) => ({ ...s, finishes: chosen(b, lv, s), code: coded(codes ? roomCode(codes, s.name) : '') })), things: (lv.fixtures ?? []).filter((f) => on(stair(f.kind) ? 'stairs' : 'furniture')).map((f) => ({ kind: f.kind, name: thingName(f), at: f.at, rot: f.rot ?? 0, parts: partsOf(f) })) })),
     pitched: roofOf(b) && { slopes: roofOf(b)!.slopes.map(({ outline, points, faces, area }) => ({ outline, points, faces, area })), gables: roofOf(b)!.gables },
     parapet: on('parapet') ? b.parapet ?? 0 : 0,
     ground: on('site') ? grounds(b, Math.max(e.width, e.depth) / 2 + 15).map((g) => ({ ...g, holes: g.holes ?? [] })) : [], // 15 m of it on each side

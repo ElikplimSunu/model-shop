@@ -400,7 +400,7 @@ def build(b, schema='IFC2X3'):
             parts, kind = th_['parts'], th_['kind']
             at = place(*th_['at'], floor, math.radians(th_['rot']))
             rep = paint(solids([solid([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], z0, z1 - z0) for x0, x1, y0, y1, z0, z1, _ in parts]), *[p[6] for p in parts])
-            name = f'{kind.capitalize() if kind != "wc" else "WC"} {ti + 1}'
+            name = f"{th_['name']} {ti + 1}"
             if kind == 'stair':  # the steps are a flight, and the flight is part of the stair
                 stair = add('IfcStair', name, None, at)
                 setattr(stair, 'PredefinedType' if four else 'ShapeType', 'STRAIGHT_RUN_STAIR')
