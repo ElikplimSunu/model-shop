@@ -160,11 +160,29 @@ test("arguments outside the schema never reach the page", async () => {
   await assert.rejects(dispatchToolCall(ctx, tool("set_view"), { floors: 0 }, null, []), /(Invalid|Missing) arguments/);
   await assert.rejects(dispatchToolCall(ctx, tool("show_sample"), {}, null, []), /(Invalid|Missing) arguments/);
   await assert.rejects(dispatchToolCall(ctx, tool("set_surface"), { room: "201", side: "door", surface: "oak" }, null, []), /(Invalid|Missing) arguments/);
-  await assert.rejects(dispatchToolCall(ctx, tool("furnish"), { room: "201", thing: "piano" }, null, []), /(Invalid|Missing) arguments/);
+  await assert.rejects(dispatchToolCall(ctx, tool("furnish"), { room: "201", thing: "" }, null, []), /(Invalid|Missing) arguments/);
   await assert.rejects(dispatchToolCall(ctx, tool("take_to"), {}, null, []), /(Invalid|Missing) arguments/);
   await assert.rejects(dispatchToolCall(ctx, tool("change_numbers"), { changes: [{ at: "levels.0.height", to: "3.2" }] }, null, []), /(Invalid|Missing) arguments/);
   await assert.rejects(dispatchToolCall(ctx, tool("set_building"), { building: { name: "a house" } }, null, []), /(Invalid|Missing) arguments/);
   assert.deepEqual(stub.calls, []);
+});
+
+test("a thing of the visitor's own is waited for, and only then is it said to be done", async () => {
+  const said = [], hear = globalThis.dispatchEvent;
+  globalThis.dispatchEvent = (e) => said.push(e.detail);
+  try {
+    let open;
+    globalThis.ModelShop = { page: { furnish: ({ thing }) => new Promise((done) => { open = () => done(thing === "my mug" ? { ok: true, thing, done: 2 } : { ok: false, reason: "no size" }); }) } };
+    const { ctx, tool } = await setup(new ScriptedModel([]));
+    for (const thing of ["my mug", "my lamp"]) {
+      const receipt = dispatchToolCall(ctx, tool("furnish"), { room: "201", thing, count: 2 }, null, []);
+      while (!open) await new Promise((r) => setTimeout(r));
+      assert.equal(said.length, thing === "my mug" ? 0 : 1);
+      open(); open = undefined;
+      assert.equal((await receipt).result.ok, thing === "my mug");
+    }
+    assert.deepEqual(said, ["put 2 my mugs into 201"]);
+  } finally { globalThis.dispatchEvent = hear; }
 });
 
 test("away from the Buildings page every action refuses with a reason", async () => {

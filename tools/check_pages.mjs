@@ -863,6 +863,32 @@ const checks = [
     assert.equal(await p.locator('.log li').count(), 1);
   }, { size })),
 
+  () => check('the assistant puts an object made here into a room when it is asked by name', async (p) => {
+    const ask = (did, arg) => p.evaluate(([n, a]) => window.ModelShop.page[n](a), [did, arg]);
+    await p.goto(`${at}/objects/`);
+    for (const [i, name] of ['chair.glb', 'my mug.glb'].entries()) {
+      await p.locator('.right input[accept^=".glb,model"]').setInputFiles({ name, mimeType: 'model/gltf-binary', buffer: read('public/samples/mug.glb') });
+      await p.locator('.log li').nth(i).waitFor();
+    }
+    await p.locator('nav').getByRole('link', { name: 'Buildings', exact: true }).click();
+    await p.waitForFunction(() => window.ModelShop?.page.getState().your_objects?.length === 2);
+    assert.deepEqual((await ask('getState')).your_objects, ['my mug', 'chair (own)'], 'the newest first, and a chair that is not the one in the list');
+    await ask('setBuilding', read('public/samples/clinic.json').toString());
+    const all = async () => JSON.parse(await p.evaluate(() => JSON.stringify(window.ModelShop.page.getState({ numbers: true }).building))).levels[1].fixtures, had = (await all()).length;
+    const no = await ask('furnish', { room: '201', thing: 'My mug' });
+    assert.equal(no.ok, false); assert.match(no.reason, /how high "my mug" really is. Ask the visitor/);
+    assert.equal((await all()).length, had);
+    const yes = await ask('furnish', { room: '201', thing: 'My mug', height_m: 0.1, count: 2 });
+    assert.deepEqual([yes.ok, yes.thing, yes.done, yes.now], [true, 'my mug', 2, 2]);
+    for (const f of (await all()).slice(had)) assert.deepEqual([f.kind, f.name, f.h, f.up], ['model', 'my mug', 0.1, 0.75], 'on a desk');
+    assert.equal((await ask('furnish', { room: '202', thing: 'my mug' })).done, 1, 'its size is known now');
+    const chair = await ask('furnish', { room: '201', thing: 'chair (own)', height_m: 0.9 });
+    assert.equal(chair.ok, true); assert.equal((await all()).at(-1).kind, 'model');
+    assert.equal((await ask('furnish', { room: '201', thing: 'my mug', count: 2, take_out: true })).now, 0);
+    for (let i = 0; i < 4; i++) await ask('undo');
+    assert.equal((await all()).length, had);
+  }),
+
   ...['desktop', 'phone'].map((size) => () => check(`a small object stands on the table that one looks at, and goes where that goes, ${size}`, async (p, { button, tidy, download }) => {
     const phone = size === 'phone', view = p.locator('.view canvas'), panel = p.getByRole('group', { name: 'Furnish' }), act = (n) => panel.getByRole('button', { name: n, exact: true }).click();
     const room = { name: 'A room with a table', wallThickness: 0.2, levels: [{ name: 'Ground', height: 2.7, outline: [[0, 0], [6, 0], [6, 5], [0, 5]], openings: [{ wall: 0, kind: 'door', at: 0.5, width: 0.9, height: 2.1 }], fixtures: [{ kind: 'table', at: [3, 2.5], size: [3, 1.8] }] }] };

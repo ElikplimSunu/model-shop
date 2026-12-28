@@ -112,6 +112,18 @@ test('in words: how many, of what, in which room; only as many as there is room 
   }
 });
 
+test('in words, a model of the visitor\'s own: onto a desk, one more of it, and out again', () => {
+  const mug = { kind: 'model', name: 'mug', file: 'a', h: 0.1, size: [0.1, 0.1], at: [0, 0] } as Fixture, b = add(bare, 0, { kind: 'desk', size: [1.6, 0.8], at: [3, 2] }), room = roomsOf(b, b.levels[0])[0].name!;
+  const one = furnish(b, { room, thing: 'mug (own)' }, mug), two = furnish(one.b!, { room, thing: 'Mug', count: 2 });
+  expect(one).toMatchObject({ thing: 'mug', done: 1, now: 1 }); expect(two).toMatchObject({ thing: 'mug', done: 2, now: 3 });
+  const all = two.b!.levels[0].fixtures!.slice(-3);
+  for (const f of all) expect(f).toMatchObject({ name: 'mug', file: 'a', h: 0.1, up: 0.75 });
+  for (const f of all) for (const o of all) if (o !== f) expect(Math.max(...f.at.map((v, k) => Math.abs(v - o.at[k])))).toBeGreaterThan(0.149); // not one against the other
+  expect(furnish(b, { room, thing: 'mug' }).reason).toMatch(/no "mug" to add/);
+  expect(furnish(b, { room, thing: 'chair (own)' }, { ...mug, name: 'chair', h: 0.9, size: [0.5, 0.5] })).toMatchObject({ thing: 'chair', done: 1 });
+  expect(furnish(two.b!, { room, thing: 'mug', count: 9, out: true })).toMatchObject({ done: 3, now: 0 });
+});
+
 test('a small thing stands on a desk, and goes along when that is moved, turned, carried upstairs or taken out', () => {
   const desk = { kind: 'desk', size: [1.6, 0.8], at: [3, 2] } as Fixture, lamp = { kind: 'model', name: 'lamp', file: 'a', h: 0.45, size: [0.2, 0.3], at: [3.6, 2.1] } as Fixture, book = { ...lamp, name: 'book', h: 0.05, size: [0.15, 0.2] as Point };
   const b = add(bare, 0, desk), d = { level: 0, i: b.levels[0].fixtures!.length - 1 }, place = placeOf(b), things = (x: Building, l = 0) => (x.levels[l].fixtures ?? []).slice(d.i);

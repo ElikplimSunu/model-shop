@@ -28,9 +28,12 @@ const onPage = (run) => (args) => {
  * :return: The action's execute function.
  */
 const doing = (run, words) => onPage((page, args) => {
-  const result = run(page, args);
-  if (result?.ok !== false && !result?.private) globalThis.dispatchEvent?.(new CustomEvent("modelshop:done", { detail: words(args, result) }));
-  return result;
+  const told = (result) => {
+    if (result?.ok !== false && !result?.private) globalThis.dispatchEvent?.(new CustomEvent("modelshop:done", { detail: words(args, result) }));
+    return result;
+  };
+  const result = run(page, args); // or a promise of it: a model of the visitor's own has to be opened first
+  return result?.then ? result.then(told) : told(result);
 });
 /** The same for an operation that only reads: the line says when an answer was given without looking at the page. */
 const looking = (run) => onPage((page, args) => {
@@ -93,7 +96,7 @@ export function registerActions(actions) {
       type: "object",
       additionalProperties: false,
       required: ["name"],
-      properties: { name: { type: "string", enum: SAMPLES, description: "The sample's name." } },
+      properties: { name: { type: "string", enum: SAMPLES } },
     },
     execute: doing((page, args) => page.showSample(args.name), ({ name }) => `showed ${name}`),
   });
@@ -138,8 +141,8 @@ export function registerActions(actions) {
       type: "object",
       additionalProperties: false,
       properties: {
-        roof: { type: "boolean", description: "true shows the roof, false lifts it off." },
-        floors: { type: "integer", minimum: 1, maximum: 200, description: "How many floors to show, counted from the bottom." },
+        roof: { type: "boolean" },
+        floors: { type: "integer", minimum: 1, maximum: 200, description: "Counted from the bottom." },
       },
     },
     execute: doing((page, args) => page.setView(args), viewed),
@@ -163,17 +166,18 @@ export function registerActions(actions) {
   });
   actions.register({
     name: "furnish",
-    description: "Put furniture or fittings into a room, or take them out. Each finds its own place: back to a wall, doors kept free, a chair at a desk or table. Returns how many were done and are there now, or ok false with the reason. website_undo reverses it.",
+    description: "Put furniture, fittings or the visitor's own objects into a room, or take them out. Each finds its own place, a chair at a desk, a mug on it. Returns how many were done and are there now, or why not. website_undo reverses it.",
     effect: "write",
     inputSchema: {
       type: "object",
       additionalProperties: false,
       required: ["room", "thing"],
       properties: {
-        room: { type: "string", minLength: 1, maxLength: 80, description: "Its number or name, such as 201." },
-        thing: { type: "string", enum: THINGS },
+        room: { type: "string", minLength: 1, maxLength: 80, description: "Such as 201." },
+        thing: { type: "string", minLength: 1, description: `${THINGS.join(", ")}, or one of your_objects.` },
         count: { type: "integer", minimum: 1, maximum: 50 },
         take_out: { type: "boolean" },
+        height_m: { type: "number", minimum: 0.01, maximum: 30, description: "Of one of your_objects, only as the visitor said." },
       },
     },
     execute: doing((page, args) => page.furnish(args), ({ room, thing, count = 1, take_out: out }, { done } = {}) => `${out ? "took" : "put"} ${done ?? count} ${thing.toLowerCase()}${(done ?? count) === 1 || thing === "Shelves" ? "" : "s"} ${out ? "out of" : "into"} ${room}`),
