@@ -194,7 +194,7 @@ def extras(b, f):
             if t.get('shape'):  # its own shape, and the same one wherever it stands in that size
                 item, = el.Representation.Representations[0].Items
                 body, = item.MappingSource.MappedRepresentation.Items
-                assert len(body.CoordIndex if four else body.FbsmFaces[0].CfsFaces) == len(b['shapes'][t['shape']]['faces']) and shared.setdefault((t['shape'], t['wide']), item.MappingSource) == item.MappingSource, el
+                assert len(body.Faces if four else body.FbsmFaces[0].CfsFaces) == len(b['shapes'][t['shape']]['faces']) and shared.setdefault((t['shape'], t['wide']), item.MappingSource) == item.MappingSource, el
                 assert [m.Name for m in ue.get_materials(el)] == ['Not stated'], el
                 if b['look']:
                     paint_ = body.StyledByItem[0].Styles[0]

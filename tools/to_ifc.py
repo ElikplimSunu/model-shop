@@ -254,8 +254,8 @@ def build(b, schema='IFC2X3'):
         if (key, wide) not in modelled:
             s = b['shapes'][key]
             points = [tuple(float(v * wide) for v in p) for p in s['points']]
-            if four:
-                rep = f.createIfcShapeRepresentation(body, 'Body', 'Tessellation', [f.createIfcTriangulatedFaceSet(f.createIfcCartesianPointList3D(points), None, False, [[i + 1 for i in face] for face in s['faces']], None)])
+            if four:  # Revit's Open IFC drops an IfcTriangulatedFaceSet without a word, and takes this
+                rep = f.createIfcShapeRepresentation(body, 'Body', 'Tessellation', [f.createIfcPolygonalFaceSet(f.createIfcCartesianPointList3D(points), False, [f.createIfcIndexedPolygonalFace([i + 1 for i in face]) for face in s['faces']], None)])
             else:  # not a solid: nobody has closed the shape of a chair in a photo
                 P = [f.createIfcCartesianPoint(p) for p in points]
                 faces = [f.createIfcFace([f.createIfcFaceOuterBound(f.createIfcPolyLoop([P[i] for i in face]), True)]) for face in s['faces']]
