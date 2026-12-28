@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import BuildingViewer from '../components/BuildingViewer';
+import BuildingViewer, { type Hands } from '../components/BuildingViewer';
+import Captures, { type Held, type Tape } from '../components/Captures';
 import DrawingUpload, { type Older } from '../components/DrawingUpload';
 import ScanCheck, { keyOf, OpenScan, type Scan } from '../components/ScanCheck';
 import Changes, { type Other } from '../components/Changes';
@@ -56,6 +57,10 @@ export default function Buildings() {
   const [other, setOther] = useState<Other | null>(null); // the earlier issue this one is compared with
   const [scan, setScan] = useState<Scan | null>(null); // a scan of the real floor, laid on this drawing
   const [change, setChange] = useState<number | null>(null); // the change that is picked
+  const [held, setHeld] = useState<Held[]>([]); // captures of the real building that stand beside this one
+  const [model, setModel] = useState(true); // false: only the captures are shown
+  const [tape, setTape] = useState<Tape | null>(null); // measuring in 3D, and what was clicked
+  const hands = useRef<Hands>(null);
   const floor = plan === null ? null : Math.min(plan, good.levels.length - 1);
   const pickRow = (p: Picked) => { // picked in the list: show it on its floor's plan
     setPicked(p);
@@ -68,10 +73,11 @@ export default function Buildings() {
   const own = here[view.replace('drawing-lines-', '')];
   const kept = view.startsWith('drawing-lines-'); // read with no AI because it must not leave this computer
 
-  const fresh = () => { setOld(null); setOther(null); setScan(null); setChange(null); setPart(null); setPast([]); setSaved(''); setOnSheet(false); setPicked(null); };
+  const fresh = () => { setHeld([]); setModel(true); setTape(null); setOld(null); setOther(null); setScan(null); setChange(null); setPart(null); setPast([]); setSaved(''); setOnSheet(false); setPicked(null); };
   const choose = (i: number) => { fresh(); if (side === 'check' || side === 'changes') setSide('rooms'); setPick(i); setView(String(i)); setText(pretty(SAMPLES[i])); setGood(SAMPLES[i]); setRoof(true); setHidden(0); };
   const fromDrawing = useCallback((b: Building, id: string, older?: Older, mine = true) => {
     setMayKeep(mine);
+    setHeld([]); setModel(true); setTape(null);
     setOld(older ?? null); setOther(null); setScan(null); setChange(null); setPart(null); setPast([]); setSaved(''); setPicked(null); setPlan(null);
     setPick(-1); setView(`drawing-${id}`); setText(pretty(b)); setRoof(true); setHidden(0);
     if (b.levels?.some((lv) => lv?.sheet)) setSide('check');
@@ -197,7 +203,7 @@ export default function Buildings() {
           </div>
         </aside>
 
-        <BuildingViewer key={view} b={good} roof={roof} setRoof={setRoof} hidden={hidden} setHidden={setHidden}
+        <BuildingViewer ref={hands} key={view} real={{ all: held, model, tape, setTape }} b={good} roof={roof} setRoof={setRoof} hidden={hidden} setHidden={setHidden}
           without={without} schema={schema} codes={codes} comparing={found && { changes: found.changes, on: change === null ? undefined : found.changes[change], ...(scan && real && typeof real === 'object' && { dots: real.dots, level: scan.level }) }}
           rule={rule} plan={floor} setPlan={(n) => { setPlan(n); if (n !== picked?.level) setPicked(null); }} picked={picked} setPicked={(p) => { setPicked(p); if (p) setPart(null); }}
           onNorth={(north) => { const b = { ...good, north }; if (checks) fix(b); else edit(pretty(b)); }}
@@ -273,6 +279,8 @@ export default function Buildings() {
                 {!other && <OpenScan key={`scan ${view} ${floor}`} b={good} floor={floor ?? 0} onScan={openScan}
                   trial={view === 'drawing-sample' ? () => fetch(`${folder}-2/building.json`).then((r) => (r.ok ? r.json() as Promise<Building> : null)).catch(() => null) : null} />}
               </>}
+              <Captures key={`captures ${view}`} b={good} floor={floor ?? 0} all={held} setAll={setHeld} model={model} setModel={setModel} tape={tape}
+                onMeasure={() => { setPlan(null); setTape({ ends: [], on: [] }); toView(); }} onWalk={(id) => { hands.current?.walkIn(id); toView(); }} />
             </div>
           )}
 

@@ -96,10 +96,12 @@ export class AssistantMount {
       if (span.phase !== "end") return;
       const line = document.createElement("p");
       line.className = "assistant-receipt";
-      line.textContent = done.length ? `On the page: ${done.join(", then ")}.` : `On the page: nothing changed${looked ? "" : ", and nothing was looked up for this answer"}.`;
+      const unread = !done.length && !looked;
+      line.textContent = done.length ? `On the page: ${done.join(", then ")}.` : `On the page: nothing changed${unread ? ", and nothing was looked up for this answer" : ""}.`;
       // The answer itself is drawn just after the run has ended.
       setTimeout(() => {
         const messages = document.querySelector("#ns-msgs");
+        if (unread && /\d/.test(messages?.lastElementChild?.textContent ?? "")) line.textContent += " Its numbers may be guesses: ask again, or look at the page.";
         messages?.append(line);
         if (messages) messages.scrollTop = messages.scrollHeight;
       }, 100);

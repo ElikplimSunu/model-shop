@@ -353,10 +353,21 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .plan .dots { fill: none; stroke: var(--scan); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
 .plan .change { pointer-events: none; }
 .apart { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--rule); }
+.capture { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--rule); }
+.capture > .check b { overflow-wrap: anywhere; }
+.capture > .num { margin-top: 4px; font-size: 14px; color: var(--ink-2); }
+.captures > .check { margin-top: 12px; }
+.captures > .filebutton { margin-top: 16px; }
+.lie { display: flex; flex-wrap: wrap; gap: 10px 16px; margin: 10px 0; }
+.lie .metres { flex: 1 1 130px; justify-content: space-between; }
+.filelink { display: inline-block; margin-right: 14px; cursor: pointer; }
+.filelink:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tape-end { display: block; width: 11px; height: 11px; border: 2px solid #c2410c; border-radius: 50%; background: #fff; pointer-events: none; }
 .field + .checks { margin-top: 12px; }
-.checks .answers { display: flex; gap: 8px; margin: 6px 10px 12px; }
-.checks .answers button { width: auto; flex: 1; justify-content: center; margin: 0; padding: 6px 10px; min-height: 36px; font-size: 14px; border: 1px solid var(--edge); text-align: center; }
-@media (max-width: 899px) { .checks .answers button { min-height: 44px; } }
+:is(.checks, .capture) .answers { display: flex; gap: 8px; margin: 6px 10px 12px; }
+.capture .answers { margin: 10px 0 12px; }
+:is(.checks, .capture) .answers button { width: auto; flex: 1; justify-content: center; margin: 0; padding: 6px 10px; min-height: 36px; font-size: 14px; border: 1px solid var(--edge); text-align: center; }
+@media (max-width: 899px) { :is(.checks, .capture) .answers button { min-height: 44px; } }
 .plan .change .was { fill: color-mix(in srgb, var(--bad) 16%, transparent); stroke: var(--bad); stroke-width: 1.5; stroke-dasharray: 5 3; }
 .plan .change .now { fill: color-mix(in srgb, var(--change) 88%, transparent); stroke: var(--change); }
 .plan .change[data-on] path { stroke-width: 3.5; }

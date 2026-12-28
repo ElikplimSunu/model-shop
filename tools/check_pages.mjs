@@ -434,9 +434,56 @@ const checks = [
     await p.getByRole('region', { name: 'Ask Model Shop' }).waitFor({ state: 'hidden' });
   }, { size: 'phone' }),
 
+  () => check('a capture of the real building stands beside the model, is measured, walked in and replaced', async (p, { button, download, sample, tidy }) => {
+    await p.goto(`${at}/buildings/`);
+    const files = [];
+    for (const name of [/^Studio/, /^Two-bedroom bungalow/]) { // our own models stand in for captures: their sizes are known
+      await button(name).click(); await drawn(p);
+      const d = await download(/^3D \.glb/); files.push({ name: d.name, mimeType: 'model/gltf-binary', buffer: d.data });
+    }
+    await sample();
+    await p.getByRole('tab', { name: 'Changes' }).click();
+    const panel = p.locator('.captures'), one = p.locator('.capture'), size = async () => (await one.locator('.num').first().textContent()).match(/[\d.]+/g).map(Number);
+    await panel.locator('.filebutton input').setInputFiles(files[0]);
+    await one.waitFor();
+    const [w, d] = await size();
+    assert.ok(Math.abs(w - 6.3) < 0.5 && Math.abs(d - 4.3) < 0.5, `the studio measures ${w} by ${d} m`);
+    await one.getByText('Move it, turn it, or check its size').click();
+    const right = one.getByLabel('Right'), stood = await right.inputValue();
+    assert.ok(Number(stood) > 18 + 3, `it stands clear of the clinic, at ${stood} m`);
+
+    // a tape across it: two clicks, then what the tape said
+    await panel.getByLabel('Show the model').uncheck();
+    await one.getByRole('button', { name: 'Measure the same thing here' }).click();
+    const { x, y, width, height } = await p.locator('.view canvas').boundingBox(), readout = p.locator('.sizes');
+    await readout.getByText('click two points').waitFor(); await p.waitForTimeout(600);
+    await p.mouse.click(x + width / 2 - 40, y + height / 2);
+    await readout.getByText('the second point').waitFor();
+    await p.mouse.click(x + width / 2 + 40, y + height / 2);
+    const long = Number((await readout.getByText('between the two points').textContent()).match(/[\d.]+/)[0]);
+    assert.ok(long > 0.3 && long < 6, `${long} m`);
+    await one.getByLabel('On your tape').fill((2 * long).toFixed(2)); await one.getByLabel('On your tape').press('Enter');
+    await p.waitForFunction((was) => Number(document.querySelector('.capture .num').textContent.match(/[\d.]+/)[0]) > 1.9 * was, w);
+
+    await one.getByRole('button', { name: 'Walk in it' }).click();
+    await readout.getByText(`In ${files[0].name}`).waitFor();
+    await p.getByLabel('Stand in').selectOption({ label: files[0].name });
+    await button('3D').click();
+
+    // another building in its place: where it stands stays as it was
+    await one.locator('.filelink input').setInputFiles(files[1]);
+    await one.getByText('The newer capture stands where the old one stood').waitFor();
+    assert.equal(await right.inputValue(), stood);
+    assert.ok((await size())[0] > 11);
+    await p.evaluate(() => { scrollTo(0, 0); for (const r of document.querySelectorAll('.rail')) r.scrollTo(0, 0); });
+    await tidy('a capture', '.rail.right');
+    await one.getByRole('button', { name: 'Take it out' }).click();
+    await one.waitFor({ state: 'detached' });
+  }),
+
   // a stand-in for the visitor's own model: it does the first thing it is asked, and only says that it did the second
   () => check('the line under an answer says what the assistant really did', async (p) => {
-    const says = [{ tool: ['website_set_view', { roof: false }] }, { text: 'The roof is off.' }, { text: 'I have put the roof back on.' }, { tool: ['website_get_building', {}] }, { text: 'It is a studio.' }], sent = [];
+    const says = [{ tool: ['website_set_view', { roof: false }] }, { text: 'The roof is off.' }, { text: 'I have put the roof back on.' }, { tool: ['website_get_building', {}] }, { text: 'It is a studio.' }, { text: 'It has 2 doors.' }], sent = [];
     await p.route('https://model.test/**', (r) => {
       const head = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
       if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: head });
@@ -460,8 +507,9 @@ const checks = [
     await p.locator('button[aria-pressed=true]', { hasText: 'Lift roof' }).waitFor();
     assert.equal(await ask('Put it back', 1), 'On the page: nothing changed, and nothing was looked up for this answer.');
     assert.equal(await ask('What is it?', 2), 'On the page: nothing changed.');
+    assert.equal(await ask('How many doors?', 3), 'On the page: nothing changed, and nothing was looked up for this answer. Its numbers may be guesses: ask again, or look at the page.');
     assert.equal(await p.locator('#ns-msgs > :last-child').getAttribute('class'), 'assistant-receipt'); // under the answer, not over it
-    assert.equal(sent.length, 5);
+    assert.equal(sent.length, 6);
   }),
 ];
 

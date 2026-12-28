@@ -23,36 +23,45 @@ const SIZES: Record<string, [number, 'getInt8' | 'getUint8' | 'getInt16' | 'getU
 };
 const MOST = 3_000_000; // points used: more are thinned out evenly
 
-/** The points of a .ply file or of a plain list (.xyz, .txt, .csv, .pts), as x, y, z in turn. Throws an Error with words for the page. */
-export function readPoints(bytes: ArrayBuffer): Float64Array {
-  const head = new TextDecoder('latin1').decode(bytes.slice(0, 65536)), out: number[] = [];
-  const put = (x: number, y: number, z: number) => { if (Number.isFinite(x + y + z)) out.push(x, y, z); };
+/** The points of a .ply file or of a plain list (.xyz, .txt, .csv, .pts), as x, y, z in turn, and their colours when the file has them. Throws an Error with words for the page. */
+export function readCloud(bytes: ArrayBuffer): { points: Float64Array; colors: Uint8Array | null } {
+  const head = new TextDecoder('latin1').decode(bytes.slice(0, 65536)), out: number[] = [], paint: number[] = [];
+  const put = (x: number, y: number, z: number, c?: number[]) => { if (Number.isFinite(x + y + z)) { out.push(x, y, z); if (c) paint.push(...c.map((v) => Math.max(0, Math.min(255, Math.round(v) || 0)))); } };
   if (/^ply\r?\n/.test(head)) {
     const end = head.match(/end_header\r?\n/), at = end ? end.index! + end[0].length : 0;
     const lines = head.slice(0, at).split(/\r?\n/), kind = lines.find((l) => l.startsWith('format'))?.split(/\s+/)[1];
     const first = lines.findIndex((l) => l.startsWith('element')), count = Number(lines[first]?.match(/^element\s+vertex\s+(\d+)/)?.[1]);
     const props: string[][] = [];
     for (let i = first + 1; lines[i]?.startsWith('property') || lines[i]?.startsWith('comment'); i++) if (lines[i].startsWith('property')) props.push(lines[i].split(/\s+/).slice(1));
-    const where = ['x', 'y', 'z'].map((k) => props.findIndex((p) => p[1] === k));
+    const find = (...names: string[]) => names.map((k) => props.findIndex((p) => p[1] === k)), where = find('x', 'y', 'z');
     if (!at || !count || where.includes(-1) || props.some((p) => !SIZES[p[0]])) throw new Error('This .ply file has no list of points in it.');
+    // colours stand as red, green and blue, whole numbers to 255 or parts of 1; a gaussian splat keeps them as the first term of a series
+    const [plain, splat] = [find('red', 'green', 'blue'), find('f_dc_0', 'f_dc_1', 'f_dc_2')], hue = !plain.includes(-1) ? plain : !splat.includes(-1) ? splat : null;
+    const shade = hue === splat ? (v: number) => 255 * (0.5 + 0.28209479 * v) : hue && /^(float|double)/.test(props[hue[0]][0]) ? (v: number) => 255 * v : hue && SIZES[props[hue[0]][0]][0] === 2 ? (v: number) => v / 257 : (v: number) => v;
     const skip = Math.ceil(count / MOST);
     if (kind === 'ascii') {
       const rows = new TextDecoder().decode(bytes.slice(at)).split('\n');
-      for (let i = 0; i < count; i += skip) { const v = (rows[i] ?? '').trim().split(/\s+/).map(Number); put(v[where[0]], v[where[1]], v[where[2]]); }
+      for (let i = 0; i < count; i += skip) { const v = (rows[i] ?? '').trim().split(/\s+/).map(Number); put(v[where[0]], v[where[1]], v[where[2]], hue?.map((k) => shade(v[k]))); }
     } else {
       const starts = props.map((_, i) => props.slice(0, i).reduce((s, p) => s + SIZES[p[0]][0], 0)), long = props.reduce((s, p) => s + SIZES[p[0]][0], 0), view = new DataView(bytes, at), little = kind === 'binary_little_endian';
       if (view.byteLength < count * long) throw new Error('This .ply file ends before its last point. Was the download finished?');
-      const get = (i: number, k: number) => view[SIZES[props[where[k]][0]][1]](i * long + starts[where[k]], little);
-      for (let i = 0; i < count; i += skip) put(get(i, 0), get(i, 1), get(i, 2));
+      const get = (i: number, k: number) => view[SIZES[props[k][0]][1]](i * long + starts[k], little);
+      for (let i = 0; i < count; i += skip) put(get(i, where[0]), get(i, where[1]), get(i, where[2]), hue?.map((k) => shade(get(i, k))));
     }
   } else {
     if (head.includes('\0') || /^(ASTM-E57|LASF)/.test(head)) throw new Error('This kind of scan file cannot be opened here. Save the scan as .ply or .xyz in the program that made it.');
     const rows = new TextDecoder().decode(bytes).split('\n'), skip = Math.ceil(rows.length / MOST);
-    for (let i = 0; i < rows.length; i += skip) { const v = rows[i].trim().split(/[\s,;]+/).map(Number); if (v.length >= 3) put(v[0], v[1], v[2]); }
+    let tinted: boolean | null = null; // red, green and blue are the last three of a row, after an intensity in some
+    for (let i = 0; i < rows.length; i += skip) {
+      const v = rows[i].trim().split(/[\s,;]+/).map(Number); if (v.length < 3 || !Number.isFinite(v[0] + v[1] + v[2])) continue;
+      const c = v.slice(-3); tinted ??= v.length >= 6 && v.length <= 7 && c.every((q) => Number.isInteger(q) && q >= 0 && q <= 255);
+      put(v[0], v[1], v[2], tinted ? c : undefined);
+    }
   }
   if (out.length < 3 * 2000) throw new Error('There are too few points in this file to find walls in. Save the scan as a point cloud, not as a drawing or a list of corners.');
-  return Float64Array.from(out);
+  return { points: Float64Array.from(out), colors: paint.length === out.length ? Uint8Array.from(paint) : null };
 }
+export const readPoints = (bytes: ArrayBuffer) => readCloud(bytes).points;
 
 // ---------- the scan as a plan ----------
 
@@ -63,18 +72,28 @@ const BIN = 0.1; // metres of wall that one dot speaks for
 type Flat = { walls: Point[]; ground: Point[] };
 const flat = new WeakMap<Float64Array, Flat>(), placed = new WeakMap<Float64Array, Fit[]>(); // a scan is looked at again after each correction of the model, and then lies where it lay
 
+/** How many points there are at each height, in steps of 2 cm. */
+const layer = (v: Float64Array, k: number) => { const [a, z] = range(v, k), bins = new Uint32Array(Math.floor((z - a) / 0.02) + 2); for (let i = k; i < v.length; i += 3) bins[Math.floor((v[i] - a) / 0.02)]++; return { bins, a }; };
+/** Whether y points up. Floor and ceiling hold more points at one height than any wall does at one place. Scanners write z up, phones y up. */
+export function lying(v: Float64Array): boolean {
+  const best = (k: number) => { const b = layer(v, k).bins.sort().reverse(); return b[0] + b[1] + b[2] + b[3]; };
+  return best(1) > 1.2 * best(2);
+}
+/** Where the floor lies, and the ceiling, or where one would be. */
+export function heights(v: Float64Array): { low: number; high: number } {
+  const { bins, a } = layer(v, 2), pair = (i: number) => bins[i] + (bins[i + 1] ?? 0), top = bins.reduce((m, _, i) => Math.max(m, pair(i)), 0);
+  const levels = [...bins.keys()].filter((i) => pair(i) > 0.2 * top), low = a + (levels[0] + 1) * 0.02;
+  const over = levels.filter((i) => a + i * 0.02 > low + 1.9), high = over.length ? a + over[over.length - 1] * 0.02 : low + 2.6; // no ceiling in the scan: as if there were one
+  return { low, high };
+}
+
 /** The walls of the scan as dots on a plan, and the floor it saw. Everything else is furniture, or people. */
-function flatten(raw: Float64Array): Flat {
+export function flatten(raw: Float64Array): Flat {
   const known = flat.get(raw); if (known) return known;
   const v = Float64Array.from(raw), sizes = [0, 1, 2].map((k) => { const [a, z] = range(v, k); return z - a; });
   if (Math.max(...sizes) > 1000) for (let i = 0; i < v.length; i++) v[i] /= 1000; // in millimetres
-  // which way is up: floor and ceiling hold more points at one height than any wall does at one place. Scanners write z up, phones y up
-  const layer = (k: number) => { const [a, z] = range(v, k), bins = new Uint32Array(Math.floor((z - a) / 0.02) + 2); for (let i = k; i < v.length; i += 3) bins[Math.floor((v[i] - a) / 0.02)]++; return { bins, a }; };
-  const best = (k: number) => { const b = [...layer(k).bins].sort((p, q) => q - p); return b[0] + b[1] + b[2] + b[3]; };
-  if (best(1) > 1.2 * best(2)) for (let i = 0; i < v.length; i += 3) [v[i + 1], v[i + 2]] = [-v[i + 2], v[i + 1]];
-  const { bins, a } = layer(2), pair = (i: number) => bins[i] + (bins[i + 1] ?? 0), top = Math.max(...bins.map((_, i) => pair(i)));
-  const levels = [...bins.keys()].filter((i) => pair(i) > 0.2 * top), low = a + (levels[0] + 1) * 0.02;
-  const over = levels.filter((i) => a + i * 0.02 > low + 1.9), high = over.length ? a + over[over.length - 1] * 0.02 : low + 2.6; // no ceiling in the scan: as if there were one
+  if (lying(v)) for (let i = 0; i < v.length; i += 3) [v[i + 1], v[i + 2]] = [-v[i + 2], v[i + 1]];
+  const { low, high } = heights(v);
   // walls: high up, over most of the furniture, where there are points at most heights above one another
   const [z0, z1] = [low + 0.55 * (high - low), high - 0.12], steps = 6, cells = new Map<string, [number, number, number, number]>(), ground = new Map<string, Point>();
   for (let i = 0; i < v.length; i += 3) {
@@ -110,7 +129,7 @@ function straightWalls(b: Building, level: number): Wall[] {
 const facesOf = (walls: Wall[]): Face[] => walls.flatMap((w, wall) => ([1, -1] as const).map((side) => ({ a: [w.from[0] - (w.u[1] * side * w.t) / 2, w.from[1] + (w.u[0] * side * w.t) / 2] as Point, u: w.u, L: w.L, wall, side })));
 
 /** Which way most of it runs, from 0 up to a quarter turn: turned that far, the dots stand in the fewest rows. */
-function grain(all: Point[]): number {
+export function grain(all: Point[]): number {
   const dots = thin(all, 10_000);
   const crowd = (t: number) => { const [c, s] = [Math.cos(t), Math.sin(t)]; let sum = 0; for (const [p, q] of [[c, s], [-s, c]]) { const n = new Map<number, number>(); for (const d of dots) { const k = Math.round((d[0] * p + d[1] * q) / 0.03); n.set(k, (n.get(k) ?? 0) + 1); } for (const v of n.values()) sum += v * v; } return sum; };
   const around = (from: number, to: number, step: number) => { let best = [from, -1]; for (let t = from; t < to; t += step) { const v = crowd(t); if (v > best[1]) best = [t, v]; } return best[0]; };

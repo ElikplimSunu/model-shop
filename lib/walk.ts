@@ -13,7 +13,7 @@ const FAR = 25; // how far from the building a walk may go
 
 /** Where a person stands: a point on the plan, and the height of their feet. */
 export type Spot = { at: Point; feet: number };
-type Box = { c: Point; u: Point; half: Point; low: number; top: number };
+export type Box = { c: Point; u: Point; half: Point; low: number; top: number; sky?: boolean }; // sky: ground of a capture with nothing over it
 type Flat = { outline: Point[]; holes: Point[][]; top: number };
 export type Place = { boxes: Box[]; near: Map<string, Box[]>; flats: Flat[]; middle: Point; reach: number };
 
