@@ -26,7 +26,8 @@ export const useHere = <T,>(wayRef: RefObject<Way>, of: (s: Spot) => T) => useSy
 
 // by where a key is, not by what is printed on it: W A S D are Z Q S D on a French keyboard
 const KEYS: Record<string, Go> = { ArrowUp: 'on', KeyW: 'on', ArrowDown: 'back', KeyS: 'back', ArrowLeft: 'turnLeft', ArrowRight: 'turnRight', KeyA: 'left', KeyD: 'right', ShiftLeft: 'fast', ShiftRight: 'fast' };
-const PACE = 1.6, FAST = 3.4, TURN = 1.7; // metres and radians a second: an unhurried walk, a hurried one
+export const PACE = 1.6; // metres a second: an unhurried walk
+const FAST = 3.4, TURN = 1.7; // a hurried one, and radians a second
 const EDGE = 1.4; // how far up or down one looks
 
 const useEvent = (names: string, now: () => boolean) => useSyncExternalStore((on) => { const all = names.split(' '); for (const n of all) { window.addEventListener(n, on); document.addEventListener(n, on); } return () => { for (const n of all) { window.removeEventListener(n, on); document.removeEventListener(n, on); } }; }, now, () => false);
@@ -68,9 +69,15 @@ export function press(way: Way, place: Place, go: Go, still: boolean) {
 /** Ahead and to the left, for each thing that is held. */
 const STEP: Record<Go, Point> = { on: [1, 0], back: [-1, 0], left: [0, 1], right: [0, -1], turnLeft: [0, 0], turnRight: [0, 0], fast: [0, 0] };
 /** From ahead and aside to the plan: never faster on a slant, slower with a stick that is half pushed. */
-function stride(look: number, [on, aside]: Point, far: number): Point {
+export function stride(look: number, [on, aside]: Point, far: number): Point {
   const k = far / Math.max(1, Math.hypot(on, aside));
   return [(Math.cos(look) * on - Math.sin(look) * aside) * k, (Math.sin(look) * on + Math.cos(look) * aside) * k];
+}
+
+/** Tells the page where one is now, when that has changed. The view's own element says it for tools/check_pages.mjs. */
+export function tell(w: Way, told: RefObject<Spot | null>, view: HTMLElement) {
+  if (w.spot !== told.current) { told.current = w.spot; w.heard.forEach((f) => f()); }
+  Object.assign(view.dataset, { look: w.look.toFixed(3), tilt: w.tilt.toFixed(3), spot: `${w.spot.at.map((v) => v.toFixed(4))},${w.spot.feet.toFixed(4)}` });
 }
 
 /** Moves the camera. Lives inside the canvas while someone walks, and puts the view back when they stop. A click hands it the mouse, unless clicks mean something else (`busy`). */
@@ -130,6 +137,7 @@ export function Walker({ wayRef, place, still, busy, onRoom, onOut, onFull }: { 
   }, [get, wayRef, busy]);
 
   useFrame(({ camera, gl }, dt) => {
+    if (gl.xr.isPresenting) return; // a head moves it (Headset.tsx)
     const w = wayRef.current, cam = camera as THREE.PerspectiveCamera, t = Math.min(dt, 0.25), pad = controller(), on = (b: number) => !!pad?.buttons[b]?.pressed;
     const fresh = Object.values(BUTTON).filter((b) => on(b) && !down.current.has(b));
     down.current = new Set(Object.values(BUTTON).filter(on));
@@ -152,8 +160,7 @@ export function Walker({ wayRef, place, still, busy, onRoom, onOut, onFull }: { 
     cam.rotation.set(w.tilt, w.look - Math.PI / 2, 0, 'YXZ');
     const fov = cam.aspect < 1 ? 78 : 62;
     if (cam.fov !== fov || cam.near !== 0.05) { cam.fov = fov; cam.near = 0.05; cam.updateProjectionMatrix(); }
-    if (w.spot !== told.current) { told.current = w.spot; w.heard.forEach((f) => f()); }
-    Object.assign(gl.domElement.dataset, { look: w.look.toFixed(3), tilt: w.tilt.toFixed(3), spot: `${w.spot.at.map((v) => v.toFixed(4))},${w.spot.feet.toFixed(4)}` }); // for tools/check_pages.mjs
+    tell(w, told, gl.domElement);
   });
   return null;
 }

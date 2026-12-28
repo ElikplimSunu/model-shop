@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { SAMPLES, wallsOf, type Building, type Point } from './building';
-import { floorAt, free, openPieces, placeOf, roomAt, stands, walk, wells, type Place, type Spot } from './walk';
+import { floorAt, follow, free, openPieces, placeOf, roomAt, stands, walk, wells, type Place, type Spot } from './walk';
 
 const clinic = JSON.parse(readFileSync('public/samples/clinic.json', 'utf8')) as Building;
 const name = (s: ReturnType<typeof roomAt>) => (s ? `${s.level} ${s.room.name}` : 'outside');
@@ -65,4 +65,24 @@ test('floors are open over the stairs, and only there', () => {
   expect(floorAt(place, [3, 3], 3.2)).toBe(3.2);
   expect(wells(clinic, 0)).toEqual([]);
   expect(wallsOf(clinic.levels[0]).length).toBeGreaterThan(4);
+});
+
+test('real steps with a headset on: they count where one can stand, a wall is not walked through but the view goes dark, and one may lean over a desk', () => {
+  const place = placeOf(clinic), all = stands(clinic, place), from = all.find((s) => s.room.name === 'Waiting room')!, wall = wallsOf(clinic.levels[0])[0];
+  const step = follow(place, from, [from.at[0] + 0.3, from.at[1]], 1.6);
+  expect(step).toEqual({ spot: { at: [from.at[0] + 0.3, from.at[1]], feet: from.feet }, blind: false });
+  // straight at the outside wall in small steps, through it, and back again
+  const [ax, ay] = wall.from, [bx, by] = wall.to, u: Point = [(bx - ax) / wall.length, (by - ay) / wall.length], n: Point = [-u[1], u[0]], s = (from.at[0] - ax) * u[0] + (from.at[1] - ay) * u[1], d = (from.at[0] - ax) * n[0] + (from.at[1] - ay) * n[1];
+  let spot: Spot = from, dark = 0;
+  const at = (k: number): Point => [ax + u[0] * s + n[0] * d * k, ay + u[1] * s + n[1] * d * k];
+  for (let k = 1; k > -0.5; k -= 0.02) { const now = follow(place, spot, at(k), 1.6); spot = now.spot; if (now.blind) dark++; expect(free(place, spot)).toBe(true); expect(Math.sign((spot.at[0] - ax) * n[0] + (spot.at[1] - ay) * n[1]), 'never on the other side of the wall').toBe(Math.sign(d)); }
+  expect(dark).toBeGreaterThan(5);
+  const back = follow(place, spot, at(0.5), 1.6);
+  expect(back.blind).toBe(false);
+  expect(Math.hypot(back.spot.at[0] - at(0.5)[0], back.spot.at[1] - at(0.5)[1])).toBeLessThan(0.01);
+  // a head over a desk is in nothing, though the person cannot stand there
+  const desk = clinic.levels[0].fixtures!.find((f) => f.kind === 'desk')!, by1 = all.filter((r) => r.level === 0).sort((p, q) => Math.hypot(p.at[0] - desk.at[0], p.at[1] - desk.at[1]) - Math.hypot(q.at[0] - desk.at[0], q.at[1] - desk.at[1]))[0];
+  const over = follow(place, by1, desk.at, 1.6);
+  expect(over.blind).toBe(false);
+  expect(free(place, over.spot)).toBe(true);
 });

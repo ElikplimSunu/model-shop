@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as playwright from 'playwright';
-import { free, placeOf } from '../lib/walk.ts';
+import { free, placeOf, sight, STEP } from '../lib/walk.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), STATIC = process.argv[2] === 'static', ONLY = process.argv[STATIC ? 3 : 2] ?? '', BROWSER = process.env.BROWSER || 'chromium';
 const read = (f) => readFileSync(path.join(ROOT, f));
@@ -318,6 +318,89 @@ const checks = [
     const spot = () => view.getAttribute('data-spot'), was = await spot();
     await button('Stop').click(); await find.waitFor();
     assert.equal(await spot(), was);
+  }, { still: false }),
+
+  () => check('a headset is put on: point and be there, walk, turn, go from room to room, and no wall is walked through', async (p, { button }) => {
+    // the headset is played by Meta's own stand-in for one (iwer): it moves a head and two hands, and draws on the page what the glasses would show
+    await p.goto(`${at}/buildings/`);
+    await button('Walk').waitFor(); await p.waitForTimeout(300);
+    assert.equal(await button('Enter VR').count(), 0, 'no headset, no button');
+    await p.addInitScript(String(read('node_modules/iwer/build/iwer.min.js')));
+    await p.addInitScript(() => {
+      window.vr = new IWER.XRDevice(IWER.metaQuest3); window.vr.installRuntime({ forceInstall: true });
+      window.draws = 0; // how many things are drawn: that is what a headset has to work for
+      for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) { const P = WebGL2RenderingContext.prototype, own = P[k]; P[k] = function (...a) { window.draws++; return own.apply(this, a); }; }
+      window.hand = (which, [x, y, z], turn, down) => { const c = window.vr.controllers[which], [a, b] = [-down / 2, turn / 2]; c.position.set(x, y, z); c.quaternion.set(Math.cos(b) * Math.sin(a), Math.sin(b) * Math.cos(a), -Math.sin(b) * Math.sin(a), Math.cos(b) * Math.cos(a)); }; // turned to the left, then down, in radians
+    });
+    await p.reload();
+    await p.getByRole('tab', { name: 'Numbers' }).click();
+    const clinic = JSON.parse(read('public/samples/clinic.json')), place = placeOf(clinic);
+    await numbers(p).fill(JSON.stringify(clinic));
+    await button('Walk').click();
+    await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: 'G01 Waiting room' });
+    const view = p.locator('canvas[data-spot]'), where = p.locator('.sizes [role=status]');
+    await where.getByText('G01 Waiting room').waitFor();
+    const now = async () => { const d = await view.evaluate((e) => ({ ...e.dataset })), [x, y, feet] = d.spot.split(',').map(Number); return { at: [x, y], feet, look: Number(d.look), vr: d.vr }; };
+    const frames = (n = 3) => p.evaluate((k) => new Promise((ok) => { const next = () => (k-- > 0 ? window.vr.activeSession.requestAnimationFrame(next) : ok()); next(); }), n);
+    const apart = (a, b) => Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]);
+    const start = await now();
+    await button('Enter VR').click();
+    await p.locator('canvas[data-vr="on"]').waitFor(); await frames();
+    const on = await now();
+    assert.ok(apart(on, start) < 0.01 && Math.abs(on.look - start.look) < 0.01, `it starts where one stood: ${JSON.stringify([start, on])}`);
+
+    // the hand is 1.2 m up and straight in front of the head, pointing 45 degrees down: 1.2 m ahead of it is the floor
+    const pull = async (which = 'right') => { await p.evaluate((w) => window.vr.controllers[w].updateButtonValue('trigger', 1), which); await frames(); await p.evaluate((w) => window.vr.controllers[w].updateButtonValue('trigger', 0), which); await frames(); };
+    await p.evaluate(() => window.hand('right', [0, 1.2, 0], 0, Math.PI / 4)); await frames(); await pull();
+    const went = await now(), far = apart(went, on), way = Math.atan2(went.at[1] - on.at[1], went.at[0] - on.at[0]);
+    assert.ok(Math.abs(far - 1.2) < 0.02 && Math.abs(Math.cos(way - on.look) - 1) < 0.001 && went.feet === on.feet && Math.abs(went.look - on.look) < 0.001, `1.2 m ahead: ${JSON.stringify([on, went])}`);
+    await p.evaluate(() => window.hand('right', [0, 1.2, 0], 0, -0.6)); await frames(); await pull();
+    assert.ok(apart(await now(), went) < 0.001, 'nobody jumps to the ceiling');
+
+    const draws = await p.evaluate(() => new Promise((ok) => { let k = 0, from; const next = () => { if (!k) from = window.draws; if (k++ === 10) ok((window.draws - from) / 10); else window.vr.activeSession.requestAnimationFrame(next); }; next(); }));
+    assert.ok(draws > 5 && draws < 120, `${draws} things drawn for each picture of the clinic`);
+
+    // turning goes in steps of 30 degrees, one for each push
+    const push = async (which, x, y, ms) => { await p.evaluate(([w, a, b]) => window.vr.controllers[w].updateAxes('thumbstick', a, b), [which, x, y]); if (ms) await p.waitForTimeout(ms); await frames(); };
+    await push('right', 1, 0, 400); await push('right', 0, 0);
+    const turned = await now();
+    assert.ok(Math.abs(went.look - turned.look - Math.PI / 6) < 0.001 && apart(turned, went) < 0.001, `one step to the right: ${went.look - turned.look}`);
+
+    // the left stick walks: straight on until something is in the way, and never into it
+    let last = turned;
+    await push('left', 0, -1);
+    for (let i = 0; i < 12; i++) { await p.waitForTimeout(200); const s = await now(); assert.ok(free(place, s), `walked into something at ${s.at}`); assert.ok(Math.abs(s.feet - last.feet) <= STEP * 3); last = s; }
+    await push('left', 0, 0);
+    assert.ok(apart(last, turned) > 0.4, `walked ${apart(last, turned)} m`);
+
+    // A is the next room, B the one before
+    const tap = async (b) => {
+      const was = await where.textContent();
+      await p.evaluate((n) => window.vr.controllers.right.updateButtonValue(n, 1), b); await frames(); await p.evaluate((n) => window.vr.controllers.right.updateButtonValue(n, 0), b); await frames();
+      await p.waitForFunction((w) => document.querySelector('.sizes [role=status]').textContent !== w, was, { timeout: 5000 });
+      return where.textContent();
+    };
+    const [one, two, again] = [await tap('a-button'), await tap('a-button'), await tap('b-button')];
+    assert.ok(one !== two && again === one, `from room to room and back: ${[one, two, again]}`);
+
+    // real steps: a small one counts, and in a wall it goes dark
+    const before = await now(), head = (x, z) => p.evaluate(([a, b]) => window.vr.position.set(a, 1.6, b), [x, z]);
+    await head(0, -0.3); await frames();
+    assert.ok(Math.abs(apart(await now(), before) - 0.3) < 0.01, 'a step of 30 cm');
+    const here = await now(), [near, a] = [0, 1, 2, 3].map((k) => [sight(place, here, here.look + (k * Math.PI) / 2, 30, 1.6), (k * Math.PI) / 2]).sort((p, q) => p[0] - q[0])[0]; // the wall that is nearest
+    for (let far = 0; far < near + 0.6; far += 0.3) { await head(-Math.sin(a) * far, -0.3 - Math.cos(a) * far); await frames(1); assert.ok(free(place, await now())); }
+    await frames();
+    assert.equal((await now()).vr, 'dark', 'a head in a wall sees nothing');
+    await push('left', 0, 1, 300); await push('left', 0, 0); // the stick brings one out of it
+    assert.equal((await now()).vr, 'on');
+
+    const end = await now();
+    await p.evaluate(() => window.vr.activeSession.end()); await p.locator('.view canvas[data-spot]:not([data-vr])').waitFor();
+    await p.waitForTimeout(200);
+    assert.ok(apart(await now(), end) < 0.01, 'without the headset one stands where one was');
+    await p.evaluate(() => { navigator.xr.requestSession = async () => { throw new Error('The headset is in use.'); }; });
+    await button('Enter VR').click();
+    await p.getByRole('alert').getByText('The headset did not start. The headset is in use.').waitFor();
   }, { still: false }),
 
   () => check('a walk by hand on a phone, and still views for those who ask for less motion', async (p, { button, tidy }) => {
