@@ -477,6 +477,37 @@ const checks = [
     await tidy('walking on a phone');
   }, { size: 'phone' }),
 
+  () => check('the 3D views are drawn when something changes, and rest when nothing does', async (p, { button }) => {
+    await p.addInitScript(() => {
+      window.strokes = 0;
+      for (const how of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) { const own = WebGL2RenderingContext.prototype[how]; WebGL2RenderingContext.prototype[how] = function (...to) { window.strokes++; return own.apply(this, to); }; }
+    });
+    const rests = () => p.waitForFunction(async () => { const n = window.strokes; await new Promise((r) => setTimeout(r, 1000)); return n > 0 && window.strokes === n; });
+    const redraws = async (what, act) => {
+      const n = await p.evaluate(() => window.strokes);
+      await act();
+      await p.waitForFunction((was) => window.strokes > was, n, { timeout: 30_000 }).catch(() => assert.fail(`nothing was drawn after: ${what}`));
+      await rests();
+    };
+    const drag = async () => { const r = await p.locator('.view canvas').boundingBox(), [x, y] = [r.x + r.width / 2, r.y + r.height / 3]; await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + 80, y + 10, { steps: 3 }); await p.mouse.up(); };
+    await p.goto(`${at}/buildings/`);
+    await button(/^Studio/).click(); await drawn(p); await rests(); // it has gone up, and the cursors have left
+    await redraws('a drag', drag);
+    await redraws('the roof off', () => button('Lift roof').click());
+    await redraws('another building', () => button(/^Two-bedroom bungalow/).click());
+    await redraws('walking', () => button('Walk').click());
+    await redraws('a step', () => p.keyboard.press('ArrowUp', { delay: 500 }));
+    await redraws('back outside', () => button('3D').click());
+    await redraws('the plan and back', async () => { await button('Plan').click(); await button('3D').click(); });
+    await p.goto(`${at}/objects/`);
+    await button('Open the sample mug').click(); await p.locator('.log li').waitFor(); await drawn(p); await rests();
+    await redraws('the wireframe', () => button('Wireframe').click());
+    await redraws('a drag of the mug', drag);
+    await button('Turntable').click();
+    for (let i = 0; i < 3; i++) { const n = await p.evaluate(() => window.strokes); await p.waitForFunction((was) => window.strokes > was, n); } // it goes on turning
+    await button('Turntable').click(); await rests();
+  }, { still: false }),
+
   () => check('the examples stand in the viewer, and changed numbers change the building', async (p, { button }) => {
     await p.goto(`${at}/buildings/`);
     const list = p.locator('aside.left [aria-pressed]').filter({ hasNotText: 'sample drawing' }), n = await list.count(), seen = new Set();
@@ -631,7 +662,7 @@ const checks = [
     await button('Open the sample mug').click();
     await p.locator('.log li').waitFor();
     await drawn(p);
-    for (const b of ['Turntable', 'Wireframe', 'Reset view']) await button(b).click();
+    for (const b of ['Turntable', 'Turntable', 'Wireframe', 'Wireframe', 'Reset view']) await button(b).click(); // on and off again: without a graphics card each picture of the wires takes seconds
     await tidy('a model in the viewer');
     const side = (n) => p.getByRole('textbox', { name: n, exact: true }), sizes = async () => Promise.all(['Width', 'Depth', 'Height'].map((n) => side(n).inputValue()));
     await p.getByText('width, depth, height as proportions').waitFor(); // a model from a photo has no size of its own

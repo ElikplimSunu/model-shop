@@ -9,7 +9,7 @@ import type { Change } from '@/lib/compare';
 import type { Extra, Kind } from '@/lib/ifc';
 import FloorPlan, { keyOf, titleOf, type Picked } from './FloorPlan';
 import { areaOf, matsOf, objectOf, Solid, Whole } from './Solids';
-import { In3D, pointers, Studio, useCan3D, useDark } from './ModelViewer';
+import { AtRest, In3D, pointers, Studio, useCan3D, useDark } from './ModelViewer';
 import { go, newWay, InRoom, Pad, Rooms, useFull, useMouse, useStill, Walker, Where } from './Walk';
 import { Aim, Find, FloorMap, Trail, useTrip } from './Finding';
 import { Finishes, Surfaces, surfacesFor } from './Surfaces';
@@ -103,9 +103,10 @@ function Crew({ run, name, late, onDone, children }: { run: string; name: string
   const crew = useRef<(THREE.Group | null)[]>([]);
   const look = useRef<(HTMLDivElement | null)[]>([]); // drei's Html ignores a hidden parent, so the cursors fade by style
   const state = useRef({ run: '', t: 0, done: true, jobs: [] as { obj: THREE.Object3D; at: THREE.Vector3 }[][], home: [] as THREE.Vector3[], built: [] as number[] });
-  useFrame(({ gl }, dt) => {
+  useFrame(({ gl, invalidate }, dt) => {
     const g = group.current, s = state.current;
     if (!g) return;
+    if (s.run !== run || !s.done) invalidate(); // pieces come and cursors move without React
     if (s.run !== run) { // a new building: hide it all, share it out, and start
       s.run = run; s.t = 0;
       s.done = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -383,6 +384,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
         {!walk && parts.length > 0 && <Sizes labels={labels} edge={edge} top={Math.min(e.height, shown.roof?.eaves ?? Infinity)} />}
         <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={Math.PI / 2 - 0.02} />
         <Fit b={b} also={captured} own={model} />{/* after the controls: its effect needs them registered (effects run in tree order) */}
+        <AtRest />
       </Canvas>
       </In3D>
       </div>
