@@ -202,13 +202,13 @@ def cover(walls, others):
     lost = []
     for a, z in walls:
         n = max(1, int(math.dist(a, z) / 0.1))
-        pts = [(a[0] + (z[0] - a[0]) * i / n, a[1] + (z[1] - a[1]) * i / n) for i in range(n + 1)]
-        on = [near.distance(LineString([p, p])) < 1e-9 for p in pts]
+        at = lambda i: (a[0] + (z[0] - a[0]) * i / n, a[1] + (z[1] - a[1]) * i / n)
+        on = [near.distance(LineString([at(i)] * 2)) < 1e-9 for i in range(n + 1)]
         hit += sum(on); total += len(on)
-        for ok, run in groupby(zip(on, pts), lambda q: q[0]):
-            run = [p for _, p in run]
-            if not ok and len(run) > 1:
-                lost.append((run[0], run[-1]))
+        for ok, run in groupby(range(n + 1), on.__getitem__):
+            run = list(run)
+            if not ok and len(run) > 1: # it ends halfway to the next point that is there
+                lost.append((at(max(0, run[0] - 0.5)), at(min(n, run[-1] + 0.5))))
     return hit, total, lost
 
 

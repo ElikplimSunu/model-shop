@@ -74,9 +74,11 @@ export default function HowItWorks() {
           says little about another building. The no-AI way still takes some desks, ramps and wall finishes for walls. Claude
           has been scored on two floors only, of one office building, and the answers were first drafted with Claude&apos;s
           help, which may flatter it. Drawings from three other offices were
-          tried since, all of public buildings, and none could be read at first. Mended, the no-AI way scores 0.89 and 0.90
-          on the two floors of a clinic, and 0.26 and 0.76 on a building whose drawings are only pictures. Of five old
+          tried since, all of public buildings, and none could be read at first. Mended, the no-AI way scores 0.90 and 0.91
+          on the two floors of a clinic, and 0.26 and 0.81 on a building whose drawings are only pictures. Of five old
           buildings drawn by hand and scanned, it found a floor on one at first. Mended, it scores between 0.47 and 0.81 on them.
+          On three floors of a large university building, held against the digital model its designers made, its walls score
+          0.92 to 0.93 and its doors 0.93 to 0.94.
         </p>
         <p>
           Every part of a reading is marked sure or to check. On those 12 floors, read with no AI, 96% of the parts marked sure
