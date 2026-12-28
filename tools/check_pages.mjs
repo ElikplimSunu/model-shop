@@ -439,6 +439,7 @@ const checks = [
     await p.getByRole('tab', { name: 'Rooms' }).click();
     await p.locator('.rooms').getByRole('button', { name: /Kitchen/ }).click();
     await p.getByRole('group', { name: 'Surfaces of 207 Kitchen' }).waitFor();
+    await p.waitForTimeout(400); // on a phone the page then moves to the view, and a click just then would miss
     await p.getByRole('checkbox', { name: 'For all kitchens' }).uncheck();
     await side('Walls').selectOption({ label: 'Brick' });
     await tidy('surfaces on the plan', '.view');
