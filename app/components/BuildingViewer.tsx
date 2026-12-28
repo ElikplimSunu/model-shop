@@ -9,7 +9,7 @@ import type { Change } from '@/lib/compare';
 import type { Extra, Kind } from '@/lib/ifc';
 import FloorPlan, { keyOf, titleOf, type Picked } from './FloorPlan';
 import { In3D, pointers, Studio, useCan3D, useDark } from './ModelViewer';
-import { Pad, Rooms, startAt, useStill, Walker, Where, type Way } from './Walk';
+import { go, newWay, Pad, Rooms, useFull, useMouse, useStill, Walker, Where } from './Walk';
 import { Captured, TapeLine } from './Captured';
 import { lengthOf, type Held, type Tape } from './Captures';
 import SheetView, { nextAfter, type Tool } from './SheetView';
@@ -21,7 +21,7 @@ import { doubtOf } from '@/lib/outlines';
 import { tablesOf } from '@/lib/quantities';
 import { roomsOf, type Rule } from '@/lib/rooms';
 import { STATIC } from '@/lib/site';
-import { openPieces, placeOf, roomAt, stands, type Spot } from '@/lib/walk';
+import { openPieces, placeOf, roomAt, stands } from '@/lib/walk';
 import { solidOf, startIn, together } from '@/lib/capture';
 import type { Codes } from '@/lib/codes';
 import { workbook } from '@/lib/xlsx';
@@ -263,15 +263,15 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
   const shownLevels = Math.max(1, b.levels.length - hidden);
   const shown = useMemo(() => ({ ...b, levels: b.levels.slice(0, shownLevels) }), [b, shownLevels]);
   // walking: from inside, at eye height, with every floor and the roof in place
-  const [walking, setWalking] = useState(false), walk = walking && plan === null, still = useStill(), way = useRef<Way>(null!);
-  const [spot, setSpot] = useState<Spot | null>(null);
+  const [walking, setWalking] = useState(false), walk = walking && plan === null, still = useStill(), way = useRef(newWay());
+  const stage = useRef<HTMLDivElement>(null), [full, fill] = useFull(stage, walk), mouse = useMouse();
   const { model, tape, setTape } = real, captured = useMemo(() => real.all.filter((h) => h.shown), [real.all]);
   const worldOf = () => { // what one walks in: the model, the captures, or both
     const own = placeOf(b), solid = captured.map(firm);
     return { place: solid.length ? together(model ? own : null, solid.flat()) : own, all: model || !solid.length ? stands(b, own) : [], solid };
   };
   const inside = useMemo(() => (walk ? worldOf() : null), [b, walk, captured, model]); // eslint-disable-line react-hooks/exhaustive-deps -- worldOf reads just these
-  const stand = (s: Parameters<typeof startAt>[0]) => { way.current = startAt(s); setSpot(way.current.spot); setIfc(null); setTool(null); setTape(null); setWalking(true); setPlan(null); };
+  const stand = (s: Parameters<typeof go>[1]) => { go(way.current, s); setIfc(null); setTool(null); setTape(null); setWalking(true); setPlan(null); };
   const walkIn = (id: number) => {
     const i = captured.findIndex((h) => h.id === id), world = i < 0 ? null : worldOf(), start = world && startIn(world.solid[i], captured[i].lie, world.place);
     if (start) stand(start); else setIfc('There is no floor in this capture that one could stand on.');
@@ -282,6 +282,10 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
     const all = stands(b, placeOf(b)), start = all.find((s) => s.level === plan && keyOf(s.room) === picked?.at) ?? all.filter((s) => s.level === (plan ?? all[0].level)).sort((a, z) => z.room.area - a.room.area)[0] ?? all[0];
     if (!start) { setIfc('There is no closed room to stand in.'); return; }
     stand(start);
+  };
+  const hop = (by: number) => { // the next room in the list, or the one before
+    const { all } = inside!, i = all.indexOf(roomAt(all, way.current.spot)!);
+    if (all.length) go(way.current, all[(Math.max(i, by < 0 ? 0 : -1) + by + all.length) % all.length]);
   };
   const parts = useMemo(() => (!model && captured.length ? [] : walk ? openPieces(b, true) : openPieces(shown, true).filter((p) => roof || !p.roof)), [b, walk, shown, roof, model, captured.length]);
   // a default look (light render outside, white inside, tinted glass, dark aluminium frames), with the building's own colours where its drawings name them
@@ -340,9 +344,12 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
     }
   };
 
+  const where = inside && <Where b={b} all={inside.all} wayRef={way} still={still} capture={(at) => captured.find((h) => within(h, at))?.name} />;
+  const rooms = inside && <Rooms b={b} all={inside.all} wayRef={way} onGo={(s) => go(way.current, s)} more={captured} onMore={walkIn} />;
+
   return (
     <section className="view" aria-label={plan === null ? '3D view of the building' : 'Floor plan'}>
-      <div className="stage">
+      <div className="stage" ref={stage} data-full={full || undefined}>
       {onSheet ? <SheetView key={plan} b={b} level={plan!} src={reading!.src(sheet.picture)} zoom={zoom} part={part} setPart={reading!.setPart} tool={tool} setTool={setTool} onEdit={reading!.onEdit} />
         : plan !== null && <FloorPlan b={b} level={plan} rule={rule} picked={picked} onPick={setPicked} zoom={zoom} part={part} onPart={reading?.setPart} changes={comparing?.changes} change={comparing?.on} dots={comparing?.level === plan ? comparing?.dots : undefined} />}
       <div className="solid" inert={plan !== null}>{/* kept under the plan, at rest, so the camera stays where it was */}
@@ -372,7 +379,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
         </group>
         {captured.map((h) => <Captured key={h.id} h={h} cut={!roof && !walk} onPoint={tape ? (at) => mark3D(at, h.id) : null} />)}
         {tape && <TapeLine tape={tape} />}
-        {walk && inside && <Walker wayRef={way} place={inside.place} still={still} onMove={setSpot} />}
+        {walk && inside && <Walker wayRef={way} place={inside.place} still={still} busy={!!tape} onRoom={hop} onOut={() => (full ? fill(false) : setWalking(false))} onFull={() => fill(!full)} />}
         {part && part.level < shownLevels && <Picked3D b={b} part={part} />}
         {!walk && parts.length > 0 && <Sizes labels={labels} edge={edge} top={Math.min(e.height, shown.roof?.eaves ?? Infinity)} />}
         <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={Math.PI / 2 - 0.02} />
@@ -380,12 +387,18 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
       </Canvas>
       </In3D>
       </div>
-      {walk && inside && <Pad wayRef={way} place={inside.place} still={still} />}
+      {walk && inside && !mouse && <Pad wayRef={way} place={inside.place} still={still} />}
+      {full && inside && (
+        <div className="viewbar hud">
+          {where}
+          {!mouse && <>{rooms}<button type="button" onClick={() => fill(false)}>Leave full screen</button></>}
+        </div>
+      )}
       </div>
 
       {tape && plan === null ? (
         <p className="sizes" role="status">{long === null ? <><b>Measure:</b> click {tape.ends.length ? 'the second point' : 'two points, on the model or on a capture'}.</> : <><b className="num">{long.toFixed(2)} m</b> between the two points: <span className="num">{Math.hypot(tape.ends[1][0] - tape.ends[0][0], tape.ends[1][1] - tape.ends[0][1]).toFixed(2)} m</span> along the floor, <span className="num">{Math.abs(tape.ends[1][2] - tape.ends[0][2]).toFixed(2)} m</span> in height. Click again for another.</>}</p>
-      ) : walk && inside && spot ? <Where b={b} all={inside.all} spot={spot} still={still} capture={captured.find((h) => within(h, spot.at))?.name} /> : here && size ? (
+      ) : walk && inside ? where : here && size ? (
         <p className="sizes" role="status"><b>{nameOf(b.levels[here.level], here)}, <span className="num">{size.length.toFixed(2)} m</span></b>{plan === null && ` on ${b.levels[here.level].name}`}. {((mark?.sure === false && !mark.checked) || loose(b.levels[here.level], here)) && <><mark>To check</mark> </>}{why(b.levels[here.level], here)}{here.kind === 'opening' && ` ${heightOf(b.levels[here.level].openings![here.i]).replace(/^./, (c) => c.toUpperCase())}`}</p>
       ) : onSheet && tool ? (
         <p className="sizes" role="status">{TOOLS[tool]}</p>
@@ -438,7 +451,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
           </span>
         )}
         {plan !== null && !onSheet && <North value={b.north ?? 0} onSet={onNorth} />}
-        {walk && inside && spot && <Rooms b={b} all={inside.all} here={roomAt(inside.all, spot)} onGo={(s) => { way.current = startAt(s); setSpot(way.current.spot); }} more={captured} onMore={walkIn} />}
+        {walk && inside && <>{!full && rooms}<button type="button" title="The view over the whole screen. The F key does the same." onClick={() => fill(true)}>Full screen</button></>}
         {plan === null && can3D && !walk && b.levels.length > 1 && (
           <label className="field">Show
             <select value={shownLevels} onChange={(ev) => setHidden(b.levels.length - Number(ev.target.value))}>
