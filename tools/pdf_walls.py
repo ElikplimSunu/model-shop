@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["numpy"]
+# dependencies = ["numpy==2.5.5"]
 # ///
 """Walls from a CAD PDF's own lines, for tools/read_drawing.py (free: no Claude call).
 

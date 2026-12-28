@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["ezdxf==1.4.5", "shapely==2.2.0"]
+# dependencies = ["ezdxf==1.4.5", "shapely==2.2.0", "numpy==2.5.5"]
 # ///
 """Checks the room outline files (lib/outlines.ts) with programs that are not ours. Free, no network once uv has the packages:
 

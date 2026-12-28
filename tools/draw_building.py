@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["ezdxf==1.4.5", "reportlab==5.1.0", "shapely==2.2.0"]
+# dependencies = ["ezdxf==1.4.5", "reportlab==5.1.0", "shapely==2.2.0", "numpy==2.5.5"]
 # ///
 """Draws a Model Shop building as a CAD-style PDF drawing set: the reader's job backwards.
 
