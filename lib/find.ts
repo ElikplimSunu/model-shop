@@ -3,7 +3,7 @@
 import { leavesOf, partsOf, pointOn, straights, wallsOf, type Building, type Point } from './building.ts';
 import { floorsOf, heightOf, markOf, nameOf, type Part } from './edit.ts';
 import { holds, type Room } from './rooms.ts';
-import { floorAt, free, STEP, type Box, type Place, type Spot, type Stand } from './walk.ts';
+import { floorAt, free, over, STEP, walk, type Box, type Place, type Spot, type Stand } from './walk.ts';
 
 export type Eye = { at: Point; up: number; look: number; tilt: number }; // radians: anticlockwise from the plan's right, and up from level
 type Sight = Box & { level: number; part?: Part; thing?: string };
@@ -40,7 +40,7 @@ export function sightsOf(b: Building): Sight[] {
 }
 
 /** How far along a look a box is met, or null. One that the eye is in is looked through. */
-function meets(b: Sight, [x, y]: Point, z: number, [dx, dy, dz]: [number, number, number]): number | null {
+function meets(b: Box, [x, y]: Point, z: number, [dx, dy, dz]: [number, number, number]): number | null {
   let [near, far] = [1e-6, Infinity];
   const [px, py] = [x - b.c[0], y - b.c[1]];
   for (const [p, d, lo, hi] of [[px * b.u[0] + py * b.u[1], dx * b.u[0] + dy * b.u[1], -b.half[0], b.half[0]], [py * b.u[0] - px * b.u[1], dy * b.u[0] - dx * b.u[1], -b.half[1], b.half[1]], [z, dz, b.low, b.top]]) {
@@ -72,6 +72,23 @@ export function seen(b: Building, sights: Sight[], eye: Eye, rooms: Room[][]): S
   const o = on.openings![part.i], sides = [1, -1].map((k) => pointOn(w, o.at + o.width / 2, k * (t / 2 + 0.15))).sort((p, q) => Math.hypot(q[0] - eye.at[0], q[1] - eye.at[1]) - Math.hypot(p[0] - eye.at[0], p[1] - eye.at[1])); // the far side first
   const to = o.kind === 'window' ? null : room(sides[0], part.level);
   return { name: `${nameOf(on, part)}${to ? ` to ${called(to)}` : o.kind !== 'window' && w.exterior && room(sides[1], part.level) ? ' to the outside' : ''}`, size: `${m(o.width)} wide, ${heightOf(o).replace(/\.$/, '')}`, doubt, level: part.level, part, far };
+}
+
+/**
+ * Where someone who points at the floor would stand: on the first thing their line meets, if that is a floor, a stair or a landing and there
+ * is room for them. No spot where it meets a wall, a window or furniture. `far` is how far the line goes until it meets something.
+ */
+export function landing(place: Place, at: Point, up: number, d: [number, number, number], feet: number, most = 14): { spot: Spot | null; far: number } {
+  let far = most, on: { top: number; box?: Box } | null = null;
+  for (const b of place.boxes) { const t = meets(b, at, up, d); if (t !== null && t < far) { far = t; on = { top: b.top, box: b }; } }
+  for (const f of place.flats) {
+    const t = (f.top - up) / d[2];
+    if (t > 1e-6 && t < far && over([at[0] + d[0] * t, at[1] + d[1] * t], f)) { far = t; on = d[2] < 0 ? { top: f.top } : null; } // from below it is a ceiling
+  }
+  const p: Point = [at[0] + d[0] * far, at[1] + d[1] * far];
+  if (!on || (on.box && (on.top - (up + d[2] * far) > STEP || !(on.box.step || Math.abs(on.top - feet) <= STEP)))) return { spot: null, far }; // the side of something high, or the top of a table
+  const spot = walk(place, { at: p, feet: on.top }, [0, 0]); // who points close to a wall stands beside it, not in it
+  return { spot: free(place, spot) && Math.hypot(spot.at[0] - p[0], spot.at[1] - p[1]) < 0.4 ? spot : null, far };
 }
 
 /** A place one can ask for, with every spot that will do: any of five toilets, or either side of a door. */

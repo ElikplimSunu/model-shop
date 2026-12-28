@@ -8,9 +8,11 @@ import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import type { Change } from '@/lib/compare';
 import type { Extra, Kind } from '@/lib/ifc';
 import FloorPlan, { keyOf, titleOf, type Picked } from './FloorPlan';
+import { areaOf, matsOf, objectOf, Solid, Whole } from './Solids';
 import { In3D, pointers, Studio, useCan3D, useDark } from './ModelViewer';
 import { go, newWay, Pad, Rooms, useFull, useMouse, useStill, Walker, Where } from './Walk';
 import { Aim, Find, FloorMap, Trail, useTrip } from './Finding';
+import { Headset, putOn, useHeadset } from './Headset';
 import { Captured, TapeLine } from './Captured';
 import { lengthOf, type Held, type Tape } from './Captures';
 import SheetView, { nextAfter, type Tool } from './SheetView';
@@ -31,42 +33,9 @@ import { download, type FileKind, slug } from '@/lib/save';
 
 type Controls = ComponentRef<typeof OrbitControls>;
 
-/** A piece with sloping sides: each flat face its own fan of triangles, so its edges stay sharp. */
-function Solid({ p, mat }: { p: Extract<Piece, { kind: 'solid' }>; mat: THREE.Material }) {
-  const geo = useMemo(() => {
-    const flat = (f: number[]) => { // a face may have a corner that points inwards, so it is cut into triangles as it lies, seen along the axis it faces most
-      const at = f.map((i) => p.points[i]), n = at.reduce((s, a, i) => { const z = at[(i + 1) % at.length]; return [s[0] + a[1] * z[2] - a[2] * z[1], s[1] + a[2] * z[0] - a[0] * z[2], s[2] + a[0] * z[1] - a[1] * z[0]]; }, [0, 0, 0]), k = n.map(Math.abs).indexOf(Math.max(...n.map(Math.abs))), [u, v] = [(k + 1) % 3, (k + 2) % 3];
-      return THREE.ShapeUtils.triangulateShape(at.map((a) => new THREE.Vector2(a[u], n[k] > 0 ? a[v] : -a[v])), []).flatMap((t) => t.map((i) => f[i]));
-    };
-    const g = new THREE.BufferGeometry(), at = p.faces.flatMap(flat).flatMap((i) => { const [x, y, z] = p.points[i]; return [x, z, -y]; });
-    g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
-    g.computeVertexNormals();
-    return g;
-  }, [p]);
-  useEffect(() => () => geo.dispose(), [geo]);
-  return <mesh geometry={geo} material={mat} castShadow receiveShadow />;
-}
-
-function Slab({ p, mat }: { p: Extract<Piece, { kind: 'slab' }>; mat: THREE.Material }) {
-  const geo = useMemo(() => {
-    const v = (pts: [number, number][]) => pts.map(([x, y]) => new THREE.Vector2(x, y));
-    const shape = new THREE.Shape(v(p.outline));
-    shape.holes = (p.holes ?? []).map((h) => new THREE.Path(v(h)));
-    return new THREE.ExtrudeGeometry(shape, { depth: p.thickness, bevelEnabled: false });
-  }, [p.outline, p.holes, p.thickness]);
-  useEffect(() => () => geo.dispose(), [geo]);
-  // the shape is drawn in plan (x, y); turning it -90 degrees about x puts plan y on -z and extrudes upward
-  return <mesh geometry={geo} material={mat} position={[0, p.y, 0]} rotation={[-Math.PI / 2, 0, 0]} castShadow receiveShadow />;
-}
-
 /** One piece of ground: catches shadows, and when floors lie below ground, shows the earth see-through over them. */
 function Ground({ g, earth, dark }: { g: ReturnType<typeof grounds>[number]; earth: boolean; dark: boolean }) {
-  const geo = useMemo(() => {
-    const v = (pts: [number, number][]) => pts.map(([x, y]) => new THREE.Vector2(x, y));
-    const shape = new THREE.Shape(v(g.outline));
-    shape.holes = g.holes.map((h) => new THREE.Path(v(h)));
-    return new THREE.ShapeGeometry(shape);
-  }, [g]);
+  const geo = useMemo(() => new THREE.ShapeGeometry(areaOf(g.outline, g.holes)), [g]);
   useEffect(() => () => geo.dispose(), [geo]);
   return (
     <group position={[0, g.y, 0]} rotation={[-Math.PI / 2, 0, 0]}>{/* plan y onto -z, like the slabs */}
@@ -99,6 +68,13 @@ function Sun({ e }: { e: ReturnType<typeof extents> }) {
   );
 }
 
+/** Nothing moves in the building while someone walks in it: its shadows are worked out once, and not again for every picture. */
+function Shade({ of: [parts, captured] }: { of: [Piece[], Held[]] }) {
+  const get = useThree((s) => s.get);
+  useEffect(() => { const { shadowMap } = get().gl; shadowMap.autoUpdate = false; shadowMap.needsUpdate = true; return () => { shadowMap.autoUpdate = true; }; }, [get, parts, captured]);
+  return null;
+}
+
 const CREW = ['var(--accent)', '#3b82c4', '#3a9a6a', '#d08a1e', '#8a5cc4']; // the site's own colour, plus four
 const BUILD = 3; // seconds to put up a building, whatever its size
 
@@ -113,7 +89,7 @@ function Crew({ run, name, children }: { run: string; name: string; children: Re
   const crew = useRef<(THREE.Group | null)[]>([]);
   const look = useRef<(HTMLDivElement | null)[]>([]); // drei's Html ignores a hidden parent, so the cursors fade by style
   const state = useRef({ run: '', t: 0, done: true, jobs: [] as { obj: THREE.Object3D; at: THREE.Vector3 }[][], home: [] as THREE.Vector3[], built: [] as number[] });
-  useFrame((_, dt) => {
+  useFrame(({ gl }, dt) => {
     const g = group.current, s = state.current;
     if (!g) return;
     if (s.run !== run) { // a new building: hide it all, share it out, and start
@@ -139,6 +115,7 @@ function Crew({ run, name, children }: { run: string; name: string; children: Re
     s.jobs.forEach((job, k) => { // every cursor works through its own slice at the same pace
       const next = Math.ceil(job.length * f), c = crew.current[k];
       for (let i = s.built[k]; i < next; i++) job[i].obj.visible = true;
+      if (next > s.built[k]) gl.shadowMap.needsUpdate = true;
       if (c && next > s.built[k]) c.userData.to = job[next - 1].at;
       s.built[k] = next;
     });
@@ -246,7 +223,7 @@ const TOOLS = { wall: 'Drag from one end of the wall to the other. It jumps to w
 
 /** Captures of the real building in this view, whether the model is shown with them, and the tape that measures both. */
 export type Real = { all: Held[]; model: boolean; tape: Tape | null; setTape: Dispatch<SetStateAction<Tape | null>> };
-export type Hands = { walkIn: (capture: number) => void; walkTo: (name: string) => { ok: boolean; reason?: string; to?: string; floor?: string; metres?: number } };
+export type Hands = { walkIn: (capture: number) => unknown; walkTo: (name: string) => { ok: boolean; reason?: string; to?: string; floor?: string; metres?: number } };
 
 export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, comparing, onNorth, without = [], schema = 'IFC2X3', codes = null }: { ref?: Ref<Hands>; real: Real; b: Building; without?: Extra[]; schema?: Kind; codes?: Codes | null;  reading: Reading | null; comparing?: { changes: Change[]; on?: Change; dots?: Point[]; level?: number } | null; onNorth: (degrees: number) => void } & Look & Above) {
   const [tool, setTool] = useState<Tool>(null);
@@ -260,7 +237,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
   const doubt = room && doubtOf(b, b.levels[plan!], room);
   const dark = useDark(), can3D = useCan3D();
   const controls = useRef<Controls>(null);
-  const scene = useRef<THREE.Scene>(null);
+  const gl = useRef<THREE.WebGLRenderer>(null);
   const [ifc, setIfc] = useState<string | null>(null); // the IFC download: 'busy', or why it failed
   const shownLevels = Math.max(1, b.levels.length - hidden);
   const shown = useMemo(() => ({ ...b, levels: b.levels.slice(0, shownLevels) }), [b, shownLevels]);
@@ -278,12 +255,20 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
   const walkIn = (id: number) => {
     const i = captured.findIndex((h) => h.id === id), world = i < 0 ? null : worldOf(), start = world && startIn(world.solid[i], captured[i].lie, world.place);
     if (start) stand(start); else setIfc('There is no floor in this capture that one could stand on.');
+    return !!start;
   };
   const enter = () => {
     if (!model && captured.length) return walkIn(captured[0].id);
     const all = stands(b, placeOf(b)), start = all.find((s) => s.level === plan && keyOf(s.room) === picked?.at) ?? all.filter((s) => s.level === (plan ?? all[0].level)).sort((a, z) => z.room.area - a.room.area)[0] ?? all[0];
-    if (!start) { setIfc('There is no closed room to stand in.'); return; }
+    if (!start) { setIfc('There is no closed room to stand in.'); return false; }
     stand(start);
+    return true;
+  };
+  const headset = useHeadset();
+  const wear = async () => { // the same walk, in the headset that this browser runs in or is wired to
+    if (!walk && !enter()) return;
+    setIfc(null);
+    try { await putOn(gl.current!); } catch (e) { setIfc(`The headset did not start. ${e instanceof Error ? e.message : ''}`.trim()); }
   };
   const walkTo: Hands['walkTo'] = (name) => { // for the assistant: into the building if need be, and shown the way
     if (!can3D) return { ok: false, reason: 'This browser has no 3D view, so nobody can walk in it.' };
@@ -299,23 +284,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
     if (all.length) go(way.current, all[(Math.max(i, by < 0 ? 0 : -1) + by + all.length) % all.length]);
   };
   const parts = useMemo(() => (!model && captured.length ? [] : walk ? openPieces(b, true) : openPieces(shown, true).filter((p) => roof || !p.roof)), [b, walk, shown, roof, model, captured.length]);
-  // a default look (light render outside, white inside, tinted glass, dark aluminium frames), with the building's own colours where its drawings name them
-  const colors = JSON.stringify(b.colors ?? {});
-  const mats = useMemo(() => {
-    const c = JSON.parse(colors) as NonNullable<Building['colors']>;
-    const std = (color: string, roughness: number, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
-    return {
-      outside: std(c.outside ?? '#d6d1c7', 0.9),
-      inside: std(c.inside ?? '#f1eee8', 0.85),
-      slab: std('#a8a39a', 0.9), roof: std('#8a5a48', 0.85),
-      glass: new THREE.MeshStandardMaterial({ color: c.glass ?? '#4f6b7d', roughness: 0.04, metalness: 0.35, transparent: true, opacity: 0.6, envMapIntensity: 1.4 }),
-      frame: std(c.frame ?? '#3b3f44', 0.45, 0.6),
-      // ponytail: fittings share six fixed materials; per-item colours when a drawing gives them
-      wood: std('#b08a5e', 0.7), fabric: std('#3f444c', 0.95), porcelain: std('#f7f6f2', 0.25), steel: std('#b7bcc2', 0.35, 0.7),
-      stone: std('#cfcac0', 0.8), plant: std('#4d7a45', 0.9),
-    };
-  }, [colors]);
-  const matOf = (p: Exclude<Piece, { kind: 'slab' | 'solid' }>) => p.kind === 'thing' ? mats[p.mat ?? 'wood'] : p.kind === 'glass' ? mats.glass : p.kind === 'frame' ? mats.frame : p.exterior ? mats.outside : mats.inside;
+  const colors = JSON.stringify(b.colors ?? {}), mats = useMemo(() => matsOf(JSON.parse(colors)), [colors]);
   useEffect(() => () => Object.values(mats).forEach((m) => m.dispose()), [mats]);
   const e = extents(b);
   const sun = sunFor(e);
@@ -338,9 +307,8 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
   const long = tape && lengthOf(tape);
   const save = (what: Parameters<typeof download>[0], ext: FileKind) => download(what, slug(b.name), ext);
   const saveScene = () => {
-    const building = scene.current?.getObjectByName(b.name);
-    if (!building) return;
-    new GLTFExporter().parse(building, (out) => save([out as ArrayBuffer], 'glb'), () => {}, { binary: true, onlyVisible: false }); // pieces the crew has not put up yet belong in the file too
+    const done = objectOf(parts, mats, b.name), empty = () => done.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+    new GLTFExporter().parse(done, (out) => { save([out as ArrayBuffer], 'glb'); empty(); }, empty, { binary: true });
   };
   // the IFC is written on the server from the numbers (tools/to_ifc.py), not from the 3D scene
   const downloadIfc = async () => {
@@ -367,7 +335,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
       <div className="solid" inert={plan !== null}>{/* kept under the plan, at rest, so the camera stays where it was */}
       <In3D instead={<><p>The plan, the rooms and the other downloads work as usual.</p><button type="button" className="second" onClick={() => setPlan(0)}>Show the plan</button></>}>
       <Canvas events={pointers} frameloop={plan === null ? 'always' : 'never'} dpr={[1, 2]} shadows camera={{ fov: 35, position: [20, 15, 20] }} raycaster={RAYS}
-        onCreated={({ gl, scene: sc }) => { gl.toneMapping = THREE.NeutralToneMapping; scene.current = sc; }}>
+        onCreated={(s) => { s.gl.toneMapping = THREE.NeutralToneMapping; gl.current = s.gl; }}>
         <Studio />
         {walk && <hemisphereLight args={['#ffffff', '#cfc9bf', 1.1]} />}{/* a roof keeps the sun out: some light of its own, as from lamps */}
         <Sun key={sun.reach} e={e} />{/* new light per size: three sets a directional shadow's area only when its shadow map is first made */}
@@ -381,17 +349,14 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
           reading.setPart(partAt(b, [ev.point.x, -ev.point.z], ev.point.y));
         } : undefined}>
         <Crew run={`${b.name}|${b.levels.length}`} name={b.name}>{/* puts a new building up piece by piece */}
-          {parts.map((p, i) => p.kind === 'slab'
-            ? <Slab key={i} p={p} mat={mats.slab} />
-            : p.kind === 'solid' ? <Solid key={i} p={p} mat={p.of === 'wall' ? mats.outside : mats.roof} />
-            : <mesh key={i} material={matOf(p)} position={p.center} rotation={[0, p.rotY, 0]} castShadow={p.kind !== 'glass'} receiveShadow>
-                <boxGeometry args={p.size} />
-              </mesh>)}
+          {walk ? <Whole parts={parts} mats={mats} /> : parts.map((p, i) => <Solid key={i} p={p} mats={mats} />)}
         </Crew>
         </group>
         {captured.map((h) => <Captured key={h.id} h={h} cut={!roof && !walk} onPoint={tape ? (at) => mark3D(at, h.id) : null} />)}
         {tape && <TapeLine tape={tape} />}
         {walk && inside && <Walker wayRef={way} place={inside.place} still={still} busy={!!tape} onRoom={hop} onOut={() => (full ? fill(false) : setWalking(false))} onFull={() => fill(!full)} />}
+        {walk && inside && <Headset b={b} wayRef={way} place={inside.place} all={inside.all} still={still} onRoom={hop} />}
+        {walk && <Shade of={[parts, captured]} />}
         {walk && trip?.way && !trip.there && <Trail way={trip.way} wayRef={way} />}
         {part && part.level < shownLevels && <Picked3D b={b} part={part} />}
         {!walk && parts.length > 0 && <Sizes labels={labels} edge={edge} top={Math.min(e.height, shown.roof?.eaves ?? Infinity)} />}
@@ -467,6 +432,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
         )}
         {plan !== null && !onSheet && <North value={b.north ?? 0} onSet={onNorth} />}
         {walk && inside && <>{!full && <>{rooms}{find}</>}<button type="button" title="The view over the whole screen. The F key does the same." onClick={() => fill(true)}>Full screen</button></>}
+        {headset && plan === null && can3D && <button type="button" title="Walk through the building at its true size, in the headset that is here." onClick={wear}>Enter VR</button>}
         {plan === null && can3D && !walk && b.levels.length > 1 && (
           <label className="field">Show
             <select value={shownLevels} onChange={(ev) => setHidden(b.levels.length - Number(ev.target.value))}>

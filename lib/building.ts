@@ -77,7 +77,7 @@ export type Roof = { eaves: number; ridge: number; along?: 'x' | 'y'; hip?: true
 
 // Three.js space: x = plan x, y = up, z = -plan y (so north stays up the screen from above).
 export type Piece =
-  | { kind: 'wall' | 'glass' | 'frame' | 'thing'; center: [number, number, number]; size: [number, number, number]; rotY: number; exterior?: boolean; roof?: boolean; mat?: Mat }
+  | { kind: 'wall' | 'glass' | 'frame' | 'thing'; center: [number, number, number]; size: [number, number, number]; rotY: number; exterior?: boolean; roof?: boolean; mat?: Mat; step?: boolean } // step: of a stair or a landing, made to be stood on
   | { kind: 'slab'; outline: Point[]; holes?: Point[][]; y: number; thickness: number; roof?: boolean }
   | { kind: 'solid'; of: 'wall' | 'slab'; points: P3[]; faces: number[][]; exterior?: boolean; roof: true }; // sloping parts: corners in plan x, plan y and height, and flat faces that run anticlockwise seen from outside
 export type P3 = [x: number, y: number, z: number];
@@ -404,7 +404,7 @@ export function pieces(b: Building, covered = false): Piece[] {
       const r = ((f.rot ?? 0) * Math.PI) / 180, cos = Math.cos(r), sin = Math.sin(r);
       for (const [x0, x1, y0, y1, z0, z1, mat] of partsOf(f)) {
         const lx = (x0 + x1) / 2, ly = (y0 + y1) / 2, px = f.at[0] + lx * cos - ly * sin, py = f.at[1] + lx * sin + ly * cos;
-        out.push({ kind: 'thing', mat, rotY: r, size: [x1 - x0, z1 - z0, y1 - y0], center: [px, floor + (z0 + z1) / 2, -py] });
+        out.push({ kind: 'thing', mat, ...((f.kind === 'stair' || f.kind === 'landing') && { step: true }), rotY: r, size: [x1 - x0, z1 - z0, y1 - y0], center: [px, floor + (z0 + z1) / 2, -py] });
       }
     }
     floor += lv.height + slab;

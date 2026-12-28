@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { wallsOf, pointOn, type Building, type Point } from './building';
-import { called, goalFor, goalsOf, longOf, restOf, seen, sightsOf, wayTo } from './find';
+import { called, goalFor, goalsOf, landing, longOf, restOf, seen, sightsOf, wayTo } from './find';
 import { roomsOf } from './rooms';
 import { free, placeOf, stands, walk, type Spot } from './walk';
 
@@ -98,3 +98,38 @@ test('a hall of 8,900 square metres is searched from end to end', () => {
   expect(way).not.toBeNull();
   expect(longOf(way!)).toBeLessThan(200);
 }, 60_000);
+
+/** The line from a hand at `up` metres over the feet to a point of the building. */
+const towards = (s: Spot, up: number, [x, y, z]: [number, number, number]) => { const d = [x - s.at[0], y - s.at[1], z - s.feet - up], L = Math.hypot(...d); return landing(place, s.at, s.feet + up, d.map((v) => v / L) as [number, number, number], s.feet); };
+
+test('who points at the floor lands there, and at a wall, a window, a table or the ceiling nowhere', () => {
+  let n = 0;
+  for (const s of all) for (let a = 0; a < 6; a += Math.PI / 4) { // the floor round them
+    const p: Point = [s.at[0] + Math.cos(a) * 0.8, s.at[1] + Math.sin(a) * 0.8];
+    const on = walk(place, s, [p[0] - s.at[0], p[1] - s.at[1]]);
+    if (Math.hypot(on.at[0] - p[0], on.at[1] - p[1]) > 1e-6 || on.feet !== s.feet) continue; // a desk is in the way, or the stairs start here
+    n++;
+    const { spot, far } = towards(s, 1.2, [...p, s.feet]);
+    expect(spot, called(s.room)).toEqual({ at: [expect.closeTo(p[0], 6), expect.closeTo(p[1], 6)], feet: s.feet });
+    expect(far).toBeCloseTo(Math.hypot(0.8, 1.2), 6);
+    expect(towards(s, 1.2, [...p, s.feet + 5]).spot, `${called(s.room)}, up`).toBeNull();
+  }
+  expect(n).toBeGreaterThan(60);
+  const walls = wallsOf(clinic.levels[0]), glass = clinic.levels[0].openings!.filter((o) => o.kind === 'window');
+  expect(glass.length).toBeGreaterThan(3);
+  for (const o of glass) { // out through a window, to the ground on the other side: the glass is in the way, from inside and from outside
+    const [inside, outside] = [1, -1].map((k) => pointOn(walls[o.wall], o.at + o.width / 2, k * 0.8)), z = (o.sill ?? 0) + o.height / 2;
+    for (const [p, q] of [[inside, outside], [outside, inside]]) expect(towards({ at: p, feet: 0 }, z + 0.3, [q[0], q[1], z - 0.3]).spot).toBeNull();
+  }
+  const table = clinic.levels.flatMap((lv, level) => (lv.fixtures ?? []).filter((f) => f.kind === 'table' || f.kind === 'desk').map((f) => ({ f, level })))[0], near = all.find((s) => s.level === table.level && Math.hypot(s.at[0] - table.f.at[0], s.at[1] - table.f.at[1]) < 4)!;
+  expect(towards(near, 1.6, [...table.f.at, near.feet + 0.74]).spot).toBeNull();
+});
+
+test('one can point at a stair and stand on it, and beside a wall one is put next to it', () => {
+  const stair = clinic.levels[0].fixtures!.find((f) => f.kind === 'stair')!, foot = all.filter((s) => s.level === 0).map((s) => ({ s, way: wayTo(place, s, [all.find((r) => r.level === 1)!]) })).find((x) => x.way)!.way!;
+  const before = foot.findIndex((s, i) => i > 0 && s.feet > 0.05), at = { at: foot[before - 1].at, feet: 0 }, got = towards(at, 1.5, [foot[before].at[0], foot[before].at[1], foot[before].feet]);
+  expect(stair).toBeDefined();
+  expect(got.spot?.feet).toBeGreaterThan(0.1);
+  const wall = wallsOf(clinic.levels[0])[0], p = pointOn(wall, wall.length / 2, 0.16), room = all.find((s) => s.level === 0 && Math.hypot(s.at[0] - p[0], s.at[1] - p[1]) < 6);
+  if (room) { const { spot } = towards(room, 1.4, [...p, 0]); if (spot) expect(free(place, spot)).toBe(true); }
+});

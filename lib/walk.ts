@@ -13,7 +13,7 @@ const FAR = 25; // how far from the building a walk may go
 
 /** Where a person stands: a point on the plan, and the height of their feet. */
 export type Spot = { at: Point; feet: number };
-export type Box = { c: Point; u: Point; half: Point; low: number; top: number; sky?: boolean }; // sky: ground of a capture with nothing over it
+export type Box = { c: Point; u: Point; half: Point; low: number; top: number; sky?: boolean; step?: boolean }; // sky: ground of a capture with nothing over it; step: of a stair or a landing
 type Flat = { outline: Point[]; holes: Point[][]; top: number };
 export type Place = { boxes: Box[]; near: Map<string, Box[]>; flats: Flat[]; middle: Point; reach: number };
 
@@ -29,7 +29,8 @@ const inside = ([x, y]: Point, ring: Point[]) => {
   return odd;
 };
 const squares = new WeakMap<Flat, Map<string, boolean | null>>(); // for each square metre of a floor: all of it, none of it, or (null) an edge goes through
-function over(p: Point, f: Flat): boolean {
+/** Whether a floor is under this point. */
+export function over(p: Point, f: Flat): boolean {
   const asked = (q: Point) => inside(q, f.outline) && !f.holes.some((h) => inside(q, h));
   let known = squares.get(f);
   if (!known) squares.set(f, known = new Map());
@@ -72,7 +73,7 @@ export function placeOf(b: Building): Place {
   const all = openPieces(b), xs = b.levels.flatMap(outlineOf);
   const lo = [0, 1].map((k) => Math.min(...xs.map((p) => p[k]))), hi = [0, 1].map((k) => Math.max(...xs.map((p) => p[k])));
   const reach = Math.max(hi[0] - lo[0], hi[1] - lo[1]) / 2 + FAR;
-  const boxes = all.flatMap((p): Box[] => (p.kind === 'slab' || p.kind === 'solid' ? [] : [{ c: [p.center[0], -p.center[2]], u: [Math.cos(p.rotY), Math.sin(p.rotY)], half: [p.size[0] / 2, p.size[2] / 2], low: p.center[1] - p.size[1] / 2, top: p.center[1] + p.size[1] / 2 }]));
+  const boxes = all.flatMap((p): Box[] => (p.kind === 'slab' || p.kind === 'solid' ? [] : [{ c: [p.center[0], -p.center[2]], u: [Math.cos(p.rotY), Math.sin(p.rotY)], half: [p.size[0] / 2, p.size[2] / 2], low: p.center[1] - p.size[1] / 2, top: p.center[1] + p.size[1] / 2, ...('step' in p && p.step && { step: true }) }]));
   const near: Place['near'] = new Map(); // what is in or beside each metre of the plan, so that a step does not look at the whole building
   for (const b of boxes) {
     const [ex, ey] = [0, 1].map((k) => Math.abs(b.u[k]) * b.half[0] + Math.abs(b.u[1 - k]) * b.half[1] + R);
@@ -131,12 +132,24 @@ export function walk(place: Place, from: Spot, [dx, dy]: Point): Spot {
   return now;
 }
 
-/** How far one sees from here before something is in the way, up to `most`. */
-export function sight(place: Place, { at, feet }: Spot, angle: number, most = 12) {
+/**
+ * Someone with a headset on takes real steps, and nothing here can stop those. Where they stand after one: under their head where a
+ * person can stand, or else as near to it as walls and furniture let them. `blind`: their head has gone into a wall, or through one.
+ */
+export function follow(place: Place, spot: Spot, head: Point, up: number): { spot: Spot; blind: boolean } {
+  const [dx, dy] = [head[0] - spot.at[0], head[1] - spot.at[1]], far = Math.hypot(dx, dy);
+  if (far < 1e-4) return { spot, blind: false };
+  const clear = sight(place, spot, Math.atan2(dy, dx), far, up, 0.03) >= far, feet = floorAt(place, head, spot.feet);
+  if (clear && feet !== null && spot.feet - feet <= STEP && free(place, { at: head, feet })) return { spot: { at: head, feet }, blind: false };
+  return { spot: walk(place, spot, [dx, dy]), blind: !clear };
+}
+
+/** How far one sees from here before something is in the way, up to `most`. Looked at every `each` metres, from `up` above the feet. */
+export function sight(place: Place, { at, feet }: Spot, angle: number, most = 12, up = EYE, each = 0.1) {
   const u: Point = [Math.cos(angle), Math.sin(angle)];
-  for (let s = 0.1; s < most; s += 0.1) {
+  for (let s = each; s < most; s += each) {
     const p: Point = [at[0] + u[0] * s, at[1] + u[1] * s];
-    if (place.near.get(cell(...p))?.some((b) => b.top > feet + EYE && b.low < feet + EYE && local(p, b).every((v, k) => Math.abs(v) <= b.half[k]))) return s;
+    if (place.near.get(cell(...p))?.some((b) => b.top > feet + up && b.low < feet + up && local(p, b).every((v, k) => Math.abs(v) <= b.half[k]))) return s;
   }
   return most;
 }
