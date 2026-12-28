@@ -30,6 +30,7 @@ export type Fixture = {
   size: [number, number]; // width and depth, metres
   rot?: number;
   from?: number; to?: number; // stairs: heights of the bottom and top of the flight above the floor; rot 0 climbs towards -y
+  up?: number; // how high above the floor it stands, when it stands on something: a lamp on a desk
   h?: number; // landings: height of the top above the floor; models: their own height
   name?: string; file?: string; // models that somebody brought in: what they are called, and the fingerprint (SHA-256) of the .glb file (app/components/Models.tsx)
 };
@@ -117,7 +118,9 @@ const SHAPES: Record<string, (w: number, d: number, f: Fixture) => Part[]> = {
 };
 SHAPES.sofa = SHAPES.armchair;
 /** The boxes a fitting is made of, in its own frame: across, back and up from the floor. */
-export const partsOf = (f: Fixture): Part[] => SHAPES[f.kind]?.(f.size[0], f.size[1], f) ?? [];
+export const partsOf = (f: Fixture): Part[] => (SHAPES[f.kind]?.(f.size[0], f.size[1], f) ?? []).map(([x0, x1, y0, y1, z0, z1, mat]) => [x0, x1, y0, y1, z0 + (f.up ?? 0), z1 + (f.up ?? 0), mat]);
+/** How high a thing is by itself, wherever it stands. */
+export const tallOf = (f: Fixture) => Math.max(0, ...partsOf(f).map((p) => p[5])) - (f.up ?? 0);
 
 export type Wall = { from: Point; to: Point; length: number; exterior: boolean; thickness?: number; mark?: Mark; bow?: number; run?: [number, number]; meets?: [number, number] }; // no thickness: the building's; run: how far its body goes on past each end to close the corner, when that is not half its own thickness; meets: that, as a part of half its thickness, where it or its neighbour is curved
 
@@ -289,6 +292,7 @@ export function problems(b: Building): string[] {
       else if (!(f.size?.[0] > 0 && f.size?.[1] > 0) || !f.at?.every(Number.isFinite)) out.push(`${where}, fitting ${fi + 1}: needs at [x, y] and a positive size [width, depth].`);
       else if (f.kind === 'model' && !(f.h! > 0 && typeof f.name === 'string' && f.name && typeof f.file === 'string')) out.push(`${where}, fitting ${fi + 1}: a model needs a name, its height h and the fingerprint of its file.`);
       else if (f.name !== undefined && typeof f.name !== 'string') out.push(`${where}, fitting ${fi + 1}: its name must be in quotes.`);
+      else if (f.up !== undefined && !(Number.isFinite(f.up) && f.up >= 0)) out.push(`${where}, fitting ${fi + 1}: up is how high above the floor it stands, in metres, and cannot be below 0.`);
     });
   });
   if (b.roof !== undefined && !out.length) {

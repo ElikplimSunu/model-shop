@@ -3,10 +3,10 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { Ref, RefObject, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { partsOf, type Building, type Fixture, type Point } from '@/lib/building';
+import { partsOf, tallOf, type Building, type Fixture, type Point } from '@/lib/building';
 import { floorsOf } from '@/lib/edit';
 import { thingName } from '@/lib/find';
-import { add, CATALOG, change, lookedAt, placeFor, settle, takeOut, thingAt, turnFor, worldFor, type Thing } from '@/lib/furnish';
+import { add, along, carried, CATALOG, change, loadOf, lookedAt, onto, placeFor, rest, settle, takeOut, thingAt, turnFor, worldFor, type Load, type Thing } from '@/lib/furnish';
 import { length } from '@/lib/glb';
 import { holds, roomsOf, type Room } from '@/lib/rooms';
 import { STEP, type Place } from '@/lib/walk';
@@ -22,8 +22,8 @@ import type { Way } from './Walk';
 
 const m = (v: number) => v.toFixed(2);
 const sizeOf = (f: Fixture) => `${m(f.size[0])} by ${m(f.size[1])} m`;
-/** A thing somebody has in their hands: a new one, or one that `was` in the building. `turned`: they turned it themselves, so it no longer turns by itself. */
-export type Carry = { f: Fixture; was: Thing | null; turned: boolean };
+/** A thing somebody has in their hands: a new one, or one that `was` in the building, with what stands on it (`load`). `turned`: they turned it themselves, so it no longer turns by itself. */
+export type Carry = { f: Fixture; was: Thing | null; turned: boolean; load?: Load };
 type Put = { level: number; f: Fixture; ok: boolean };
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || !!t.closest('input, textarea, select, dialog'));
 
@@ -35,12 +35,12 @@ export function useFurnish({ b, on, walk, plan, picked, onChange, undo }: { b: B
   const choose = (t: Thing | null, was = b) => { setMark(t && { level: t.level, i: t.i, is: is(t, was)! }); setSay(''); };
   const done = (next: Building, t: Thing | null) => { onChange(next); choose(t, next); };
   const last = (next: Building, level: number): Thing => ({ level, i: next.levels[level].fixtures!.length - 1 });
-  const lift = (f: Fixture, was: Thing | null, turned: boolean) => { setCarry({ f, was, turned }); setMark(null); setSay(''); putRef.current = null; if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); }; // so that Enter puts it down, and does not press the last button again
+  const lift = (f: Fixture, was: Thing | null, turned: boolean) => { setCarry({ f, was, turned, ...(was && { load: loadOf(b, was) }) }); setMark(null); setSay(''); putRef.current = null; if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); }; // so that Enter puts it down, and does not press the last button again
   const f = chosen && b.levels[chosen.level].fixtures![chosen.i];
 
   /** As it would be, where it is or close to it. False when there is no room for that. */
-  const alter = (t: Thing, next: Fixture, no: string) => {
-    const bare = takeOut(b, t), rooms = roomsOf(b, b.levels[t.level]), got = settle(worldFor(bare), rooms.find((r) => holds(r, next.at)) ?? null, next, floorsOf(b)[t.level], 0.8);
+  const alter = (t: Thing, next: Fixture, no: string, go = settle) => {
+    const bare = takeOut(b, t), rooms = roomsOf(b, b.levels[t.level]), got = go(worldFor(bare), next.up ? null : rooms.find((r) => holds(r, next.at)) ?? null, next, floorsOf(b)[t.level], 0.8, loadOf(b, t));
     if (got) done(change(b, t, got), t); else setSay(no);
   };
   const act = {
@@ -56,8 +56,8 @@ export function useFurnish({ b, on, walk, plan, picked, onChange, undo }: { b: B
       const p = putRef.current;
       if (!carry || !p) return;
       if (!p.ok) return setSay('There is no room for it there.');
-      const { was } = carry, same = was?.level === p.level, next = was && same ? change(b, was, p.f) : add(was ? takeOut(b, was) : b, p.level, p.f);
-      setCarry(null); done(next, was && same ? was : last(next, p.level));
+      const next = carry.was ? carried(b, carry.was, p.level, p.f) : { b: add(b, p.level, p.f), t: null };
+      setCarry(null); done(next.b, next.t ?? last(next.b, p.level));
     },
     leave: () => { setCarry(null); choose(carry?.was ?? null); },
     /** On the plan: a thing that was dragged. */
@@ -68,7 +68,7 @@ export function useFurnish({ b, on, walk, plan, picked, onChange, undo }: { b: B
       if (carry) setCarry({ ...carry, turned: true, f: { ...carry.f, rot: (putRef.current?.f.rot ?? carry.f.rot ?? 0) + by } });
       else if (chosen && f) alter(chosen, { ...f, rot: (f.rot ?? 0) + by }, 'There is no room to turn it here.');
     },
-    shift: (by: Point) => { if (chosen && f) alter(chosen, { ...f, at: [f.at[0] + by[0], f.at[1] + by[1]] }, 'It cannot go further that way.'); },
+    shift: (by: Point) => { if (chosen && f) alter(chosen, { ...f, at: [f.at[0] + by[0], f.at[1] + by[1]] }, 'It cannot go further that way.', rest); },
     size: (w: number, d: number, h?: number) => { if (chosen && f) alter(chosen, { ...f, size: [w, d], ...(h && { h }) }, 'There is no room for one of that size here.'); },
     out: () => { if (chosen) done(takeOut(b, chosen), null); },
     /** One of the visitor's own objects, already open. */
@@ -128,11 +128,11 @@ export function Hand({ ref, b, place, wayRef, furnish: { carry, chosen, f, putRe
       const roomAt = (p: Point) => rooms[level].find((r) => holds(r, p)) ?? null;
       let to = lookedAt(place, at, up, d, floors[level]), room = roomAt(to);
       for (let k = 9; !room && k > 0; k--) { const p: Point = [at[0] + ((to[0] - at[0]) * k) / 10, at[1] + ((to[1] - at[1]) * k) / 10]; room = roomAt(p); if (room) to = p; } // who looks out of a door or a window puts it before that
-      const wish: Fixture = { ...carry.f, at: to, rot: carry.turned ? carry.f.rot : turnFor(room, to, at, carry.f.size[1]) }, got = settle(place, room, wish, floors[level]);
+      const wish: Fixture = { ...carry.f, up: 0, at: to, rot: carry.turned ? carry.f.rot : turnFor(room, to, at, carry.f.size[1]) }, got = onto(place, carry.f, at, up, d, floors[level], carry.turned, carry.load) ?? settle(place, room, wish, floors[level], undefined, carry.load); // on the desk one looks at, or else on the floor
       putRef.current = { level, f: got ?? wish, ok: !!got };
     }
     const { f: now, ok } = putRef.current;
-    group.current?.position.set(now.at[0], floors[level], -now.at[1]);
+    group.current?.position.set(now.at[0], floors[level] + (now.up ?? 0), -now.at[1]);
     if (group.current) { group.current.rotation.y = ((now.rot ?? 0) * Math.PI) / 180; group.current.visible = true; }
     foot.current?.color.set(ok ? '#2f9e6e' : '#c8412f');
   };
@@ -155,14 +155,16 @@ export function Hand({ ref, b, place, wayRef, furnish: { carry, chosen, f, putRe
     return () => { el.removeEventListener('pointermove', move); el.removeEventListener('wheel', wheel); };
   }, [get, carry]);
 
-  const tall = f ? Math.max(...partsOf(f).map((p) => p[5])) : 0;
+  const tall = f ? tallOf(f) : 0, held = carry?.f, load = carry?.load, bare = useMemo(() => (held ? { ...held, at: [0, 0] as Point, rot: 0, up: 0 } : null), [held]);
+  const on = useMemo(() => (load && bare ? [...load.on.values()].map((x) => along(x, load.was, bare)) : []), [load, bare]); // what stands on it, in its own frame
   return (
     <>
-      {carry && <group ref={group} visible={false}>
-        <Body f={carry.f} mats={mats} />
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]}><planeGeometry args={[carry.f.size[0] + 0.12, carry.f.size[1] + 0.12]} /><meshBasicMaterial ref={foot} transparent opacity={0.55} toneMapped={false} /></mesh>
+      {bare && <group ref={group} visible={false}>
+        <Body f={bare} mats={mats} />
+        {on.map((x, i) => <group key={i} position={[x.at[0], x.kind === 'model' ? x.up ?? 0 : 0, -x.at[1]]} rotation={[0, ((x.rot ?? 0) * Math.PI) / 180, 0]}><Body f={x} mats={mats} /></group>)}
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]}><planeGeometry args={[bare.size[0] + 0.12, bare.size[1] + 0.12]} /><meshBasicMaterial ref={foot} transparent opacity={0.55} toneMapped={false} /></mesh>
       </group>}
-      {chosen && f && <mesh position={[f.at[0], floors[chosen.level] + tall / 2, -f.at[1]]} rotation={[0, ((f.rot ?? 0) * Math.PI) / 180, 0]} renderOrder={5}>
+      {chosen && f && <mesh position={[f.at[0], floors[chosen.level] + (f.up ?? 0) + tall / 2, -f.at[1]]} rotation={[0, ((f.rot ?? 0) * Math.PI) / 180, 0]} renderOrder={5}>
         <boxGeometry args={[f.size[0] + 0.03, tall + 0.03, f.size[1] + 0.03]} /><meshBasicMaterial color="#e0a800" transparent opacity={0.28} depthTest={false} toneMapped={false} />
       </mesh>}
     </>

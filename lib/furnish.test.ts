@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { problems, SAMPLES, type Building, type Fixture, type Point } from './building';
 import { floorsOf } from './edit';
-import { add, boxesOf, CATALOG, change, furnish, lookedAt, loose, placeFor, roomOf, settle, stands, takeOut, thingAt, turnFor, worldFor } from './furnish';
+import { add, boxesOf, carried, CATALOG, change, furnish, loadOf, lookedAt, loose, onto, placeFor, rest, roomOf, settle, stands, takeOut, thingAt, topsAt, turnFor, worldFor } from './furnish';
 import { thingName } from './find';
 import { holds, roomsOf } from './rooms';
 import { free, placeOf } from './walk';
@@ -12,6 +12,7 @@ import { free, placeOf } from './walk';
 const clinic = JSON.parse(readFileSync('public/samples/clinic.json', 'utf8')) as Building;
 const room = (b: Building, name: string, level = 0) => roomsOf(b, b.levels[level]).find((r) => r.name === name)!;
 const desk: Fixture = { kind: 'desk', at: [0, 0], size: [1.6, 0.8] };
+const bare: Building = { ...SAMPLES[0], levels: [{ ...SAMPLES[0].levels[0], fixtures: undefined, openings: [] }] }; // the studio with nothing in it
 
 test('what the page offers can be built', () => {
   for (const c of CATALOG) expect(thingName({ ...c, name: undefined, at: [0, 0] })).toBe(c.name); // it is called the same everywhere
@@ -109,4 +110,55 @@ test('in words: how many, of what, in which room; only as many as there is room 
   for (const [ask, why] of [[{ room: '201', thing: 'piano' }, /no "piano" to add. It can be Desk/], [{ room: '999', thing: 'desk' }, /no room called "999"/], [{ room: 'wc', thing: 'sink' }, /4 rooms fit "wc": G08 WC; G09 WC; 208 WC; 209 WC. Name one/], [{ room: '201', thing: 'sofa', out: true }, /no sofa in 201 Open office/], [{ room: '208', thing: 'bed' }, /no place left for a bed/], [{ room: '201', thing: 'desk', count: 0 }, /whole number/]] as const) {
     const no = furnish(bare, ask); expect(no.reason, JSON.stringify(ask)).toMatch(why); expect(no.b).toBeUndefined();
   }
+});
+
+test('a small thing stands on a desk, and goes along when that is moved, turned, carried upstairs or taken out', () => {
+  const desk = { kind: 'desk', size: [1.6, 0.8], at: [3, 2] } as Fixture, lamp = { kind: 'model', name: 'lamp', file: 'a', h: 0.45, size: [0.2, 0.3], at: [3.6, 2.1] } as Fixture, book = { ...lamp, name: 'book', h: 0.05, size: [0.15, 0.2] as Point };
+  const b = add(bare, 0, desk), d = { level: 0, i: b.levels[0].fixtures!.length - 1 }, place = placeOf(b), things = (x: Building, l = 0) => (x.levels[l].fixtures ?? []).slice(d.i);
+  // looked at from above it is the top of the desk that is meant; past its edge the thing comes back onto it
+  const [top] = topsAt(place, [3, 0.2], 1.6, [0.2, 1.7, -0.85], 0);
+  expect(top.up).toBeCloseTo(0.75, 6);
+  expect(topsAt(place, [3, 0.2], 1.6, [0.2, 1.7, 0], 0)).toEqual([]); // straight on: a wall
+  expect(topsAt(place, [3, 0.2], 1.6, [0, 0.5, -1.6], 0)).toEqual([]); // the floor
+  // a shelf by the back of its bookcase, a desk by the wall behind it, a sill by its window; but not a cabinet by its front
+  const more = placeOf({ ...bare, levels: [{ ...bare.levels[0], openings: [{ wall: 2, kind: 'window', at: 1, width: 1.5, height: 1.2, sill: 0.9 }], fixtures: [{ kind: 'shelves', size: [1, 0.35], at: [1.2, 3.72] }, { ...desk, at: [3, 3.45] }, { kind: 'cabinet', size: [1, 0.45], at: [0.35, 2], rot: 90 }] }] }), eye: Point = [2.4, 1.5];
+  const seen = ([x, y, z]: [number, number, number], f = lamp) => onto(more, { ...f, h: 0.2, size: [0.1, 0.05] }, eye, 1.6, [x - eye[0], y - eye[1], z - 1.6], 0, false)?.up;
+  expect(seen([1.2, 3.88, 1.25])).toBeCloseTo(1.12, 6); expect(seen([1.2, 3.88, 0.9])).toBeCloseTo(0.77, 6);
+  expect(seen([3, 3.9, 1.1])).toBeCloseTo(0.75, 6);
+  expect(seen([4.2, 4, 1.2])).toBeCloseTo(0.9, 6);
+  expect(seen([0.575, 2, 0.8])).toBeUndefined();
+  expect(seen([3, 3.9, 1.1], { ...lamp, kind: 'chair' })).toBeUndefined(); // nobody puts a chair on a desk
+  const on = settle(place, null, { ...lamp, at: [3.78, 2.35], up: 0.75 }, 0, 0.5)!;
+  expect(on.at[0]).toBeCloseTo(3.7, 2); expect(on.at[1]).toBeCloseTo(2.25, 2);
+  // from above, on the plan: what is dragged over the desk goes on it, a stool too high for that and a chair do not
+  expect(rest(place, null, { ...lamp, at: [3.2, 2] }, 0)!.up).toBeCloseTo(0.75, 6);
+  expect(rest(place, null, { ...lamp, at: [4.6, 3] }, 0)!.up ?? 0).toBe(0);
+  expect(rest(place, null, { ...lamp, h: 0.9, at: [3.2, 2] }, 0)!.up ?? 0).toBe(0);
+
+  const full = add(add(b, 0, { ...lamp, up: 0.75 }), 0, { ...book, up: 1.2, at: lamp.at }); // and a book on the lamp
+  expect([...loadOf(full, d).on.keys()]).toEqual([d.i + 1, d.i + 2]);
+  const turned = things(change(full, d, { ...desk, at: [2, 3], rot: 90 }));
+  expect(turned[1]).toEqual({ ...lamp, at: [1.9, 3.6], rot: 90, up: 0.75 });
+  expect(turned[2]).toMatchObject({ at: [1.9, 3.6], up: 1.2 });
+  expect(things(takeOut(full, d))).toEqual([]);
+  expect(things(takeOut(full, { level: 0, i: d.i + 1 }))).toHaveLength(1); // the lamp goes, and the book on it
+  // a model as a table: a lower one takes what is on it down
+  const own = { ...lamp, name: 'table', h: 0.7, size: [1, 1] as Point, at: [3, 2] as Point }, both = add(add(bare, 0, own), 0, { ...lamp, at: [3.4, 2], up: 0.7 });
+  expect(things(change(both, d, { ...own, size: [0.5, 0.5], h: 0.35 }))[1]).toMatchObject({ at: [3.2, 2], up: 0.35 });
+  // up the stairs
+  const house = add(add(clinic, 0, desk), 0, { ...lamp, up: 0.75 }), was = { level: 0, i: clinic.levels[0].fixtures!.length }, up = carried(house, was, 1, { ...desk, at: [5, 5] });
+  expect(up.b.levels[0].fixtures).toEqual(clinic.levels[0].fixtures);
+  expect(up.t).toEqual({ level: 1, i: clinic.levels[1].fixtures!.length });
+  expect(up.b.levels[1].fixtures!.slice(-2)).toEqual([{ ...desk, at: [5, 5] }, { ...lamp, up: 0.75, at: [5.6, 5.1] }]);
+});
+test('what stands on a thing needs room as well, and a mug finds a desk by itself', () => {
+  const desk = { kind: 'desk', size: [1.6, 0.8], at: [3, 2] } as Fixture, mug = { kind: 'model', name: 'mug', file: 'a', h: 0.1, size: [0.1, 0.1], at: [0, 0] } as Fixture, b = add(bare, 0, desk), room = roomsOf(b, b.levels[0])[0];
+  const got = placeFor(b, placeOf(b), 0, room, mug)!;
+  expect(got.up).toBeCloseTo(0.75, 6);
+  expect(Math.hypot(got.at[0] - 3, got.at[1] - 2)).toBeLessThan(0.5);
+  expect(placeFor(b, placeOf(b), 0, room, { ...mug, h: 0.5 })!.up).toBeUndefined(); // it may be a stool
+  // a tall thing on the desk does not go under the shelves of another
+  const wall = { kind: 'model', name: 'beam', file: 'b', h: 0.5, size: [1.6, 0.8], at: [1, 1], up: 1 } as Fixture, low = add(bare, 0, wall), load = { was: desk, on: new Map([[1, { ...mug, h: 0.4, at: [3, 2] as Point, up: 0.75 }]]) };
+  expect(stands(placeOf(low), { ...desk, at: [1, 1] }, 0)).toBe(true);
+  expect(stands(placeOf(low), { ...desk, at: [1, 1] }, 0, [], load)).toBe(false);
 });

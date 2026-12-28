@@ -74,7 +74,7 @@ export function modelsOf(b: Building, levels: number): THREE.Group {
   all.name = 'Models';
   b.levels.slice(0, levels).forEach((lv, l) => (lv.fixtures ?? []).forEach((f) => {
     const body = f.kind === 'model' && modelOf(f);
-    if (body) { body.position.set(f.at[0], floors[l], -f.at[1]); body.rotation.y = ((f.rot ?? 0) * Math.PI) / 180; all.add(body); }
+    if (body) { body.position.set(f.at[0], floors[l] + (f.up ?? 0), -f.at[1]); body.rotation.y = ((f.rot ?? 0) * Math.PI) / 180; all.add(body); }
   }));
   return all;
 }

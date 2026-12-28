@@ -863,6 +863,55 @@ const checks = [
     assert.equal(await p.locator('.log li').count(), 1);
   }, { size })),
 
+  ...['desktop', 'phone'].map((size) => () => check(`a small object stands on the table that one looks at, and goes where that goes, ${size}`, async (p, { button, tidy }) => {
+    const phone = size === 'phone', view = p.locator('.view canvas'), panel = p.getByRole('group', { name: 'Furnish' }), act = (n) => panel.getByRole('button', { name: n, exact: true }).click();
+    const room = { name: 'A room with a table', wallThickness: 0.2, levels: [{ name: 'Ground', height: 2.7, outline: [[0, 0], [6, 0], [6, 5], [0, 5]], openings: [{ wall: 0, kind: 'door', at: 0.5, width: 0.9, height: 2.1 }], fixtures: [{ kind: 'table', at: [3, 2.5], size: [3, 1.8] }] }] };
+    const things = async () => JSON.parse(await numbers(p).inputValue()).levels[0].fixtures ?? [], near = (a, b, what) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.002, `${what}: ${a} and not ${b}`);
+    await p.goto(`${at}/buildings/`);
+    await p.getByRole('tab', { name: 'Numbers' }).click();
+    await numbers(p).fill(JSON.stringify(room));
+    await p.locator('nav').getByRole('link', { name: 'Objects', exact: true }).click();
+    await p.locator('.right input[accept^=".glb,model"]').setInputFiles({ name: 'mug.glb', mimeType: 'model/gltf-binary', buffer: read('public/samples/mug.glb') });
+    await p.locator('.log li').waitFor();
+    const tall = p.getByRole('textbox', { name: 'Height', exact: true });
+    await tall.fill('30'); await tall.press('Enter');
+    await button('Put it in the building').click();
+    await p.locator('.view canvas[data-spot]').waitFor();
+    await view.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    const r = await view.boundingBox(), [x, y] = [r.x + r.width / 2, r.y + r.height * 0.92];
+    if (phone) { await p.touchscreen.tap(x, y); await act('Put it here'); } else { await p.mouse.move(x, y); await p.waitForTimeout(500); await p.mouse.click(x, y); }
+    await panel.getByRole('button', { name: 'Take out' }).waitFor();
+    const [table, mug] = await things();
+    assert.equal(mug?.up, 0.75, `${JSON.stringify(mug)} is on the table`);
+    await tidy('an object on a table', '.view');
+
+    // the table is moved, turned and taken out, and what is on it with it
+    await button('Plan').click();
+    const plan = p.locator('.plan'), on = (n) => plan.getByRole('button', { name: n });
+    await on(/^Table/).focus(); await p.keyboard.press('ArrowLeft');
+    let [t, m] = await things();
+    near(t.at, [table.at[0] - 0.1, table.at[1]], 'the table went left');
+    near(m.at, [mug.at[0] - 0.1, mug.at[1]], 'and the mug with it');
+    await act('Turn');
+    [t, m] = await things();
+    assert.equal(t.rot, 90);
+    near([m.at[0] - t.at[0], m.at[1] - t.at[1]], [table.at[1] - mug.at[1], mug.at[0] - table.at[0]], 'the mug is where it was on the table');
+    await tidy('an object on a table, on the plan', '.view');
+    await act('Take out');
+    assert.deepEqual(await things(), []);
+    await act('Undo'); await act('Undo'); await act('Undo');
+    assert.deepEqual(await things(), [table, mug]);
+
+    // off the table, and on it again
+    if (phone) return;
+    const drag = async (by) => { const b = await on(/^mug/).boundingBox(), [x, y] = [b.x + b.width / 2, b.y + b.height / 2]; await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x, y + by / 2, { steps: 4 }); await p.mouse.move(x, y + by, { steps: 4 }); await p.mouse.up(); };
+    const metre = (await on(/^Table/).boundingBox()).width / 3;
+    await drag(-1.6 * metre);
+    assert.equal((await things())[1].up, undefined, 'it is on the floor');
+    await drag(1.6 * metre);
+    assert.equal((await things())[1].up, 0.75, 'it is on the table');
+  }, { size })),
+
   () => check('the assistant opens and closes', async (p, { tidy }) => {
     await p.goto(`${at}/buildings/`);
     await p.locator('.assistant > summary').click();
