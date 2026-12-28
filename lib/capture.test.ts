@@ -64,3 +64,18 @@ test('a surface is turned into points that lie on it, evenly', () => {
   let left = 0, low = 0; for (let i = 0; i < p.length; i += 3) { left += +(p[i] < 2); low += +(p[i + 1] < 1.5); expect(p[i + 2]).toBe(0); }
   expect(left / n).toBeCloseTo(0.5, 1); expect(low / n).toBeCloseTo(0.5, 1);
 });
+
+test('a building captured from a drone, on a plate under its ground: one starts outside, on the grass, facing it, and walks up to its wall', () => {
+  const p: number[] = [], face = (n: number, at: (a: number, b: number) => number[]) => { for (let a = 0; a < n; a++) for (let c = 0; c < n; c++) p.push(...at((a + 0.5) / n, (c + 0.5) / n)); };
+  const grass = (x: number, y: number) => 0.9 + 0.005 * x + 0.004 * y; // a slight slope
+  face(300, (a, c) => [30 * a - 15, 30 * c - 15, 0]); // the plate
+  face(300, (a, c) => { const [x, y] = [30 * a - 15, 30 * c - 15]; return [x, y, Math.abs(x) < 5 && Math.abs(y) < 4 ? 5 : grass(x, y)]; }); // grass, and a flat roof, with nothing under it: a drone sees no floor
+  for (const [x0, y0, x1, y1] of [[-5, -4, 5, -4], [5, -4, 5, 4], [5, 4, -5, 4], [-5, 4, -5, -4]]) face(120, (a, c) => [x0 + (x1 - x0) * a, y0 + (y1 - y0) * a, 0.9 + 4.1 * c]);
+  const s = upright(Float64Array.from(p)), lie = beside(s, 10, 0, 0), solid = solidOf(s, lie), place = together(null, solid), start = startIn(solid, lie, place)!;
+  expect(s.high).toBeGreaterThan(2.5); // from the grass, not from the plate
+  const off = [start.at[0] - lie.x, start.at[1] - lie.y];
+  expect(Math.abs(off[0]) > 5 || Math.abs(off[1]) > 4).toBe(true);
+  expect(Math.abs(start.feet - (lie.up + grass(off[0], off[1]) - 0.9))).toBeLessThan(0.15);
+  const to = walk(place, start, [30 * Math.cos(start.look), 30 * Math.sin(start.look)]).at, gap = Math.max(Math.abs(to[0] - lie.x) - 5, Math.abs(to[1] - lie.y) - 4);
+  expect(gap).toBeGreaterThan(0); expect(gap).toBeLessThan(0.6); // stopped by the wall
+});

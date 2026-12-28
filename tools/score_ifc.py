@@ -6,6 +6,7 @@
 
     uv run --quiet tools/score_ifc.py reading.json building.ifc              # each floor against the storey it fits best
     uv run --quiet tools/score_ifc.py reading.json building.ifc --out where/  # and a picture of each floor: missed in red, not there in blue
+    uv run --quiet tools/score_ifc.py building.ifc --key key.json             # only the answers, which can then stand in for the .ifc file above
     uv run --quiet tools/score_ifc.py --check                                # the scorer itself, on the demo clinic: whole, turned and moved, and with parts taken out
 
 Each storey is cut 1.2 m above its floor. What stands in the cut as a wall is a wall, with its thickness; a door or window is where its hole in the wall is.
@@ -59,6 +60,8 @@ def middle(points):
 
 def storeys(path):
     """{name: {walls: [[a, b, thickness]], glass: [...], door: [[middle, width]], window: [...]}} of every storey, in metres."""
+    if Path(path).suffix == '.json':
+        return json.loads(Path(path).read_text())['storeys']
     import ifcopenshell
     import ifcopenshell.geom
     import ifcopenshell.util.unit
@@ -97,7 +100,7 @@ def storeys(path):
             if line := middle(np.vstack(cut)[:, :2]):
                 lv[kind].append(line)
         more = it.next()
-    return {name: lv for name, lv in out.items() if lv['walls']}
+    return {name: lv for name, lv in out.items() if lv['walls'] and tops[tops.index(lv['z']) + 1] - lv['z'] > 2}  # a mark at the footing is no storey
 
 
 def shift(key, got, axis, step=0.02):
@@ -205,10 +208,16 @@ def main():
     ap.add_argument('reading', type=Path, nargs='?')
     ap.add_argument('ifc', type=Path, nargs='?')
     ap.add_argument('--out', type=Path)
+    ap.add_argument('--key', type=Path)
     ap.add_argument('--check', action='store_true')
     a = ap.parse_args()
     if a.check:
         return check()
+    if a.key and a.reading:
+        mm = lambda v: [mm(q) for q in v] if isinstance(v, (list, tuple)) else round(v, 3)
+        rows = [f'"{name}": ' + '{' + ', '.join(f'"{k}": {json.dumps(mm(v) if k != "z" else round(v, 3))}' for k, v in lv.items()) + '}' for name, lv in storeys(a.reading).items()]
+        a.key.write_text('{"from": ' + json.dumps(a.reading.name) + ', "storeys": {\n' + ',\n'.join(rows) + '\n}}\n')
+        return
     if not a.ifc:
         ap.error('a reading and an .ifc file are needed')
     keys = storeys(a.ifc)

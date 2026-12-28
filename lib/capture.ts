@@ -12,6 +12,24 @@ export type Shape = { points: Float64Array; colors: Uint8Array | null; own: numb
 const CELL = 0.2; // metres: a square of the ground that is looked at as one
 const [STEP, HEAD] = [0.3, 1.8]; // what is lower is stepped over, what is higher is walked under
 
+/** The heights of everything over each square of ground, the lowest first; about two million points of it are enough. */
+function squares(v: ArrayLike<number>, scale = 1): Map<string, number[]> {
+  const cells = new Map<string, number[]>(), most = Math.ceil(v.length / 3 / 2_000_000);
+  for (let i = 0; i < v.length; i += 3 * most) {
+    const key = `${Math.floor((v[i] * scale) / CELL)},${Math.floor((v[i + 1] * scale) / CELL)}`, z = v[i + 2] * scale, l = cells.get(key);
+    if (l) l.push(z); else cells.set(key, [z]);
+  }
+  for (const z of cells.values()) z.sort((a, b) => a - b);
+  return cells;
+}
+/** Where one stands on a square: on the lowest thing there, or on the highest thing close over it that has room above. A floor has an underside, and a drone's capture often a plate under its ground. */
+function footing(z: number[]): number {
+  const few = Math.max(1, Math.floor(z.length * 0.02)); let k = 0;
+  while (k + few < z.length && z[k + few] - z[k] > 0.1) k++; // a lone point under the floor is a reflection
+  let on = k; for (let i = k; i < z.length && z[i] - z[k] < HEAD - 0.1; i++) if (i + 1 === z.length || z[i + 1] - z[i] > 1.2) on = i;
+  return z[on];
+}
+
 /** From where to where a capture reaches along one axis. What was seen through a window, or a few stray points far off, is no part of it. */
 function reach(v: number[]): [number, number] {
   const cell = (q: number) => Math.floor(q / 0.25), n = new Map<number, number>(); for (const q of v) n.set(cell(q), (n.get(cell(q)) ?? 0) + 1);
@@ -31,15 +49,18 @@ export function upright(raw: Float64Array, colors: Uint8Array | null = null, tur
   const { walls } = flatten(v), lean = walls.length < 100 ? 0 : grain(walls), t = lean > Math.PI / 4 ? Math.PI / 2 - lean : -lean, [c, s] = [Math.cos(t), Math.sin(t)]; // the shorter way round
   for (let i = 0; i < v.length; i += 3) [v[i], v[i + 1]] = [v[i] * c - v[i + 1] * s, v[i] * s + v[i + 1] * c];
   rows = [rows[0].map((q, k) => q * c - rows[1][k] * s), rows[0].map((q, k) => q * s + rows[1][k] * c), rows[2]];
-  const ends = [0, 1, 2].map((k) => reach(spread(k))), { low, high } = heights(v), mid = [0, 1].map((k) => (ends[k][0] + ends[k][1]) / 2);
+  const ends = [0, 1, 2].map((k) => reach(spread(k))), { low: least, high } = heights(v), mid = [0, 1].map((k) => (ends[k][0] + ends[k][1]) / 2);
+  const all = [...squares(v).values()].map((z) => ({ z: footing(z), top: z[z.length - 1] })), open = all.filter((q) => q.top - q.z < 0.1); // nothing over them
+  const ground = (open.length > 0.2 * all.length ? open : all).map((q) => q.z).sort((a, z) => a - z), often = new Map<number, number>(); for (const z of ground) often.set(Math.round(z * 10), (often.get(Math.round(z * 10)) ?? 0) + 1);
+  const usual = [...often].reduce((a, z) => (z[1] > a[1] ? z : a))[0] / 10, low = usual - least > 0.3 && usual - least < HEAD ? usual : least; // the level most of it is at, when what is lowest is a plate under the ground
   rows = rows.map((r, k) => [r[0], r[1], r[2], r[3] - [...mid, low][k]]);
   let kept = 0; const paint = colors && new Uint8Array(colors);
   for (let i = 0; i < v.length; i += 3) {
     if ([0, 1, 2].some((k) => v[i + k] < ends[k][0] - 0.5 || v[i + k] > ends[k][1] + 0.5)) continue; // seen through a window, or astray
     v[kept] = v[i] - mid[0]; v[kept + 1] = v[i + 1] - mid[1]; v[kept + 2] = v[i + 2] - low; paint?.copyWithin(kept, i, i + 3); kept += 3;
   }
-  const under = low - ends[2][0], [w, d, h] = ends.map(([a, z]) => z - a);
-  return { points: v.slice(0, kept), colors: paint && paint.slice(0, kept), own: rows.flat(), size: [w, d, h], high: high - low, sink: under > 0.3 ? under : 0 }; // ground that falls away from its floor
+  const under = low - (low > least ? ground[Math.floor(ground.length * 0.02)] : ends[2][0]), [w, d, h] = ends.map(([a, z]) => z - a);
+  return { points: v.slice(0, kept), colors: paint && paint.slice(0, kept), own: rows.flat(), size: [w, d, h], high: low > least ? Math.max(high - low, 2.6) : high - low, sink: under > 0.3 ? under : 0 }; // ground that falls away from its floor
 }
 
 /** Beside a building, clear of it and of the captures that stand there already. `right`: where the last of them ends. */
@@ -47,20 +68,7 @@ export const beside = (s: Shape, right: number, middle: number, ground: number, 
 
 /** What can be stood on and walked into in a capture, where it stands. Each square of ground has its lowest layer for a floor; what stands over that, up to a person's height, is in the way. */
 export function solidOf({ points: v }: Shape, { x, y, up, turn }: Lie, scale = 1): Box[] {
-  const cells = new Map<string, number[]>(), most = Math.ceil(v.length / 3 / 2_000_000), [c, s] = [Math.cos(turn), Math.sin(turn)];
-  for (let i = 0; i < v.length; i += 3 * most) {
-    const key = `${Math.floor((v[i] * scale) / CELL)},${Math.floor((v[i + 1] * scale) / CELL)}`, z = v[i + 2] * scale, l = cells.get(key);
-    if (l) l.push(z); else cells.set(key, [z]);
-  }
-  const floor = new Map<string, number>();
-  for (const [key, z] of cells) {
-    z.sort((a, b) => a - b);
-    const few = Math.max(1, Math.floor(z.length * 0.02)); let k = 0;
-    while (k + few < z.length && z[k + few] - z[k] > 0.1) k++; // a lone point under the floor is a reflection
-    // a floor slab has an underside: one stands on the highest thing close over it that has room above
-    let on = k; for (let i = k; i < z.length && z[i] - z[k] < 0.45; i++) if (i + 1 === z.length || z[i + 1] - z[i] > 1.2) on = i;
-    floor.set(key, z[on]);
-  }
+  const cells = squares(v, scale), [c, s] = [Math.cos(turn), Math.sin(turn)], floor = new Map([...cells].map(([key, z]) => [key, footing(z)]));
   // a square that was not seen, under a table or behind a column, has the floor of the squares round it
   for (let round = 0; round < 3; round++) {
     const more = new Map<string, number>();

@@ -1690,7 +1690,8 @@ def read(page, box, X0, Y0, ppm, span=None):
             doubts.append('the outline: it goes round only part of the walls that are drawn, so part of the building may be missing')
     # doors that are drawn, with no wall to put them in: each gets a short wall of its own, never sure. Most are real: on three floors of a building
     # nobody tuned on, 80 of 95 were
-    doors += [(C, e, e2 if e == e1 else e1, False) for C, e1, e2, r in sw if C in lost and face.buffer(0.5).contains(Point(C)) for _, e in shut((C, e1, e2, r), glass)[:1]]
+    doors += [(C, e, e2 if e == e1 else e1, False) for C, e1, e2, r in sw if C in lost and face.buffer(0.5).contains(Point(C)) for _, e in shut((C, e1, e2, r), glass)[:1]
+              if all(math.dist([(C[k] + e[k]) / 2 for k in (0, 1)], [(d[0][k] + d[1][k]) / 2 for k in (0, 1)]) > 0.5 for d in doors)]  # not a door that was read already
     holds = lambda a, b: [(seg_dist(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), *w[:2]), i) for i, w in enumerate(lines) if i not in bows and turn(a, b, *w[:2]) < 0.17]
     for a, b, *_ in doors:
         if min(holds(a, b), default=(1,))[0] > 0.6:
