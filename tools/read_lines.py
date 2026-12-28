@@ -1694,8 +1694,10 @@ def read(page, box, X0, Y0, ppm, span=None):
     doors += [(C, e, e2 if e == e1 else e1, False) for C, e1, e2, r in sw if C in lost and face.buffer(0.5).contains(Point(C)) for _, e in shut((C, e1, e2, r), glass)[:1] if math.dist(C, e) > SLIM
               if all(math.dist([(C[k] + e[k]) / 2 for k in (0, 1)], [(d[0][k] + d[1][k]) / 2 for k in (0, 1)]) > 0.5 for d in doors)]  # not a door that was read already
     holds = lambda a, b: [(seg_dist(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), *w[:2]), i) for i, w in enumerate(lines) if i not in bows and turn(a, b, *w[:2]) < 0.17]
+    free = lambda a, b: min(holds(a, b), default=(1,))[0] > 0.6
+    doors = [d for d in doors if math.dist(*d[:2]) > SLIM or not free(*d[:2])]  # one read in a wall that was dropped since
     for a, b, *_ in doors:
-        if min(holds(a, b), default=(1,))[0] > 0.6:
+        if free(a, b):
             u = [(b[k] - a[k]) / math.dist(a, b) * 0.1 for k in (0, 1)]
             own_walls.append(len(lines))
             lines.append(((round(a[0] - u[0], 3), round(a[1] - u[1], 3)), (round(b[0] + u[0], 3), round(b[1] + u[1], 3)), 0.1))
