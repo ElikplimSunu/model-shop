@@ -134,13 +134,13 @@ details > summary::-webkit-details-marker { display: none; }
 .rail summary:hover { color: var(--accent); }
 
 /* ---------- controls ---------- */
-.go, .second, .viewbar button, .viewbar a, .files button, .quality button {
+.go, .second, .viewbar :is(button, a, .filebutton), .files button, .quality button {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 34px; padding: 0 12px;
   border: 1px solid var(--edge); border-radius: var(--r); background: var(--sheet); color: var(--ink);
   font-size: 14px; font-weight: 500; text-decoration: none; white-space: nowrap;
   transition: background-color 0.12s, border-color 0.12s, color 0.12s;
 }
-:is(.second, .viewbar button, .viewbar a, .files button, .quality button):hover:not(:disabled) { border-color: var(--ink); }
+:is(.second, .viewbar :is(button, a, .filebutton), .files button, .quality button):hover:not(:disabled) { border-color: var(--ink); }
 :is(.go, .second, .viewbar button, .viewbar a, .files button):active:not(:disabled) { transform: translateY(1px); }
 .go, .second { width: 100%; min-height: 44px; margin-top: 14px; font-size: 15px; }
 h2 + :is(.go, .second) { margin-top: 4px; }
@@ -406,6 +406,10 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .plan .window { fill: var(--sheet); stroke: var(--ink); }
 .plan .leaf { fill: none; stroke: var(--ink-3); stroke-width: 1; pointer-events: none; }
 .plan .things path { fill: none; stroke: var(--ink-3); stroke-width: 0.8; pointer-events: none; }
+.plan .things[data-loose] path[role] { fill: color-mix(in srgb, var(--accent) 8%, transparent); stroke: var(--ink-2); stroke-width: 1.2; pointer-events: all; cursor: grab; touch-action: none; }
+.plan .things[data-loose] path[role]:is(:hover, [aria-pressed="true"]) { fill: color-mix(in srgb, var(--accent) 22%, transparent); stroke: var(--accent); stroke-width: 2; }
+.plan .things[data-loose] path[role]:active { cursor: grabbing; }
+.plan .things[data-loose] path[role]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .plan .axis line { stroke: var(--ink-3); stroke-width: 0.8; stroke-dasharray: 14 4 3 4; }
 .plan .axis circle { fill: var(--sheet); stroke: var(--ink-3); }
 .plan .axis text { font-size: 12px; fill: var(--ink-2); }
@@ -465,6 +469,11 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .codes label > span { overflow-wrap: anywhere; color: var(--ink); }
 .codes input { min-width: 0; min-height: 34px; padding: 0 10px; border: 1px solid var(--edge); border-radius: var(--r); background: var(--well); color: var(--ink); font-size: 14px; }
 .codes small { grid-column: 2; font-size: 12px; }
+.viewbar.furnish p { width: auto; margin-right: 6px; color: var(--ink-2); }
+.furnish .filebutton { cursor: pointer; }
+.viewbar.furnish p.say { width: 100%; color: var(--ink); }
+.furnish b { color: var(--ink); font-weight: 600; }
+.stage > .hud.low { inset: auto auto 12px 50%; transform: translateX(-50%); width: max-content; }
 .finishes small { flex-basis: 100%; }
 .viewbar.finishes > * { order: 0; }
 .tick { display: inline-flex; align-items: center; gap: 8px; }
@@ -655,7 +664,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
   .bar nav a { height: 44px; border-radius: 0; background: none !important; padding: 0 10px; }
   .bar nav a[aria-current="page"] { box-shadow: inset 0 -2px var(--accent); }
   .gpu-pill { height: 44px; }
-  .viewbar button, .viewbar a, .files button, .quality button, .rail summary, .examples button, .tabs button, .rooms td button { min-height: 44px; }
+  .viewbar :is(button, a, .filebutton), .files button, .quality button, .rail summary, .examples button, .tabs button, .rooms td button { min-height: 44px; }
   .check, .floors label { min-height: 44px; align-items: center; }
   .linkish { display: inline-block; padding: 11px 0; margin: -11px 0; }
   .viewbar .field, .viewbar .get { width: 100%; order: 1; }

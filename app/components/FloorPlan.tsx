@@ -2,12 +2,16 @@
 
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Stroke from './Stroke';
-import { extents, lengthOf, pointOn, straights, wallsOf, type Building, type Point } from '@/lib/building';
+import { extents, lengthOf, pointOn, straights, wallsOf, type Building, type Fixture, type Point } from '@/lib/building';
 import type { Change } from '@/lib/compare';
-import { ends, same, type Part } from '@/lib/edit';
+import { ends, floorsOf, same, type Part } from '@/lib/edit';
+import { thingName } from '@/lib/find';
+import { loose, settle, worldFor } from '@/lib/furnish';
 import { doubtOf } from '@/lib/outlines';
 import { footprint, planOf } from '@/lib/plan';
-import { clear, roomsOf, type Room, type Rule } from '@/lib/rooms';
+import { clear, holds, roomsOf, type Room, type Rule } from '@/lib/rooms';
+import type { Place } from '@/lib/walk';
+import type { Furnishing } from './Furnish';
 
 /** The room that is picked, by its floor and the point inside it: that point stays put when the way of measuring changes. */
 export type Picked = { level: number; at: string } | null;
@@ -18,11 +22,50 @@ const PAD = 46; // px round the building: overall sizes on the left and below, g
 const FOOT = 26; // and the scale bar under it all
 const wide = (text: string, px: number) => text.length * px * 0.56; // near enough to know whether a label fits its room
 
+/** The furniture of a floor to take hold of: dragged, or moved ten centimetres at a time with the arrow keys. It stays out of walls and of other things. */
+function Things({ b, level, rooms, furnish: { chosen, act }, path, at }: { b: Building; level: number; rooms: Room[]; furnish: Furnishing; path: (f: Fixture) => string; at: (x: number, y: number) => Point }) {
+  const [drag, setDrag] = useState<{ i: number; f: Fixture; moved: boolean } | null>(null), hold = useRef<{ off: Point; from: Point; place: Place } | null>(null);
+  const all = b.levels[level].fixtures ?? [], floor = floorsOf(b)[level];
+  const point = (ev: React.PointerEvent<SVGElement>): Point => { const r = ev.currentTarget.ownerSVGElement!.getBoundingClientRect(); return at(ev.clientX - r.left, ev.clientY - r.top); };
+  return (
+    <g className="things" data-loose>
+      {all.map((f, i) => {
+        if (!loose(f)) return <path key={i} d={path(f)} />;
+        const now = drag?.i === i ? drag.f : f, on = chosen?.level === level && chosen.i === i;
+        return (
+          <path key={i} d={path(now)} role="button" tabIndex={0} aria-pressed={on} aria-label={`${thingName(f)}, ${f.size[0].toFixed(2)} by ${f.size[1].toFixed(2)} m`}
+            onClick={(ev) => ev.stopPropagation()} onFocus={() => { if (!on && !drag) act.choose({ level, i }); }}
+            onPointerDown={(ev) => {
+              if (ev.button !== 0) return;
+              ev.stopPropagation(); ev.currentTarget.setPointerCapture(ev.pointerId);
+              const p = point(ev);
+              hold.current = { off: [f.at[0] - p[0], f.at[1] - p[1]], from: p, place: worldFor(b, { level, i }) };
+              setDrag({ i, f, moved: false }); act.choose({ level, i });
+            }}
+            onPointerMove={(ev) => {
+              const h = hold.current;
+              if (!h || !drag) return;
+              const p = point(ev), to: Point = [p[0] + h.off[0], p[1] + h.off[1]];
+              if (!drag.moved && Math.hypot(p[0] - h.from[0], p[1] - h.from[1]) < 0.05) return; // a click with a shaking hand
+              const got = settle(h.place, rooms.find((r) => holds(r, to)) ?? null, { ...f, at: to }, floor);
+              if (got) setDrag({ i, f: got, moved: true });
+            }}
+            onPointerUp={() => { hold.current = null; if (drag?.moved) act.drag({ level, i }, drag.f); setDrag(null); }} onPointerCancel={() => { hold.current = null; setDrag(null); }}
+            onKeyDown={(ev) => {
+              const by = ({ ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] } as Record<string, Point>)[ev.key];
+              if (by) { ev.preventDefault(); act.shift([by[0] * 0.1, by[1] * 0.1]); } else if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); act.choose({ level, i }); }
+            }}><title>{thingName(f)}</title></path>
+        );
+      })}
+    </g>
+  );
+}
+
 /**
  * One floor from above, to scale, drawn from the same numbers as the 3D view. A door is
  * drawn with its swing when the numbers say how it opens, and as a gap when they do not. One room at a time is in the tab order; the arrow keys go through them in the list's order.
  */
-export default function FloorPlan({ b, level, rule, picked, onPick, zoom, part, onPart, changes, change, dots }: { b: Building; level: number; rule: Rule; picked: Picked; onPick: (p: Picked) => void; zoom: number; part?: Part | null; onPart?: (p: Part) => void; changes?: Change[]; change?: Change; dots?: Point[] }) {
+export default function FloorPlan({ b, level, rule, picked, onPick, zoom, furnish, part, onPart, changes, change, dots }: { b: Building; level: number; rule: Rule; picked: Picked; onPick: (p: Picked) => void; zoom: number; furnish?: Furnishing; part?: Part | null; onPart?: (p: Part) => void; changes?: Change[]; change?: Change; dots?: Point[] }) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 640, h: 480 });
   useLayoutEffect(() => {
@@ -92,7 +135,7 @@ export default function FloorPlan({ b, level, rule, picked, onPick, zoom, part, 
             </g>
           );
         })}
-        <g className="things">{(lv.fixtures ?? []).map((f, i) => <path key={i} d={ring(footprint(f))} />)}</g>
+        {!furnish && <g className="things">{(lv.fixtures ?? []).map((f, i) => <path key={i} d={ring(footprint(f))} />)}</g>}
         <path className="wall" d={plan.solid.map((s) => ring(s.corners)).join('')} />
         <path className="door" d={plan.doors.filter((d) => !d.hung).map(({ corners: q }) => [q[0], q[q.length / 2 - 1], q[q.length / 2], q[q.length - 1]]).map(([a, c, d, f]) => `M${X(a[0])} ${Y(a[1])}L${X(c[0])} ${Y(c[1])}M${X(d[0])} ${Y(d[1])}L${X(f[0])} ${Y(f[1])}`).join('')} />
         <path className="leaf" d={plan.leaves.map(({ hinge, tip, shut }) => { // the leaf, and the quarter circle its edge sweeps
@@ -131,6 +174,7 @@ export default function FloorPlan({ b, level, rule, picked, onPick, zoom, part, 
           return <Stroke key={`${p.kind}${p.i}`} of={ends(lv, p)} X={X} Y={Y} className="part" data-on={same(p, part ?? null) || undefined} strokeWidth={Math.max(6, (wallsOf(lv)[w].thickness ?? b.wallThickness) * k)}
             onClick={(ev) => { ev.stopPropagation(); onPick(null); onPart(p); }} />;
         })}
+        {furnish && <Things b={b} level={level} rooms={rooms} furnish={furnish} path={(f) => ring(footprint(f))} at={(x, y) => [x0 + (x - ox) / k, y1 - (y - oy) / k]} />}{/* over all the rest, so that each can be taken hold of */}
         {on >= 0 && <path className="ring" d={[rooms[on].outline, ...rooms[on].holes].map(ring).join('')} />}
         <g className="size num">
           <path d={`M${left} ${bottom + 20}H${right}M${left} ${bottom + 15}v10M${right} ${bottom + 15}v10M${left - 20} ${top}V${bottom}M${left - 25} ${top}h10M${left - 25} ${bottom}h10`} />

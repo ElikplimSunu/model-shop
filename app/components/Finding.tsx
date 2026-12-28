@@ -15,7 +15,7 @@ import { useHere, type Way } from './Walk';
 const NEAR = 12; // metres: what stands further off is not named
 
 /** A point in the middle of the view, and the name of what is there. */
-export function Aim({ b, wayRef }: { b: Building; wayRef: RefObject<Way> }) {
+export function Aim({ b, wayRef, quiet }: { b: Building; wayRef: RefObject<Way>; quiet?: boolean }) {
   const [it, setIt] = useState<Seen | null>(null);
   const sights = useMemo(() => sightsOf(b), [b]), rooms = useMemo(() => b.levels.map((lv) => roomsOf(b, lv)), [b]);
   useEffect(() => {
@@ -29,7 +29,7 @@ export function Aim({ b, wayRef }: { b: Building; wayRef: RefObject<Way> }) {
   return (
     <div className="aim">
       <i />
-      {it && <p><b>{it.name}</b> {it.size}{it.doubt && <> <mark>To check</mark></>}</p>}
+      {it && !quiet && <p><b>{it.name}</b> {it.size}{it.doubt && <> <mark>To check</mark></>}</p>}
     </div>
   );
 }

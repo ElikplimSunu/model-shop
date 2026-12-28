@@ -30,7 +30,8 @@ export type Fixture = {
   size: [number, number]; // width and depth, metres
   rot?: number;
   from?: number; to?: number; // stairs: heights of the bottom and top of the flight above the floor; rot 0 climbs towards -y
-  h?: number; // landings: height of the top above the floor
+  h?: number; // landings: height of the top above the floor; models: their own height
+  name?: string; file?: string; // models that somebody brought in: what they are called, and the fingerprint (SHA-256) of the .glb file (app/components/Models.tsx)
 };
 
 export type Level = {
@@ -80,7 +81,7 @@ export type Roof = { eaves: number; ridge: number; along?: 'x' | 'y'; hip?: true
 
 // Three.js space: x = plan x, y = up, z = -plan y (so north stays up the screen from above).
 export type Piece =
-  | { kind: 'wall' | 'glass' | 'frame' | 'thing'; center: [number, number, number]; size: [number, number, number]; rotY: number; exterior?: boolean; roof?: boolean; mat?: Mat; step?: boolean } // step: of a stair or a landing, made to be stood on
+  | { kind: 'wall' | 'glass' | 'frame' | 'thing'; center: [number, number, number]; size: [number, number, number]; rotY: number; exterior?: boolean; roof?: boolean; mat?: Mat; step?: boolean; of?: Fixture } // step: of a stair or a landing, made to be stood on; of: a model that somebody brought in, for which this is a box as big
   | { kind: 'slab'; outline: Point[]; holes?: Point[][]; y: number; thickness: number; roof?: boolean }
   | { kind: 'solid'; of: 'wall' | 'slab'; points: P3[]; faces: number[][]; exterior?: boolean; roof: true }; // sloping parts: corners in plan x, plan y and height, and flat faces that run anticlockwise seen from outside
 export type P3 = [x: number, y: number, z: number];
@@ -99,10 +100,15 @@ const SHAPES: Record<string, (w: number, d: number, f: Fixture) => Part[]> = {
   cabinet: (w, d) => [[-w / 2, w / 2, -d / 2, d / 2, 0, 1, 'wood']],
   counter: (w, d) => [[-w / 2, w / 2, -d / 2, d / 2, 0, 0.86, 'wood'], [-w / 2, w / 2, -d / 2, d / 2, 0.86, 0.9, 'stone']],
   sink: (w, d) => [[-w / 2, w / 2, -d / 2, d / 2, 0, 0.86, 'wood'], [-w / 2, w / 2, -d / 2, d / 2, 0.86, 0.9, 'steel']],
+  shelves: (w, d) => [...[-w / 2, w / 2 - 0.02].map((x): Part => [x, x + 0.02, -d / 2, d / 2, 0, 1.8, 'wood']), [-w / 2 + 0.02, w / 2 - 0.02, d / 2 - 0.01, d / 2, 0, 1.8, 'wood'], ...[0.06, 0.4, 0.75, 1.1, 1.45, 1.78].map((z): Part => [-w / 2 + 0.02, w / 2 - 0.02, -d / 2, d / 2 - 0.01, z, z + 0.02, 'wood'])],
+  wardrobe: (w, d) => [[-w / 2, w / 2, -d / 2 + 0.02, d / 2, 0, 2, 'wood'], [-w / 2 + 0.01, -0.004, -d / 2, -d / 2 + 0.02, 0.06, 1.98, 'wood'], [0.004, w / 2 - 0.01, -d / 2, -d / 2 + 0.02, 0.06, 1.98, 'wood']],
+  bed: (w, d) => [[-w / 2, w / 2, d / 2 - 0.05, d / 2, 0, 0.95, 'wood'], [-w / 2, w / 2, -d / 2, d / 2 - 0.05, 0.12, 0.3, 'wood'], [-w / 2 + 0.03, w / 2 - 0.03, -d / 2 + 0.03, d / 2 - 0.05, 0.3, 0.52, 'porcelain'], [-w / 2 + 0.02, w / 2 - 0.02, -d / 2 + 0.02, d / 2 - 0.65, 0.52, 0.56, 'fabric']],
+  model: (w, d, f) => [[-w / 2, w / 2, -d / 2, d / 2, 0, f.h ?? 1, 'wood']], // as big as the model, and seen when its file is not at hand
   fridge: (w, d) => [[-w / 2, w / 2, -d / 2, d / 2, 0, 1.6, 'steel']],
   wc: (w, d) => [[-w * 0.4, w * 0.4, -d / 2, d * 0.15, 0, 0.4, 'porcelain'], [-w / 2, w / 2, d * 0.15, d / 2, 0, 0.8, 'porcelain']],
   basin: (w, d) => [[-0.08, 0.08, 0, d / 2, 0, 0.7, 'porcelain'], [-w / 2, w / 2, -d / 2, d / 2, 0.7, 0.85, 'porcelain']],
-  planter: (w, d) => [[-w / 2, w / 2, -d / 2, d / 2, 0, 0.5, 'stone'], [-w * 0.4, w * 0.4, -d * 0.4, d * 0.4, 0.5, 1.3, 'plant']],
+  planter: (w, d) => [[-w / 2, w / 2, -d / 2, d / 2, 0, 0.45, 'stone'], [-0.03, 0.03, -0.03, 0.03, 0.45, 0.62, 'wood'], // a small tree in a pot, narrower towards the top
+    ...[[0.45, 0.62, 0.86], [0.34, 0.86, 1.08], [0.2, 1.08, 1.3]].map(([r, z0, z1]): Part => [-r * w, r * w, -r * d, r * d, z0, z1, 'plant'])],
   stair: (w, d, f) => { // solid steps, lowest at +y, each about 0.175 m high
     const from = f.from ?? 0, to = f.to ?? from + 1.4, n = Math.max(1, Math.round((to - from) / 0.175)), run = d / n;
     return Array.from({ length: n }, (_, i): Part => [-w / 2, w / 2, d / 2 - (i + 1) * run, d / 2 - i * run, from, from + ((i + 1) * (to - from)) / n, 'stone']);
@@ -279,8 +285,10 @@ export function problems(b: Building): string[] {
         || !(Array.isArray(r.at) && r.at.length === 2 && r.at.every(Number.isFinite))) out.push(`${where}, room ${ri + 1}: needs a name in quotes and at [x, y], a point inside the room; its number, if it has one, in quotes too.`);
     });
     (lv.fixtures ?? []).forEach((f, fi) => {
-      if (!SHAPES[f.kind]) out.push(`${where}, fitting ${fi + 1}: unknown kind "${f.kind}" (use ${Object.keys(SHAPES).join(', ')}).`);
+      if (!Object.hasOwn(SHAPES, f.kind)) out.push(`${where}, fitting ${fi + 1}: unknown kind "${f.kind}" (use ${Object.keys(SHAPES).join(', ')}).`);
       else if (!(f.size?.[0] > 0 && f.size?.[1] > 0) || !f.at?.every(Number.isFinite)) out.push(`${where}, fitting ${fi + 1}: needs at [x, y] and a positive size [width, depth].`);
+      else if (f.kind === 'model' && !(f.h! > 0 && typeof f.name === 'string' && f.name && typeof f.file === 'string')) out.push(`${where}, fitting ${fi + 1}: a model needs a name, its height h and the fingerprint of its file.`);
+      else if (f.name !== undefined && typeof f.name !== 'string') out.push(`${where}, fitting ${fi + 1}: its name must be in quotes.`);
     });
   });
   if (b.roof !== undefined && !out.length) {
@@ -408,7 +416,7 @@ export function pieces(b: Building, covered = false): Piece[] {
       const r = ((f.rot ?? 0) * Math.PI) / 180, cos = Math.cos(r), sin = Math.sin(r);
       for (const [x0, x1, y0, y1, z0, z1, mat] of partsOf(f)) {
         const lx = (x0 + x1) / 2, ly = (y0 + y1) / 2, px = f.at[0] + lx * cos - ly * sin, py = f.at[1] + lx * sin + ly * cos;
-        out.push({ kind: 'thing', mat, ...((f.kind === 'stair' || f.kind === 'landing') && { step: true }), rotY: r, size: [x1 - x0, z1 - z0, y1 - y0], center: [px, floor + (z0 + z1) / 2, -py] });
+        out.push({ kind: 'thing', mat, ...((f.kind === 'stair' || f.kind === 'landing') && { step: true }), ...(f.kind === 'model' && { of: f }), rotY: r, size: [x1 - x0, z1 - z0, y1 - y0], center: [px, floor + (z0 + z1) / 2, -py] });
       }
     }
     floor += lv.height + slab;

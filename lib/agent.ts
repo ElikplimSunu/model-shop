@@ -1,6 +1,7 @@
 import { area, extents, outlineOf, problems, wallsOf, type Building } from './building';
 import { called } from './find';
 import { ends, linesOut, markOf, nameOf, ownWall, toCheck, why } from './edit';
+import { inventory } from './furnish';
 import { roomDoubts, RULES } from './outlines';
 import { roomsOf } from './rooms';
 import { chosen } from './surfaces';
@@ -44,12 +45,15 @@ export function describe(b: Building, view: { roof: boolean; floors: number }, p
   const e = extents(b), floors = levelFacts(b), all = floors.reduce((n, f) => n + f.rooms.length, 0) <= ROOMS;
   const { accepted: _, ...building } = b; // eslint-disable-line @typescript-eslint/no-unused-vars -- a person's name is no business of the assistant's model
   const own = b.levels.flatMap((lv) => roomsOf(b, lv).map((r) => ({ room: called(r), ...chosen(b, lv, r) }))).filter((s) => Object.keys(s).length > 1), chose = own.length > ROOMS ? [...own.slice(0, ROOMS), `and ${own.length - ROOMS} more rooms`] : own;
+  const held = new Map<string, Record<string, number>>(); // how many of what stand in each room
+  for (const t of inventory(b)) { const room = t.room ? called(t.room) : 'in no room', has = held.get(room) ?? {}; has[t.name] = (has[t.name] ?? 0) + t.count; held.set(room, has); }
   const doubts = b.levels.flatMap((lv) => roomDoubts(b, lv).map((d) => `${lv.name}: ${d}`));
   return {
     name: b.name,
     outside_m: { width: +e.width.toFixed(2), depth: +e.depth.toFixed(2), height_ground_to_roof_top: +(e.height - e.ground).toFixed(2) },
     levels: floors.map((f, i) => (all || ask.floor === i + 1 ? f : { ...f, rooms: `${f.rooms.length}, not listed here: ask again with floor ${i + 1}` })),
     surfaces: chose.length ? chose : 'none chosen: every room shows what its kind usually has, which the drawing does not say',
+    ...(held.size > 0 && { furniture: Object.fromEntries([...held].slice(0, ROOMS)) }),
     rooms_measured: RULES.faces, // the page can also show them to the middle of the walls
     rooms_to_check: doubts.length > FIRST ? [...doubts.slice(0, FIRST), `and ${doubts.length - FIRST} more`] : doubts,
     view: { roof_on: view.roof, floors_shown: view.floors, floors: b.levels.length },

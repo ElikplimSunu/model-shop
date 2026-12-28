@@ -35,6 +35,8 @@ const useMedia = (query: string) => useSyncExternalStore((on) => { const m = win
 export const useStill = () => useMedia('(prefers-reduced-motion: reduce)');
 /** Whether the view has the mouse: moving it looks round, and there is no pointer. */
 export const useMouse = () => useEvent('pointerlockchange', () => !!document.pointerLockElement);
+/** Whether this is used with a finger. */
+export const useFinger = () => useMedia('(pointer: coarse)');
 const useController = () => useEvent('gamepadconnected gamepaddisconnected', () => !!controller());
 
 /** The view over the whole screen: with the browser's own full screen where it has one, and over the whole window where it has not (an iPhone). */
@@ -80,8 +82,8 @@ export function tell(w: Way, told: RefObject<Spot | null>, view: HTMLElement) {
   Object.assign(view.dataset, { look: w.look.toFixed(3), tilt: w.tilt.toFixed(3), spot: `${w.spot.at.map((v) => v.toFixed(4))},${w.spot.feet.toFixed(4)}` });
 }
 
-/** Moves the camera. Lives inside the canvas while someone walks, and puts the view back when they stop. A click hands it the mouse, unless clicks mean something else (`busy`). */
-export function Walker({ wayRef, place, still, busy, onRoom, onOut, onFull }: { wayRef: RefObject<Way>; place: Place; still: boolean; busy: boolean; onRoom: (by: number) => void; onOut: () => void; onFull: () => void }) {
+/** Moves the camera. Lives inside the canvas while someone walks, and puts the view back when they stop. A click hands it the mouse, unless clicks mean something else: all of them (`busy`), or this one (`use` says so; it is told where, or null for the middle of the view). */
+export function Walker({ wayRef, place, still, busy, use, onRoom, onOut, onFull }: { wayRef: RefObject<Way>; place: Place; still: boolean; busy: boolean; use?: RefObject<((at: Point | null, finger: boolean) => boolean) | null>; onRoom: (by: number) => void; onOut: () => void; onFull: () => void }) {
   const get = useThree((s) => s.get), eye = useRef<number | null>(null), told = useRef<Spot | null>(null), down = useRef(new Set<number>());
 
   useEffect(() => {
@@ -116,7 +118,7 @@ export function Walker({ wayRef, place, still, busy, onRoom, onOut, onFull }: { 
     const el = get().gl.domElement, mine = () => document.pointerLockElement === el;
     const turn = (x: number, y: number) => { const w = wayRef.current; w.look += x; w.tilt = Math.max(-EDGE, Math.min(EDGE, w.tilt + y)); };
     let from: { id: number; x: number; y: number; far: number } | null = null;
-    const grab = (e: PointerEvent) => { if (!from && !mine()) { from = { id: e.pointerId, x: e.clientX, y: e.clientY, far: 0 }; el.setPointerCapture(e.pointerId); } };
+    const grab = (e: PointerEvent) => { if (mine()) { if (e.button === 0) use?.current?.(null, false); } else if (!from) { from = { id: e.pointerId, x: e.clientX, y: e.clientY, far: 0 }; el.setPointerCapture(e.pointerId); } };
     const drag = (e: PointerEvent) => {
       if (e.pointerId !== from?.id) return;
       const [x, y] = [e.clientX - from.x, e.clientY - from.y], k = 2.4 / el.clientHeight; // the view follows the hand
@@ -125,16 +127,17 @@ export function Walker({ wayRef, place, still, busy, onRoom, onOut, onFull }: { 
     };
     const loose = (e: PointerEvent) => {
       if (e.pointerId !== from?.id) return;
-      const click = e.type === 'pointerup' && e.pointerType === 'mouse' && e.button === 0 && from.far < 4;
+      const mouse = e.pointerType === 'mouse', click = e.type === 'pointerup' && e.button === 0 && from.far < (mouse ? 4 : 10), r = el.getBoundingClientRect();
       from = null;
-      if (click && !busy) Promise.resolve(el.requestPointerLock?.()).catch(() => {}); // refused for a second after Esc: the next click has it
+      const used = click && use?.current?.([((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2], !mouse);
+      if (click && mouse && !busy && !used) Promise.resolve(el.requestPointerLock?.()).catch(() => {}); // refused for a second after Esc: the next click has it
     };
     let had = false; // the first move after the view got the mouse tells where the mouse was before, not how far it went
     const free = (e: MouseEvent) => { if (had && mine()) turn(-e.movementX * 0.0023, -e.movementY * 0.0023); had = mine(); }; // and here it follows the eyes
     if (busy && mine()) document.exitPointerLock();
     el.addEventListener('pointerdown', grab); el.addEventListener('pointermove', drag); el.addEventListener('pointerup', loose); el.addEventListener('pointercancel', loose); document.addEventListener('mousemove', free);
     return () => { el.removeEventListener('pointerdown', grab); el.removeEventListener('pointermove', drag); el.removeEventListener('pointerup', loose); el.removeEventListener('pointercancel', loose); document.removeEventListener('mousemove', free); };
-  }, [get, wayRef, busy]);
+  }, [get, wayRef, busy, use]);
 
   useFrame(({ camera, gl }, dt) => {
     if (gl.xr.isPresenting) return; // a head moves it (Headset.tsx)
@@ -207,17 +210,17 @@ export function InRoom({ all, wayRef, children }: { all: Stand[]; wayRef: RefObj
   return children(useHere(wayRef, (s) => roomAt(all, s)));
 }
 
-/** Which room one is in, and how to go about with what is at hand. */
-export function Where({ b, all, wayRef, still, brief, capture }: { b: Building; all: Stand[]; wayRef: RefObject<Way>; still: boolean; brief: boolean; capture: (at: Point) => string | undefined }) {
+/** Which room one is in, and how to go about with what is at hand. `clicks`: a click on the view gives it the mouse. */
+export function Where({ b, all, wayRef, still, brief, clicks, capture }: { b: Building; all: Stand[]; wayRef: RefObject<Way>; still: boolean; brief: boolean; clicks: boolean; capture: (at: Point) => string | undefined }) {
   const name = useHere(wayRef, (spot) => { const s = roomAt(all, spot), c = !s && capture(spot.at); return s ? `${called(s.room)}, ${b.levels[s.level].name}` : c ? `In ${c}` : 'Between rooms'; });
-  const mouse = useMouse(), pad = useController(), finger = useMedia('(pointer: coarse)');
+  const mouse = useMouse(), pad = useController(), finger = useFinger();
   return (
     <p className="sizes">
       <b role="status">{name}</b>{!(brief && !mouse) && <span className="tip">. {still ? `Pick a room, and turn with the arrows${pad ? ', or use the shoulder buttons and the cross of your controller' : ''}. Drag to look up and down.`
         : mouse ? 'Look with the mouse, walk with W A S D, hurry with Shift. Esc gives the mouse back.'
         : pad ? 'Controller: the left stick walks, the right one looks, the shoulder buttons go from room to room.'
         : finger ? 'Hold the arrows on the view to walk. Drag to look round.'
-        : `Walk with the arrow keys or W A S D. ${'requestPointerLock' in document.documentElement ? 'Click the view to look with the mouse, or drag it.' : 'Drag to look round.'}`}</span>}
+        : `Walk with the arrow keys or W A S D. ${clicks && 'requestPointerLock' in document.documentElement ? 'Click the view to look with the mouse, or drag it.' : 'Drag to look round.'}`}</span>}
     </p>
   );
 }

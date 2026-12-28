@@ -185,9 +185,9 @@ def extras(b, f):
         for i, t in enumerate(lv['things']):
             c, s = math.cos(math.radians(t['rot'])), math.sin(math.radians(t['rot']))
             pts = np.array([(t['at'][0] + x * c - y * s, t['at'][1] + x * s + y * c, floor + z) for x0, x1, y0, y1, z0, z1, _ in t['parts'] for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)])
-            name = f"{'WC' if t['kind'] == 'wc' else t['kind'].capitalize()} {i + 1}"
+            name = f"{t['name']} {i + 1}"
             kind = CLASS.get(t['kind'], 'IfcFurnishingElement')
-            el, = [e for e in ue.get_decomposition(storey) if e.is_a(FOUR.get(kind, kind) if four else kind) and e.Name.split(',')[0] == name]
+            el, = [e for e in ue.get_decomposition(storey) if e.is_a(FOUR.get(kind, kind) if four else kind) and e.Name.removesuffix(', flight') == name]
             a, z = box(el)
             assert np.allclose(a, pts.min(0), atol=1e-6) and np.allclose(z, pts.max(0), atol=1e-6), (el.Name, a, z, pts.min(0), pts.max(0))
             assert ue.get_materials(el), el.Name
@@ -433,7 +433,8 @@ def check(b, version='IFC2X3'):
 # a building with everything, and each kind of part left out in turn: it goes, the rest stays, and the walls, doors and windows do not change
 full = {**house, 'name': 'House with everything', 'finishes': {'home': {'floor': 'oak', 'wall': 'blue'}, 'wet': {'ceiling': 'boards'}}, 'parapet': 0.6, 'balustrade': 0.5, 'site': [{'level': 0}, {'level': -1.2, 'outline': [[10, 0], [14, 0], [14, 4], [10, 4]]}], 'colors': {'outside': 'rgb(200, 100, 50)'},
         'levels': [{**house['levels'][0], 'fixtures': [{'kind': 'stair', 'at': [4, 3], 'size': [1, 3], 'rot': 90, 'to': 1.5}, {'kind': 'landing', 'at': [2, 3], 'size': [1, 1], 'h': 1.5}, {'kind': 'desk', 'at': [7, 5], 'size': [1.4, 0.7], 'rot': 30},
-                                                       {'kind': 'wc', 'at': [1, 1], 'size': [0.4, 0.7]}, {'kind': 'planter', 'at': [8, 1], 'size': [0.5, 0.5]}]}] + house['levels'][1:]}
+                                                       {'kind': 'wc', 'at': [1, 1], 'size': [0.4, 0.7]}, {'kind': 'planter', 'at': [8, 1], 'size': [0.5, 0.5]},
+                                                       {'kind': 'bed', 'at': [8, 3], 'size': [0.95, 2.05], 'rot': 90}, {'kind': 'model', 'name': 'Reception desk, "oak"', 'file': '0' * 64, 'at': [5.5, 5], 'size': [1.2, 0.8], 'h': 1.1, 'rot': 15}]}] + house['levels'][1:]}
 
 
 def count(f):

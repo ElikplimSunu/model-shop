@@ -17,7 +17,7 @@ export type Box = { c: Point; u: Point; half: Point; low: number; top: number; s
 type Flat = { outline: Point[]; holes: Point[][]; top: number };
 export type Place = { boxes: Box[]; near: Map<string, Box[]>; flats: Flat[]; middle: Point; reach: number };
 
-const cell = (x: number, y: number) => `${Math.floor(x)},${Math.floor(y)}`; // a metre square
+export const cell = (x: number, y: number) => `${Math.floor(x)},${Math.floor(y)}`; // a metre square
 /** Whether a point is in a ring or on its edge. Written out, not asked of Clipper, because a walk asks it at every step and a search for a way a million times. */
 const inside = ([x, y]: Point, ring: Point[]) => {
   let odd = false;
@@ -68,6 +68,12 @@ export function openPieces(b: Building, covered = false): Piece[] {
   });
 }
 
+/** Notes a box in each metre of the plan that it is in or beside. */
+export function putIn(near: Place['near'], b: Box) {
+  const [ex, ey] = [0, 1].map((k) => Math.abs(b.u[k]) * b.half[0] + Math.abs(b.u[1 - k]) * b.half[1] + R);
+  for (let x = Math.floor(b.c[0] - ex); x <= b.c[0] + ex; x++) for (let y = Math.floor(b.c[1] - ey); y <= b.c[1] + ey; y++) { const k = cell(x, y), l = near.get(k); if (l) l.push(b); else near.set(k, [b]); }
+}
+
 /** Everything that can be stood on or walked into. */
 export function placeOf(b: Building): Place {
   const all = openPieces(b), xs = b.levels.flatMap(outlineOf);
@@ -75,10 +81,7 @@ export function placeOf(b: Building): Place {
   const reach = Math.max(hi[0] - lo[0], hi[1] - lo[1]) / 2 + FAR;
   const boxes = all.flatMap((p): Box[] => (p.kind === 'slab' || p.kind === 'solid' ? [] : [{ c: [p.center[0], -p.center[2]], u: [Math.cos(p.rotY), Math.sin(p.rotY)], half: [p.size[0] / 2, p.size[2] / 2], low: p.center[1] - p.size[1] / 2, top: p.center[1] + p.size[1] / 2, ...('step' in p && p.step && { step: true }) }]));
   const near: Place['near'] = new Map(); // what is in or beside each metre of the plan, so that a step does not look at the whole building
-  for (const b of boxes) {
-    const [ex, ey] = [0, 1].map((k) => Math.abs(b.u[k]) * b.half[0] + Math.abs(b.u[1 - k]) * b.half[1] + R);
-    for (let x = Math.floor(b.c[0] - ex); x <= b.c[0] + ex; x++) for (let y = Math.floor(b.c[1] - ey); y <= b.c[1] + ey; y++) { const k = `${x},${y}`; const l = near.get(k); if (l) l.push(b); else near.set(k, [b]); }
-  }
+  for (const b of boxes) putIn(near, b);
   return {
     boxes, near,
     flats: [...all.flatMap((p): Flat[] => (p.kind === 'slab' ? [{ outline: p.outline, holes: p.holes ?? [], top: p.y + p.thickness }] : [])), ...grounds(b, reach + 1).map((g) => ({ outline: g.outline, holes: g.holes, top: g.y }))],

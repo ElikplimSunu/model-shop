@@ -24,12 +24,12 @@ const onPage = (run) => (args) => {
  * assistant's answer (public/site.js). A small model may say that it did a thing it never did; this line cannot.
  *
  * :param run: Takes the page object and the validated arguments.
- * :param words: Takes the arguments and gives what was done.
+ * :param words: Takes the arguments and the result and gives what was done.
  * :return: The action's execute function.
  */
 const doing = (run, words) => onPage((page, args) => {
   const result = run(page, args);
-  if (result?.ok !== false && !result?.private) globalThis.dispatchEvent?.(new CustomEvent("modelshop:done", { detail: words(args) }));
+  if (result?.ok !== false && !result?.private) globalThis.dispatchEvent?.(new CustomEvent("modelshop:done", { detail: words(args, result) }));
   return result;
 });
 /** The same for an operation that only reads: the line says when an answer was given without looking at the page. */
@@ -53,6 +53,9 @@ const SURFACES = {
   ceiling: ["plaster", "grid", "boards", "concrete"],
 };
 
+/** The things of lib/furnish.ts that can be put into a room, compared in the same test too. */
+const THINGS = ["Desk", "Table", "Chair", "Armchair", "Sofa", "Cabinet", "Shelves", "Wardrobe", "Bed", "Single bed", "Worktop", "Sink", "Fridge", "Toilet", "Washbasin", "Plant"];
+
 const NO_ARGS = { type: "object", properties: {}, additionalProperties: false };
 
 /**
@@ -63,7 +66,7 @@ const NO_ARGS = { type: "object", properties: {}, additionalProperties: false };
 export function registerActions(actions) {
   actions.register({
     name: "get_building",
-    description: "Read the building on the Buildings page, in metres: the outside size, each floor's height, area, walls, doors and windows, its rooms with their areas, what to check about the rooms, and what the 3D view shows. Call it before answering about the building or changing it, and again in each turn: the visitor can also change the page. Ask with numbers true only to change something: that adds \"building\", every number the page is made of, which is long.",
+    description: "Read the building on the Buildings page, in metres: the outside size, each floor's height, area, walls, doors and windows, its rooms with their areas and furniture, what to check about the rooms, and what the 3D view shows. Call it before answering about the building or changing it, and again in each turn: the visitor can also change the page. Ask with numbers true only to change something: that adds \"building\", every number the page is made of, which is long.",
     effect: "read",
     inputSchema: {
       type: "object",
@@ -129,7 +132,7 @@ export function registerActions(actions) {
   });
   actions.register({
     name: "set_view",
-    description: "Change what the 3D view shows: roof false lifts the roof off to see inside, true puts it back; floors shows the bottom floors only, from 1 to all of them. Changes no numbers.",
+    description: "Change what the 3D view shows: roof false lifts the roof off to see inside, true puts it back; floors shows the bottom floors only, from 1 to all of them.",
     effect: "write",
     inputSchema: {
       type: "object",
@@ -143,14 +146,14 @@ export function registerActions(actions) {
   });
   actions.register({
     name: "set_surface",
-    description: "Choose what the floor, the walls or the ceiling of a room look like, for that room or for all rooms of its kind. Until somebody chooses, a room shows what its kind usually has, marked as assumed. Returns the rooms it changed, or ok false with the reason. website_undo reverses it.",
+    description: "Choose what the floor, walls or ceiling of a room look like, or of all rooms of its kind. Until then it shows what is usual, marked as assumed. Returns the rooms it changed, or ok false with the reason. website_undo reverses it.",
     effect: "write",
     inputSchema: {
       type: "object",
       additionalProperties: false,
       required: ["room", "side", "surface"],
       properties: {
-        room: { type: "string", minLength: 1, maxLength: 80, description: "Its number or name, such as 201 or Open office." },
+        room: { type: "string", minLength: 1, maxLength: 80, description: "Its number or name, such as 201." },
         side: { type: "string", enum: Object.keys(SURFACES) },
         surface: { type: "string", enum: [...new Set(Object.values(SURFACES).flat()), "usual"], description: `${Object.entries(SURFACES).map(([side, all]) => `${side}: ${all.join(", ")}`).join("; ")}. usual: back to what is assumed.` },
         all: { type: "boolean", description: "true: every room of the same kind, such as all offices." },
@@ -159,8 +162,25 @@ export function registerActions(actions) {
     execute: doing((page, args) => page.setSurface(args), ({ room, side, surface, all }) => `chose ${surface === "usual" ? "the usual surface" : surface} for the ${side} of ${all ? `all rooms like ${room}` : room}`),
   });
   actions.register({
+    name: "furnish",
+    description: "Put furniture or fittings into a room, or take them out. Each finds its own place: back to a wall, doors kept free, a chair at a desk or table. Returns how many were done and are there now, or ok false with the reason. website_undo reverses it.",
+    effect: "write",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["room", "thing"],
+      properties: {
+        room: { type: "string", minLength: 1, maxLength: 80, description: "Its number or name, such as 201." },
+        thing: { type: "string", enum: THINGS },
+        count: { type: "integer", minimum: 1, maximum: 50 },
+        take_out: { type: "boolean" },
+      },
+    },
+    execute: doing((page, args) => page.furnish(args), ({ room, thing, count = 1, take_out: out }, { done } = {}) => `${out ? "took" : "put"} ${done ?? count} ${thing.toLowerCase()}${(done ?? count) === 1 || thing === "Shelves" ? "" : "s"} ${out ? "out of" : "into"} ${room}`),
+  });
+  actions.register({
     name: "take_to",
-    description: "Stand the visitor inside the building and show them the way to a room or a door: arrows on the floor, and how far it is. For \"take me to\", \"where is\" and \"how do I get to\". Changes no numbers.",
+    description: "Stand the visitor inside the building and show them the way to a room or a door: arrows on the floor, and how far it is. For \"take me to\", \"where is\" and \"how do I get to\".",
     effect: "write",
     inputSchema: {
       type: "object",
