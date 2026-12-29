@@ -189,7 +189,7 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
     const shot = path.join('test-results', `${name.replace(/\W+/g, '-')}.png`);
     const said = await Promise.race([p.evaluate(() => `The page says: ${[...document.querySelectorAll('h1, h2, h3, [role=alert], [role=status], [aria-selected=true]')].map((x) => x.textContent.trim().slice(0, 60)).join(' | ')}`), p.waitForTimeout(5000).then(() => 'The page no longer answers.')]).catch((x) => x.message);
     await p.screenshot({ path: path.join(ROOT, shot), timeout: 5000 }).catch(() => {});
-    console.log(`FAILED  ${name} after ${took()} (${shot})\n${e.message}\n${wrong().slice(0, 5).join('\n')}\n${said}\n${heard.slice(-6).join('\n')}`);
+    console.log(`FAILED  ${name} after ${took()} (${shot})\n${e.message}\nat line ${[...`${e.stack}`.matchAll(/check_pages\.mjs:(\d+)/g)].map((m) => m[1]).join(', ')}\n${wrong().slice(0, 5).join('\n')}\n${said}\n${heard.slice(-6).join('\n')}`);
   }
   await browser.close();
 }
@@ -603,7 +603,7 @@ const checks = [
     assert.equal(await view.getAttribute('data-painted'), '0');
   }, { size, still: false })),
   ...(STATIC ? [] : [() => check('a painted room is seen plain and imagined with a controller, and with a headset on', async (p, { button }) => {
-    await p.addInitScript(() => { window.pads = [null]; navigator.getGamepads = () => window.pads; });
+    await p.addInitScript(() => { window.pads = [null]; window.looked = 0; navigator.getGamepads = () => { window.looked++; return window.pads; }; });
     await p.addInitScript(String(read('node_modules/iwer/build/iwer.min.js')));
     await p.addInitScript(() => { window.vr = new IWER.XRDevice(IWER.metaQuest3); window.vr.installRuntime({ forceInstall: true }); });
     await p.goto(`${at}/buildings/`);
@@ -619,10 +619,11 @@ const checks = [
 
     // Y, or the triangle
     const hold = (on) => p.evaluate((on) => { window.pads[0] = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: on === i })) }; }, on);
+    const seen = async () => { const was = await p.evaluate(() => window.looked); await p.waitForFunction((was) => window.looked > was + 2, was); }; // the page has looked at the controller since, however slowly it draws
     await hold(null); await p.evaluate(() => window.dispatchEvent(new Event('gamepadconnected')));
     await p.getByText('Y or triangle shows the rooms plain or imagined, X or square goes to the next picture.').waitFor();
-    await hold(3); await coat(0); await p.waitForTimeout(300); await coat(0); // held down it counts once
-    await hold(null); await p.waitForTimeout(200); await hold(3); await coat(1); await hold(null);
+    await hold(3); await coat(0); await seen(); await coat(0); // held down it counts once
+    await hold(null); await seen(); await hold(3); await coat(1); await hold(null); await seen();
     // X, or the square: to where a picture was taken
     const where = () => p.locator('canvas[data-spot]').evaluate((c) => `${c.dataset.spot} ${c.dataset.look}`), moved = (from) => p.waitForFunction((from) => { const c = document.querySelector('canvas[data-spot]'); return `${c.dataset.spot} ${c.dataset.look}` !== from; }, from);
     let from = await where(); await hold(2); await moved(from); await hold(null);

@@ -20,7 +20,7 @@ import { useHere, type Way } from './Walk';
 // in which a wall moved or a door was made up is painted again, and after a few tries left out.
 
 /** A room as it was painted: its pictures and where each was taken from. `plain`: how many sides stayed plain because the painter would not leave the building alone. */
-export type Painted = { stamp: string; room: string; style: Style; words: string; at: number; plain: number; sheets: { from: From; picture: Blob; kept: number; /** How light and warm its walls are. */ tone: Tone | null }[] };
+export type Painted = { stamp: string; room: string; style: Style; words: string; at: number; plain: number; sheets: { from: From; /** The file itself: a Blob is not kept by Safari in a private window. */ picture: ArrayBuffer; kept: number; /** How light and warm its walls are. */ tone: Tone | null }[] };
 type Offer = { ready: false } | { ready: true; here: boolean; px: number; dollars: number };
 type Job = { room: string; done: number; of: number; rooms: number; again: boolean; since: number };
 type Hands = { /** `bare`: without any paint. */ take: (all: From[], px: number, bare?: boolean) => Plate[] };
@@ -29,8 +29,8 @@ const PX = 768; // points across, of a picture that is painted and measured
 const TRIES = 3, KEEP = 200; // pictures asked for before a side stays plain, and rooms that a browser keeps
 const base64 = (c: HTMLCanvasElement) => c.toDataURL('image/png').split(',')[1];
 const small = (c: HTMLCanvasElement, px: number) => { const s = document.createElement('canvas'); s.width = s.height = px; const g = s.getContext('2d')!; g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, px, px); return s; };
-const blobOf = (c: HTMLCanvasElement) => new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('This browser could not keep the picture.'))), 'image/webp', 0.9));
-const pictureOf = async (from: string | Blob) => { const im = new Image(), url = typeof from === 'string' ? from : URL.createObjectURL(from); try { im.src = url; await im.decode(); return im; } finally { if (typeof from !== 'string') URL.revokeObjectURL(url); } };
+const fileOf = (c: HTMLCanvasElement) => new Promise<ArrayBuffer>((ok, no) => c.toBlob((b) => (b ? ok(b.arrayBuffer()) : no(new Error('This browser could not keep the picture.'))), 'image/webp', 0.9)); // Safari makes it a PNG
+const pictureOf = async (from: string | ArrayBuffer) => { const im = new Image(), url = typeof from === 'string' ? from : URL.createObjectURL(new Blob([from], { type: new Uint8Array(from)[0] === 0x89 ? 'image/png' : 'image/webp' })); try { im.src = url; await im.decode(); return im; } finally { if (typeof from !== 'string') URL.revokeObjectURL(url); } };
 
 export type Looks = ReturnType<typeof useLook>;
 const NONE: Stand[] = [];
@@ -83,7 +83,7 @@ export function useLook(b: Building, all: Stand[] = NONE, stays = false) {
           const tone = toneOf(plate.shape, verdict.rgba, bare.picture.getContext('2d')!.getImageData(0, 0, PX, PX).data), like = words.trim() ? [...done.sheets, ...[...painted.values()].flatMap((p) => (p.style === style && p.words === words ? p.sheets : []))].find((x) => x.tone)?.tone : STYLES[style].tone;
           const lit = tone && like ? retone(verdict.rgba, tone, like) : tone?.tone ?? null;
           g.putImageData(new ImageData(verdict.rgba, PX, PX), 0, 0);
-          done = { ...done, sheets: [...done.sheets, { from, picture: await blobOf(plate.picture), kept: verdict.kept, tone: lit }] };
+          done = { ...done, sheets: [...done.sheets, { from, picture: await fileOf(plate.picture), kept: verdict.kept, tone: lit }] };
         }
         if (!good) done = { ...done, plain: done.plain + 1 };
         if (stampOf(now.current, s.level, s.room) !== stamp) throw new Error(`${name} was changed while it was being painted.`);
