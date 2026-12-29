@@ -101,7 +101,9 @@ export function Filming({ b, films, all, wayRef, look }: { b: Building; films: F
     if (!f || f.press.state !== 'configured' || f.press.encodeQueueSize >= WAIT) return; // a written walk waits for the encoder; one's own goes on without this picture
     const { shots } = f.take;
     if (!shots && f.at - f.last < 0.9 / RATE) return;
-    const { g, font } = f, { width: W, height: H } = g.canvas, here = roomAt(all, wayRef.current.spot), px = Math.max(15, Math.round(Math.min(W, H) * 0.024)), pad = Math.round(px * 0.6);
+    const here = roomAt(all, wayRef.current.spot);
+    if (shots && here && !look.laid(here)) return; // and for the paint of the room it comes into
+    const { g, font } = f, { width: W, height: H } = g.canvas, px = Math.max(15, Math.round(Math.min(W, H) * 0.024)), pad = Math.round(px * 0.6);
     g.drawImage(gl.domElement, 0, 0, W, H);
     g.textBaseline = 'top';
     /** A label in a corner, as on the page. */

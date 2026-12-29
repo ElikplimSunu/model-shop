@@ -4,6 +4,7 @@ import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Building, Piece, Point } from '@/lib/building';
+import { LEAF } from '@/lib/look';
 
 // The pieces of a building as bodies with a surface: one by one, as the crew puts them up, or as few bodies as will do for someone who walks inside.
 
@@ -80,7 +81,7 @@ export function Whole({ parts, mats }: { parts: Piece[]; mats: Mats }) {
   const bodies = useMemo(() => {
     const by = new Map<string, Piece[]>();
     for (const p of parts) {
-      const [x, y, z] = p.kind === 'slab' ? [p.outline[0][0], p.y, p.outline[0][1]] : p.kind === 'solid' ? p.points[0] : p.center, k = [matOf(p), Math.floor(x / TILE), Math.floor(y / HIGH), Math.floor(z / TILE)].join('|');
+      const [x, y, z] = p.kind === 'slab' ? [p.outline[0][0], p.y, p.outline[0][1]] : p.kind === 'solid' ? p.points[0] : p.center, k = [matOf(p) + (p.kind === 'thing' && p.leaf ? '|leaf' : ''), Math.floor(x / TILE), Math.floor(y / HIGH), Math.floor(z / TILE)].join('|');
       const l = by.get(k); if (l) l.push(p); else by.set(k, [p]);
     }
     const m = new THREE.Matrix4(), turn = new THREE.Euler(), ends = endsOf(parts);
@@ -97,11 +98,11 @@ export function Whole({ parts, mats }: { parts: Piece[]; mats: Mats }) {
         }
         return g.applyMatrix4(m.makeRotationFromEuler(turn.set(...rotation)).setPosition(...position));
       });
-      return { k, mat: k.split('|')[0] as keyof Mats, geo: mergeGeometries(all) };
+      return { k, mat: k.split('|')[0] as keyof Mats, leaf: k.split('|')[1] === 'leaf', geo: mergeGeometries(all) };
     });
   }, [parts]);
   useEffect(() => () => bodies.forEach((x) => x.geo.dispose()), [bodies]);
-  return bodies.map(({ k, mat, geo }) => <mesh key={k} geometry={geo} material={mats[mat]} userData={{ part: partOf(mat) }} castShadow={mat !== 'glass'} receiveShadow />);
+  return bodies.map(({ k, mat, leaf, geo }) => <mesh key={k} geometry={geo} material={mats[mat]} userData={{ part: leaf ? LEAF : partOf(mat) }} castShadow={mat !== 'glass'} receiveShadow />);
 }
 
 /** The building for a file: every piece an object of its own, whatever is on the screen. */

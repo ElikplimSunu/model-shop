@@ -2,7 +2,7 @@
 
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Grid, Html, OrbitControls } from '@react-three/drei';
-import { ComponentRef, type Dispatch, type Ref, type SetStateAction, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { ComponentRef, type Dispatch, type Ref, type SetStateAction, useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import type { Change } from '@/lib/compare';
@@ -23,7 +23,7 @@ import { Coats, Imagined, LookPanel, LookSwitch, useLook } from './Look';
 import { Captured, TapeLine } from './Captured';
 import { lengthOf, type Held, type Tape } from './Captures';
 import SheetView, { nextAfter, type Tool } from './SheetView';
-import { goalFor, goalsOf, longOf } from '@/lib/find';
+import { called, goalFor, goalsOf, longOf } from '@/lib/find';
 import { extents, facesOf, grounds, outlineOf, pointOn, wallsOf, type Building, type Piece, type Point } from '@/lib/building';
 import { accept, ends, exists, floorsOf, heightOf, loose, markOf, nameOf, partAt, remove, setBow, setOpening, setThickness, why, type Part } from '@/lib/edit';
 import Metres from './Metres';
@@ -248,9 +248,9 @@ const TOOLS = { wall: 'Drag from one end of the wall to the other. It jumps to w
 
 /** Captures of the real building in this view, whether the model is shown with them, and the tape that measures both. */
 export type Real = { all: Held[]; model: boolean; tape: Tape | null; setTape: Dispatch<SetStateAction<Tape | null>> };
-export type Hands = { walkIn: (capture: number) => unknown; walkTo: (name: string) => { ok: boolean; reason?: string; to?: string; floor?: string; metres?: number } };
+export type Hands = { walkIn: (capture: number) => unknown; walkTo: (name: string) => { ok: boolean; reason?: string; to?: string; floor?: string; metres?: number }; /** Go in, and show the rooms as they could look, or plain. */ imagine: (on: boolean) => Promise<{ ok: boolean; reason?: string; [k: string]: unknown }> };
 
-export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, comparing, onChange, undo = null, without = [], schema = 'IFC2X3', codes = null, stays = false }: { ref?: Ref<Hands>; real: Real; b: Building; /** Its drawing must not leave this computer. */ stays?: boolean; without?: Extra[]; schema?: Kind; codes?: Codes | null;  reading: Reading | null; comparing?: { changes: Change[]; on?: Change; dots?: Point[]; level?: number } | null; onChange: (b: Building) => void; undo?: (() => void) | null } & Look & Above) {
+export default function BuildingViewer({ ref, tour = false, onTour, real, b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, comparing, onChange, undo = null, without = [], schema = 'IFC2X3', codes = null, stays = false }: { ref?: Ref<Hands>; /** Go in at once, and show the rooms as they could look. */ tour?: boolean; onTour?: () => void; real: Real; b: Building; /** Its drawing must not leave this computer. */ stays?: boolean; without?: Extra[]; schema?: Kind; codes?: Codes | null;  reading: Reading | null; comparing?: { changes: Change[]; on?: Change; dots?: Point[]; level?: number } | null; onChange: (b: Building) => void; undo?: (() => void) | null } & Look & Above) {
   const [tool, setTool] = useState<Tool>(null);
   const part = reading && exists(b, reading.part) ? reading.part : null, sheet = reading && plan !== null ? b.levels[plan].sheet : undefined;
   const onSheet = !!sheet && reading!.onSheet, anySheet = !!reading && b.levels.some((lv) => lv.sheet);
@@ -318,7 +318,15 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
     const found = ask(goal, place), end = goal.at.find((g) => g.at === found?.at(-1)?.at);
     return found ? { ok: true, to: goal.name, floor: b.levels[(end ?? goal.at[0]).level].name, metres: Math.round(longOf(found)) } : { ok: false, reason: `No way on foot leads to ${goal.name}: a door may be missing in the drawing.` };
   };
-  useImperativeHandle(ref, () => ({ walkIn, walkTo }));
+  const imagine: Hands['imagine'] = async (on) => { // for the assistant too
+    if (!can3D) return { ok: false, reason: 'This browser has no 3D view, so nobody can walk in it.' };
+    const { all } = inside ?? worldOf(), rooms = await look.show(on, all);
+    if (!on) return { ok: true, imagined: false };
+    if (!rooms.length) return { ok: false, reason: 'No room of this building is painted yet. "Imagined look", in the walk, paints them where the app runs on the visitor\'s own computer.' };
+    if (!walk) enter();
+    return { ok: true, imagined: true, painted_rooms: rooms.length > 12 ? `${rooms.length} of ${all.length}` : rooms.map((s) => called(s.room)), from_the_drawing: 'walls, doors, windows, where furniture stands', made_up: 'all else: materials, colours, light, what hangs on walls or is seen outside' };
+  };
+  useImperativeHandle(ref, () => ({ walkIn, walkTo, imagine }));
   const hop = (by: number) => { // the next room in the list, or the one before
     const { all } = inside!, i = all.indexOf(roomAt(all, way.current.spot)!);
     if (all.length) enterRoom(all[(Math.max(i, by < 0 ? 0 : -1) + by + all.length) % all.length]);
@@ -328,6 +336,13 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
     const here = roomAt(inside!.all, way.current.spot), all = here ? seats(here) : [], w = way.current;
     if (all.length) go(w, all[(all.findIndex((x) => Math.hypot(x.at[0] - w.spot.at[0], x.at[1] - w.spot.at[1]) < 0.05 && Math.cos(x.look - w.look) > 0.99) + 1) % all.length]);
   };
+  const better = useEffectEvent(() => { // who still stands where the room was entered goes to where its first picture was taken: it looks best from there
+    const w = way.current, here = inside && roomAt(inside.all, w.spot), to = here && Math.hypot(here.at[0] - w.spot.at[0], here.at[1] - w.spot.at[1]) < 0.01 && seats(here)[0];
+    if (to) go(w, to);
+  });
+  useEffect(() => { if (!look.job) better(); }, [look.of, look.job]);
+  const begin = useEffectEvent(() => { if (!tour) return; onTour?.(); setDoing('look'); if (can3D) enter(); }); // its panel brings the painted rooms
+  useEffect(() => { begin(); }, [tour]); // eslint-disable-line react-hooks/set-state-in-effect -- once, when it is asked for on the page
   const brought = useModels(b); // models that people brought in stand there themselves, once their files are open
   const parts = useMemo(() => (!model && captured.length ? [] : walk ? openPieces(bare, true) : openPieces(shown, true).filter((p) => roof || !p.roof)).filter((p) => !boxOnly(p)), [bare, walk, shown, roof, model, captured.length, brought]); // eslint-disable-line react-hooks/exhaustive-deps -- `brought` changes when a model has come
   const [built, setBuilt] = useState(''); // built: which building the crew has put up

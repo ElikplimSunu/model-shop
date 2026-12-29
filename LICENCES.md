@@ -38,6 +38,7 @@ What it comes to:
 | The surfaces inside a building: boards, tiles, brick, carpet and the rest | Seen while walking, and packed into the `.glb` | Drawn by this app's own code (`app/components/Surfaces.tsx`), no picture of anyone's: MIT, with this repository | Yes |
 | `Archivo` and `IBM_Plex_Mono`, from Google Fonts | The letters on the pages | SIL Open Font License 1.1 | Yes, if the fonts are not sold by themselves |
 | `clinic.json`, `clinic-drawing`, `clinic-drawing-2`, and the drawings in `benchmark/` | The demo building and test drawings, all made up for this project | MIT, with this repository | Yes |
+| `clinic-look` | The rooms of the demo clinic, painted over by FLUX.2 [klein] 4B from the app's own pictures of them | MIT, with this repository; the model is Apache 2.0 | Yes |
 | `meeting-plain.jpg` | A room of the demo clinic, seen in the app | MIT, with this repository | Yes |
 | `meeting-imagined.jpg` | The same room, painted over by FLUX.2 [klein] 4B from the app's own picture | MIT, with this repository; the model is Apache 2.0 | Yes |
 | [Medical-Dental Clinic](https://github.com/buildingsmart-community/Community-Sample-Test-Files) (`benchmark/real/medical-clinic.json`), from BSI (2020) "Medical-Dental Test Files", buildingSMART International | Where the walls, doors and windows of a real clinic are, taken out of its designers' own model. We changed the form, not the places | CC BY 4.0 | Yes, if you name the source and say what you changed |

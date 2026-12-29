@@ -524,6 +524,7 @@ const checks = [
   }, { size, still: size === 'phone' })),
   ...['desktop', 'phone'].map((size) => () => check(`a room is painted like a photograph, keeps its walls, is walked in, and is plain again when one likes, ${size}`, async (p, { button, tidy }) => {
     const clinic = String(read('public/samples/clinic.json')), words = `soft light ${size}`, mine = () => painted.filter((a) => a.prompt.includes(words)), phone = size === 'phone';
+    await p.route('**/clinic-look/index.json', (r) => r.fulfill({ json: { rooms: [] } })); // as in a building of one's own: nothing came painted
     const open = async () => { await p.goto(`${at}/buildings/`); await p.getByRole('tab', { name: 'Numbers' }).click(); await numbers(p).fill(clinic); await button('Walk').click(); await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '208 WC' }); };
     await open();
     await button('Imagined look').click();
@@ -546,27 +547,30 @@ const checks = [
     for (const a of asked) { assert.equal(a.size, '512x512'); assert.match(a.prompt, /Keep every wall, corner, door, window and opening exactly where it is/); assert.match(a.prompt, /glossy white wall tiles/); assert.match(a.prompt, /There is no (other )?window, no (other )?door and no (other )?furniture/); }
     await label.getByText('Imagined look.').waitFor();
     await p.locator('.view canvas[data-painted="1"]').waitFor();
-    const warm = await warmth();
+    const shown = async (least) => { let w = await warmth(); for (let k = 0; k < 11 && w <= least; k++) w = await warmth(); return w; }; // a slow computer takes a while to put on the screen what was drawn
+    const warm = await shown(plain + 25);
     assert.ok(warm > plain + 25, `the paint is on the walls: ${plain} before, ${warm} after`);
     await tidy('a painted room', '.view');
 
     // plain and back: by the button, by the key, and on the whole screen
+    let worked = 0; p.on('worker', () => { worked++; });
     await press('Plain').click(); await label.waitFor({ state: 'detached' });
     for (const label of ['209 WC', '208 WC']) await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label }); // once it was painted, one was taken to where its first picture is from
     const again = await warmth();
     assert.ok(Math.abs(again - plain) < 6, `plain is as it was: ${plain}, then ${again}`);
     if (!phone) { await view.click({ trial: true }); await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press('i'); } else await press('Imagined').click();
     await label.waitFor(); await p.locator('.view canvas[data-painted="1"]').waitFor();
+    assert.equal(worked, 0, 'the paint was kept while the room was plain, and not worked out anew');
     await button('Full screen').click();
     const pair = p.locator('.stage').getByRole('group', { name: 'How the rooms look' });
     await pair.getByRole('button', { name: 'Imagined', pressed: true }).waitFor();
     await tidy('a painted room on the whole screen', '.stage');
-    await pair.getByRole('button', { name: 'Plain' }).click(); await label.waitFor({ state: 'detached' }); await pair.getByRole('button', { name: 'Imagined' }).click(); await label.waitFor();
+    await pair.getByRole('button', { name: 'Plain' }).click(); await label.waitFor({ state: 'detached' }); await pair.getByRole('button', { name: 'Imagined' }).click(); await label.waitFor(); await p.locator('.view canvas[data-painted="1"]').waitFor();
     // round the places where the pictures were taken, and back at the first
     const stand = async () => `${await view.getAttribute('data-spot')} ${await view.getAttribute('data-look')}`, spots = [];
     for (let k = 0; k < 4; k++) { const was = await stand(); if (k === 2 && !phone) { await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press('p'); } else await p.locator('.stage').getByRole('button', { name: 'Next picture' }).first().click(); await p.waitForFunction((was) => { const c = document.querySelector('.view canvas'); return `${c.dataset.spot} ${c.dataset.look}` !== was; }, was); spots.push(await stand()); }
     assert.equal(new Set(spots.slice(0, 3)).size, 3, `three pictures, three places: ${spots.join(' | ')}`); assert.equal(spots[3], spots[0]);
-    let photo = 0; for (let k = 0; k < 12 && photo <= plain + 15; k++) photo = await warmth(); // a slow computer takes a while to put it there; on a phone's whole screen it is 59 in every engine, and the plain room 33 to 36
+    const photo = await shown(plain + 15); // on a phone's whole screen it is 59 in every engine, and the plain room 33 to 36
     assert.ok(photo > plain + 15, `the picture itself: ${plain} before, ${photo} after`);
     await tidy('where a picture was taken', '.stage');
     await button('Leave full screen').click();
@@ -581,11 +585,17 @@ const checks = [
     // the room next door was not painted, and nothing says that it was
     await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '209 WC' });
     await label.waitFor({ state: 'detached' });
+    const beside = await warmth(); // nor is its own side of the wall between them painted, or a strip of its floor
+    await press('Plain').click(); await p.locator('.view canvas[data-painted="0"]').waitFor();
+    const bare = await warmth();
+    assert.ok(Math.abs(beside - bare) < 1, `the room next door: ${beside} beside a painted one, ${bare} with nothing painted`);
+    await press('Imagined').click(); await p.locator('.view canvas[data-painted="1"]').waitFor(); // Firefox calls it an error when a page is left while its worker is being fetched
 
     // opened again another day it is still there
     await open();
     await label.waitFor(); await p.locator('.view canvas[data-painted="1"]').waitFor();
-    const kept = await warmth();
+    assert.ok(worked > 0, 'on a page just opened it is worked out');
+    const kept = await shown(plain + 25);
     assert.ok(kept > plain + 25, `the paint is on the walls again: ${plain} plain, ${warm} painted, ${kept} now`);
 
     // a painter who does not keep to the building is not shown, and what was there stays
@@ -601,7 +611,38 @@ const checks = [
     await p.getByRole('group', { name: /^Surfaces of / }).getByRole('combobox', { name: 'Floor' }).selectOption({ label: 'Oak boards' });
     await label.waitFor({ state: 'detached' }); await p.locator('.view canvas[data-painted="0"]').waitFor(); // the 3D view follows a moment after the page
   }, { size, still: false })),
+  ...['desktop', 'phone'].map((size) => () => check(`the finished clinic is walked through, painted beforehand, and the assistant shows it plain or imagined, ${size}`, async (p, { button, tidy }) => {
+    const { rooms } = JSON.parse(read('public/samples/clinic-look/index.json')), asked = [], label = p.locator('.imagined'), view = p.locator('.view canvas');
+    p.on('request', (q) => { if (q.url().includes('/clinic-look/')) asked.push(q.url().split('/').at(-1)); });
+    await p.goto(`${at}/buildings/`);
+    await button('Walk').click(); await p.locator('.view canvas[data-spot]').waitFor();
+    assert.deepEqual(asked, [], 'whoever does not ask for painted rooms loads none');
+    await button('Walk through the finished clinic').click();
+    await label.getByText('Imagined look.').waitFor();
+    await p.locator('.view canvas[data-painted]:not([data-painted="0"])').waitFor();
+    const panel = p.getByRole('group', { name: 'Imagined look' }), room = rooms.find((r) => r.room === 'G01 Waiting room'), spot = async () => (await view.getAttribute('data-spot')).split(',').map(Number), near = async (at) => { const [x, y] = await spot(); return Math.hypot(x - at[0], y - at[1]) < 0.05; };
+    await panel.getByText(STATIC ? /The app painted this room beforehand, on an ordinary computer\. \d+% of the building's lines/ : /This room came painted: the app did it beforehand, on an ordinary computer\. \d+% of the building's lines/).waitFor();
+    assert.ok(await near(room.sheets[0].from.at), `one stands where the first picture was taken: ${await spot()}`);
+    await tidy('a room that came painted', '.view');
+    await panel.getByRole('button', { name: 'Plain', exact: true }).click(); await label.waitFor({ state: 'detached' });
+
+    // the assistant
+    const say = (args) => p.evaluate((args) => window.ModelShop.page.setView(args), args), on = await say({ imagined: true });
+    assert.equal(on.ok, true); assert.equal(on.painted_rooms, `${rooms.length} of 18`); assert.match(on.made_up, /materials, colours, light/); assert.match(on.from_the_drawing, /walls, doors, windows/);
+    await label.waitFor();
+    assert.deepEqual((await say({ imagined: false })).imagined, false); await label.waitFor({ state: 'detached' });
+
+    // another building has none, and is told so
+    await p.getByRole('button', { name: 'Studio, 6 by 4 m' }).click();
+    const none = await say({ imagined: true });
+    assert.equal(none.ok, false); assert.match(none.reason, /No room of this building is painted yet/);
+
+    // a link leads straight into it
+    await p.goto(`${at}/how-it-works/`); await p.goto(`${at}/buildings/#clinic`);
+    await label.waitFor();
+  }, { size, still: false })),
   ...(STATIC ? [] : [() => check('a painted room is seen plain and imagined with a controller, and with a headset on', async (p, { button }) => {
+    await p.route('**/clinic-look/index.json', (r) => r.fulfill({ json: { rooms: [] } }));
     await p.addInitScript(() => { window.pads = [null]; window.looked = 0; navigator.getGamepads = () => { window.looked++; return window.pads; }; });
     await p.addInitScript(String(read('node_modules/iwer/build/iwer.min.js')));
     await p.addInitScript(() => { window.vr = new IWER.XRDevice(IWER.metaQuest3); window.vr.installRuntime({ forceInstall: true }); });
@@ -609,10 +650,10 @@ const checks = [
     await p.getByRole('tab', { name: 'Numbers' }).click();
     await numbers(p).fill(String(read('public/samples/clinic.json')));
     await button('Walk').click();
-    await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '209 WC' });
+    await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '208 WC' });
     await button('Imagined look').click();
     await button('Paint this room').click();
-    await p.getByText(/^209 WC is painted: /).waitFor();
+    await p.getByText(/^208 WC is painted: /).waitFor();
     const coat = (n) => p.locator(`canvas[data-spot][data-painted="${n}"]`).waitFor();
     await coat(1);
 

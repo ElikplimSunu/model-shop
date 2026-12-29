@@ -6,7 +6,7 @@ import { holds, roomsOf, type Room } from './rooms.ts';
 import { floorAt, free, over, STEP, walk, type Box, type Place, type Spot, type Stand } from './walk.ts';
 
 export type Eye = { at: Point; up: number; look: number; tilt: number }; // radians: anticlockwise from the plan's right, and up from level
-export type Sight = Box & { level: number; part?: Part; thing?: string; i?: number }; // i: which of the floor's things it is a part of
+export type Sight = Box & { level: number; part?: Part; leaf?: boolean; thing?: string; i?: number }; // leaf: of a door, standing open; i: which of the floor's things it is a part of
 /** What someone sees in the middle of their view: its name, its sizes, and whether the reading of it was in doubt. */
 export type Seen = { name: string; size: string; doubt: boolean; level: number; part?: Part; far: number };
 
@@ -36,7 +36,7 @@ export function sightsOf(b: Building): Sight[] {
     (lv.openings ?? []).forEach((o, i) => {
       const w = walls[o.wall], part: Part = { level, kind: 'opening', i }, z = o.kind === 'door' ? 0 : o.sill ?? 0;
       along(pointOn(w, o.at), pointOn(w, o.at + o.width), (w.thickness ?? b.wallThickness) / 2 + 0.02, [z, z + o.height], { part });
-      if (!z) for (const { hinge, tip } of leavesOf(w, o, b.wallThickness)) along(hinge, tip, 0.04, [0, o.height], { part });
+      if (!z) for (const { hinge, tip } of leavesOf(w, o, b.wallThickness)) along(hinge, tip, 0.04, [0, o.height], { part, leaf: true });
     });
     for (const [i, f] of (lv.fixtures ?? []).entries()) {
       const r = ((f.rot ?? 0) * Math.PI) / 180, [c, s] = [Math.cos(r), Math.sin(r)], name = thingName(f);

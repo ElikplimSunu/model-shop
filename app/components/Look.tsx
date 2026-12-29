@@ -5,13 +5,13 @@ import { type RefObject, useCallback, useEffect, useImperativeHandle, useMemo, u
 import { retone, toneOf, type Tone } from '@/lib/blend';
 import type { Building } from '@/lib/building';
 import { called } from '@/lib/find';
-import { floorsOf } from '@/lib/edit';
-import { HALF, promptFor, rayOf, stampOf, STYLES, viewsOf, type From, type Style } from '@/lib/imagine';
-import { judge, lightOf, linesOf, past } from '@/lib/look';
-import { STATIC } from '@/lib/site';
+import { ROUND } from '@/lib/coat';
+import { HALF, inView, promptFor, roomOnly, stampOf, STYLES, viewsOf, type From, type Style } from '@/lib/imagine';
+import { judge, lightOf, linesOf } from '@/lib/look';
+import { BASE, STATIC } from '@/lib/site';
 import { roomAt, type Spot, type Stand } from '@/lib/walk';
-import { coatOf, ROUND, type Coat, type Sheet } from './coat';
-import { takePlates, type Plate } from './plates';
+import { coatOf, helper, type Coat } from './coat';
+import { takePlates, through, turn, type Plate } from './plates';
 import { all as kept, drop, keep } from './shelf';
 import { useHere, type Way } from './Walk';
 
@@ -20,17 +20,23 @@ import { useHere, type Way } from './Walk';
 // in which a wall moved or a door was made up is painted again, and after a few tries left out.
 
 /** A room as it was painted: its pictures and where each was taken from. `plain`: how many sides stayed plain because the painter would not leave the building alone. */
-export type Painted = { stamp: string; room: string; style: Style; words: string; at: number; plain: number; sheets: { from: From; /** The file itself: a Blob is not kept by Safari in a private window. */ picture: ArrayBuffer; kept: number; /** How light and warm its walls are. */ tone: Tone | null }[] };
+export type Painted = { stamp: string; room: string; style: Style; words: string; at: number; plain: number; sheets: { from: From; /** The file itself (a Blob is not kept by Safari in a private window), or its address. */ picture: ArrayBuffer | string; kept: number; /** How light and warm its walls are. */ tone: Tone | null }[]; /** It came with the app: painted by it beforehand, not on this computer. */ ahead?: true };
 type Offer = { ready: false } | { ready: true; here: boolean; px: number; dollars: number };
 type Job = { room: string; done: number; of: number; rooms: number; again: boolean; since: number };
-type Hands = { /** `bare`: without any paint. */ take: (all: From[], px: number, bare?: boolean) => Plate[] };
+type Hands = { /** `bare`: without any paint. */ take: (all: From[], px: number, bare?: boolean) => Promise<Plate[]>; /** Whether a room wears all that is painted of it so far, or never will. */ laid: (stamp: string) => boolean };
 
 const PX = 768; // points across, of a picture that is painted and measured
 const TRIES = 3, KEEP = 200; // pictures asked for before a side stays plain, and rooms that a browser keeps
 const base64 = (c: HTMLCanvasElement) => c.toDataURL('image/png').split(',')[1];
+const drawn = (rgba: Uint8ClampedArray<ArrayBuffer>, px: number) => { const c = document.createElement('canvas'); c.width = c.height = px; c.getContext('2d', { willReadFrequently: true })!.putImageData(new ImageData(rgba, px, px), 0, 0); return c; };
 const small = (c: HTMLCanvasElement, px: number) => { const s = document.createElement('canvas'); s.width = s.height = px; const g = s.getContext('2d')!; g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, px, px); return s; };
 const fileOf = (c: HTMLCanvasElement) => new Promise<ArrayBuffer>((ok, no) => c.toBlob((b) => (b ? ok(b.arrayBuffer()) : no(new Error('This browser could not keep the picture.'))), 'image/webp', 0.9)); // Safari makes it a PNG
 const pictureOf = async (from: string | ArrayBuffer) => { const im = new Image(), url = typeof from === 'string' ? from : URL.createObjectURL(new Blob([from], { type: new Uint8Array(from)[0] === 0x89 ? 'image/png' : 'image/webp' })); try { im.src = url; await im.decode(); return im; } finally { if (typeof from !== 'string') URL.revokeObjectURL(url); } };
+
+// Rooms of the demo clinic that were painted by this same code beforehand, so that one can see what it does where there is no painter. Asked for once, by who wants to see them.
+let ahead: Promise<Painted[]> | null = null;
+const AHEAD = `${BASE}/samples/clinic-look`;
+const bringAhead = () => (ahead ??= fetch(`${AHEAD}/index.json`).then((r) => (r.ok ? (r.json() as Promise<{ rooms: Pick<Painted, 'stamp' | 'room' | 'style' | 'plain' | 'sheets'>[] }>) : Promise.reject())).then(({ rooms }) => rooms.map((p): Painted => ({ ...p, words: '', at: 0, ahead: true, sheets: p.sheets.map((x) => ({ ...x, picture: `${AHEAD}/${x.picture}` })) }))).catch(() => { ahead = null; return []; }));
 
 export type Looks = ReturnType<typeof useLook>;
 const NONE: Stand[] = [];
@@ -39,7 +45,7 @@ export function useLook(b: Building, all: Stand[] = NONE, stays = false) {
   const walk = all.length > 0;
   const [offer, setOffer] = useState<Offer | null>(null), [painted, setPainted] = useState<ReadonlyMap<string, Painted>>(new Map()), [shown, setShown] = useState(true);
   const [style, setStyle] = useState<Style>('plain'), [words, setWords] = useState(''), [job, setJob] = useState<Job | null>(null), [wrong, setWrong] = useState('');
-  const barred = stays && !!offer?.ready && !offer.here;
+  const [came, setCame] = useState<ReadonlyMap<string, Painted>>(new Map()), barred = stays && !!offer?.ready && !offer.here;
   const hands = useRef<Hands | null>(null), stopper = useRef<AbortController | null>(null), now = useRef(b);
   useEffect(() => { now.current = b; }, [b]);
   useEffect(() => { // what this browser kept
@@ -56,34 +62,37 @@ export function useLook(b: Building, all: Stand[] = NONE, stays = false) {
   }, [walk, offer]);
   useEffect(() => () => stopper.current?.abort(), []);
 
+  /** Have the rooms that came with the app, if this building has any. */
+  const bring = useCallback(() => bringAhead().then((all) => { setCame((was) => (was.size || !all.length ? was : new Map(all.map((p) => [p.stamp, p] as const)))); return all; }), []);
   const put = useCallback((p: Painted) => setPainted((was) => new Map(was).set(p.stamp, p)), []);
   /** Paint one room, picture by picture. Each new picture is taken with the ones before it already on the walls, so that the painter carries on with what it began. */
   const one = async (s: Stand, rooms: number, stop: AbortSignal) => {
     const building = now.current, stamp = stampOf(building, s.level, s.room), { views } = viewsOf(building, s.level, s.room), name = called(s.room), px = offer?.ready ? offer.px : 512;
     const before = painted.get(stamp);
     let whole = false, done: Painted = { stamp, room: name, style, words, at: Date.now(), plain: 0, sheets: [] };
-    setPainted((was) => { const next = new Map(was); next.delete(stamp); return next; });
+    put(done); // plain walls to begin with, also where a painted room came with the app
     try {
       for (const [i, from] of views.entries()) {
-        for (let k = 0; !k || (!hands.current && k < 100); k++) await new Promise((ok) => setTimeout(ok, 60)); // the picture before this one is on the walls by now; and a building that is still going up is waited for
-        const [plate] = hands.current?.take([from], PX) ?? [], [bare] = hands.current?.take([from], PX, true) ?? [];
+        for (let k = 0; !k || (hands.current ? !hands.current.laid(stamp) && k < 500 : k < 100); k++) await new Promise((ok) => setTimeout(ok, 60)); // until the picture before this one is on the walls, or a building that is still going up stands
+        const [plate] = await hands.current?.take([from], PX) ?? [], [bare] = await hands.current?.take([from], PX, true) ?? [];
         if (!plate || !bare) throw new Error('The view was closed.');
-        const g = plate.picture.getContext('2d', { willReadFrequently: true })!, ours = lightOf(g.getImageData(0, 0, PX, PX).data), lines = linesOf(past(plate.shape, PX, from.at, rayOf(from, PX), s.room.outline, ROUND), PX, HALF, ours), image = base64(small(plate.picture, px));
+        const picture = drawn(plate.rgba, PX), g = picture.getContext('2d', { willReadFrequently: true })!, own = plate.rgba, ours = lightOf(own), lines = linesOf(roomOnly(plate.shape, PX, building, s.level, s.room, from, ROUND), PX, HALF, ours), image = base64(small(picture, px));
         let good = false;
+        const seen = inView(building, from), boards = STYLES[style].wood !== 'white' && !words.trim() ? seen.boards : [];
         for (let n = 0; n < TRIES && !good; n++) {
           setJob({ room: name, done: i, of: views.length, rooms, again: n > 0, since: Date.now() });
-          const prompt = `${promptFor(building, s.level, s.room, from, style, words)}${n ? ' Follow the lines of the render to the point: walls, corners and frames are not to move, and nothing is to be added.' : ''}`;
+          const prompt = `${promptFor(building, s.level, s.room, from, style, words, seen)}${n ? ' Follow the lines of the render to the point: walls, corners and frames are not to move, and nothing is to be added.' : ''}`;
           const res = await fetch('/api/look', { method: 'POST', signal: stop, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image, prompt, seed: 7 + n * 1000 + i }) }), said = await res.json().catch(() => null);
           if (!res.ok || !said?.image) throw new Error(said?.error ?? `The painter answered ${res.status}.`);
           g.drawImage(await pictureOf(`data:image/png;base64,${said.image}`), 0, 0, PX, PX);
-          const verdict = judge(plate.shape, lines, ours, g.getImageData(0, 0, PX, PX).data, PX, HALF);
+          const verdict = judge(plate.shape, lines, ours, g.getImageData(0, 0, PX, PX).data, PX, HALF, own, boards);
           if (!verdict.good) continue;
           good = true;
           // every picture in the same daylight: that of the style, or, asked for in somebody's own words, that of the first one
-          const tone = toneOf(plate.shape, verdict.rgba, bare.picture.getContext('2d')!.getImageData(0, 0, PX, PX).data), like = words.trim() ? [...done.sheets, ...[...painted.values()].flatMap((p) => (p.style === style && p.words === words ? p.sheets : []))].find((x) => x.tone)?.tone : STYLES[style].tone;
+          const tone = toneOf(plate.shape, verdict.rgba, bare.rgba), like = words.trim() ? [...done.sheets, ...[...painted.values()].flatMap((p) => (p.style === style && p.words === words ? p.sheets : []))].find((x) => x.tone)?.tone : STYLES[style].tone;
           const lit = tone && like ? retone(verdict.rgba, tone, like) : tone?.tone ?? null;
           g.putImageData(new ImageData(verdict.rgba, PX, PX), 0, 0);
-          done = { ...done, sheets: [...done.sheets, { from, picture: await fileOf(plate.picture), kept: verdict.kept, tone: lit }] };
+          done = { ...done, sheets: [...done.sheets, { from, picture: await fileOf(picture), kept: verdict.kept, tone: lit }] };
         }
         if (!good) done = { ...done, plain: done.plain + 1 };
         if (stampOf(now.current, s.level, s.room) !== stamp) throw new Error(`${name} was changed while it was being painted.`);
@@ -91,7 +100,7 @@ export function useLook(b: Building, all: Stand[] = NONE, stays = false) {
       }
       whole = done.sheets.length > 0;
     } finally { // stopped half way, a room that was painted before is as it was, and in one that was not, what is done stays
-      if (before && !whole) put(before); else if (done.sheets.length) await keep('looks', stamp, done);
+      if (before && !whole) put(before); else if (done.sheets.length) await keep('looks', stamp, done); else setPainted((was) => { const next = new Map(was); next.delete(stamp); return next; });
     }
     if (!whole) setWrong((was) => `${was} None of the pictures of ${name} kept to the building, so it stays as it was. Try again, or in other words.`.trim());
     const old = await kept<Painted>('looks');
@@ -106,11 +115,18 @@ export function useLook(b: Building, all: Stand[] = NONE, stays = false) {
     stopper.current = null; setJob(null);
   };
   const stamps = useMemo(() => new Map(all.map((s) => [s, stampOf(b, s.level, s.room)] as const)), [all, b]);
-  const of = useCallback((s: Stand) => { const p = painted.get(stamps.get(s) ?? ''); return p?.sheets.length ? p : undefined; }, [painted, stamps]);
+  const of = useCallback((s: Stand) => { const stamp = stamps.get(s) ?? '', p = painted.get(stamp) ?? came.get(stamp); return p?.sheets.length ? p : undefined; }, [painted, came, stamps]);
   /** Where the pictures of a room were taken, for who wants to stand there: nowhere else is it seen just as it was painted. */
   const seats = (s: Stand): Stand[] => (shown ? of(s)?.sheets ?? [] : []).map(({ from }) => ({ ...s, at: from.at, look: from.look }));
   const flip = useCallback(() => setShown((was) => !was), []), any = all.some(of);
-  return { of, seats, flip: any ? flip : undefined, offer, barred, shown, setShown, style, setStyle, words, setWords, job, wrong, paint, stop: () => stopper.current?.abort(), hands };
+  const laid = (s: Stand) => { const p = shown && of(s); return !p || !hands.current || hands.current.laid(p.stamp); };
+  /** For the assistant: show the rooms so or plain, and say which of these are painted. */
+  const show = async (on: boolean, rooms: Stand[]) => {
+    setShown(on);
+    const have = new Set([...painted.values(), ...await kept<Painted>('looks'), ...await bring()].flatMap((p) => (p.sheets.length ? [p.stamp] : [])));
+    return rooms.filter((s) => have.has(stampOf(b, s.level, s.room)));
+  };
+  return { of, laid, seats, bring, show, flip: any ? flip : undefined, offer, barred, shown, setShown, style, setStyle, words, setWords, job, wrong, paint, stop: () => stopper.current?.abort(), hands };
 }
 
 const NEAR = 10; // rooms that have their paint on at once: a graphics card holds about six megabytes for each, and the pictures themselves of the one that one is in
@@ -121,35 +137,49 @@ export function Coats({ b, look, all, wayRef, parts }: { b: Building; look: Look
   const on = useRef(new Map<string, { of: Painted; parts: unknown } & Coat>()), inn = here ? of(here)?.stamp : undefined, room = useRef(inn);
   const photos = useCallback(() => { for (const [k, c] of on.current) c.photos(k === room.current); }, []);
   useEffect(() => { room.current = inn; photos(); get().invalidate(); }, [inn, photos, get]);
-  useImperativeHandle(hands, () => ({ take: (from, px, bare) => { const { gl, scene } = get(), coats = [...on.current.values()]; coats.forEach((c) => c.photos(false)); const got = takePlates(gl, scene, from, px, bare ? coats.map((c) => c.coat) : []); photos(); return got; } }), [get, photos]);
   const near = useMemo(() => {
-    if (!here || !shown) return [];
+    if (!here) return [];
     const far = (s: Stand) => Math.hypot(s.at[0] - here.at[0], s.at[1] - here.at[1]);
     return all.flatMap((s) => { const p = s.level === here.level && of(s); return p ? [{ s, p }] : []; }).sort((x, y) => far(x.s) - far(y.s)).slice(0, NEAR);
-  }, [all, of, here, shown]);
+  }, [all, of, here]);
+  // What is wanted now, and whether it is seen: who looks at the plain rooms for a moment has the paint back at once. One room is done at a time, the nearest first, and one that is half done is finished when somebody walks on, as long as it is still near.
+  const want = useRef({ near, parts, b, shown }), busy = useRef(false), said = useRef(0), wrong = useRef(new WeakSet<Painted>());
+  useImperativeHandle(hands, () => ({
+    take: (from, px, bare) => takePlates(get().gl, get().scene, from, px, [...on.current.values()].map((c) => (bare ? c.coat : c.photo))),
+    laid: (stamp) => { const p = want.current.shown && want.current.near.find((r) => r.p.stamp === stamp)?.p; return !p || on.current.get(stamp)?.of === p || wrong.current.has(p); },
+  }), [get]);
   useEffect(() => {
     const { scene, gl, invalidate } = get(), had = on.current;
-    let gone = false;
+    want.current = { near, parts, b, shown };
     const off = (k: string) => { const c = had.get(k); if (c) { scene.remove(c.coat); c.dispose(); had.delete(k); } };
-    for (const [k, c] of had) if (c.parts !== parts || !near.some((r) => r.p.stamp === k)) off(k);
-    const say = () => { gl.domElement.dataset.painted = String(had.size); invalidate(); }; // how many rooms have their paint on
+    for (const [k, c] of had) if (c.parts !== parts || !near.some((r) => r.p.stamp === k)) off(k); else c.show(shown);
+    const say = async () => { // how many rooms have their paint on, once the view was drawn with it: without a graphics card that takes a while
+      const mine = ++said.current, { near, shown } = want.current, n = String(shown ? near.filter((r) => had.get(r.p.stamp)?.of === r.p).length : 0);
+      delete gl.domElement.dataset.painted; invalidate();
+      await turn(); await through(gl).catch(() => {});
+      if (mine === said.current) gl.domElement.dataset.painted = n;
+    };
     say();
+    if (busy.current || !shown || near.every((r) => had.get(r.p.stamp)?.of === r.p)) return;
+    busy.current = true;
     (async () => {
-      for (const { s, p } of near) {
-        if (had.get(p.stamp)?.of === p) continue;
-        const pictures = await Promise.all(p.sheets.map((x) => pictureOf(x.picture)));
-        await new Promise((ok) => requestAnimationFrame(ok)); // one room a picture, so that nobody who walks feels it
-        if (gone) return;
-        const shapes = takePlates(gl, scene, p.sheets.map((x) => x.from), PX, [...had.values()].map((c) => c.coat)), sheets: Sheet[] = p.sheets.map((x, i) => ({ from: x.from, picture: pictures[i], ours: shapes[i].picture, shape: past(shapes[i].shape, PX, x.from.at, rayOf(x.from, PX), s.room.outline, ROUND) }));
-        const made = coatOf(gl, scene, s.room, floorsOf(b)[s.level], b.levels[s.level].height, sheets, PX);
-        off(p.stamp);
-        scene.add(made.coat); had.set(p.stamp, { of: p, parts, ...made });
-        photos(); say();
+      const help = helper();
+      for (let next; want.current.shown && (next = want.current.near.find((r) => had.get(r.p.stamp)?.of !== r.p && !wrong.current.has(r.p)));) {
+        const { s, p } = next, { parts, b } = want.current, go = () => want.current.parts === parts && want.current.b === b && want.current.near.some((r) => r.p === p);
+        try {
+          const pictures = await Promise.all(p.sheets.map((x) => pictureOf(x.picture)));
+          await turn();
+          const made = go() ? await coatOf({ gl, scene, help, b, level: s.level, room: s.room, sheets: p.sheets.map((x, i) => ({ from: x.from, picture: pictures[i] })), px: PX, without: () => [...had.values()].map((c) => c.coat), go }) : null;
+          if (!made) continue;
+          off(p.stamp);
+          made.show(want.current.shown); scene.add(made.coat); had.set(p.stamp, { of: p, parts, ...made });
+          photos(); say();
+        } catch { wrong.current.add(p); } // its pictures are gone, or could not be worked out: it stays plain, and the others go on
       }
+      help.close(); busy.current = false;
     })();
-    return () => { gone = true; };
-  }, [near, parts, b, get, photos]);
-  useEffect(() => { const had = on.current, { scene, gl } = get(); return () => { for (const c of had.values()) { scene.remove(c.coat); c.dispose(); } had.clear(); delete gl.domElement.dataset.painted; }; }, [get]);
+  }, [near, parts, b, shown, get, photos]);
+  useEffect(() => { const had = on.current, last = said, { scene, gl } = get(); return () => { want.current.near = []; last.current++; for (const c of had.values()) { scene.remove(c.coat); c.dispose(); } had.clear(); delete gl.domElement.dataset.painted; }; }, [get]);
   return null;
 }
 
@@ -173,10 +203,12 @@ export function LookSwitch({ look: { flip, shown, setShown }, onNext }: { look: 
 const minutes = (s: number) => (s < 90 ? 'about a minute' : `about ${Math.round(s / 60)} minutes`);
 /** The panel: choose a style, have the room or the floor painted, and see it plain again. */
 export function LookPanel({ b, look, all, wayRef, onNext }: { b: Building; look: Looks; all: Stand[]; wayRef: RefObject<Way>; onNext: () => void }) {
-  const { offer, barred, of, style, setStyle, words, setWords, job, wrong, paint, stop } = look, here = useHere(wayRef, (s: Spot) => roomAt(all, s));
+  const { offer, barred, of, bring, style, setStyle, words, setWords, job, wrong, paint, stop } = look, here = useHere(wayRef, (s: Spot) => roomAt(all, s));
   const p = here ? of(here) : undefined, same = (s: Stand) => { const q = of(s); return q?.style === style && q.words === words; }, floor = here ? all.filter((s) => s.level === here.level && !same(s)) : [];
   const pictures = useMemo(() => (here ? viewsOf(b, here.level, here.room).views.length : 0), [b, here]);
+  useEffect(() => { bring(); }, [bring]);
   if (!offer) return <p className="viewbar">Looking for a painter…</p>;
+  const how = p && `${Math.round((p.sheets.reduce((s, x) => s + x.kept, 0) / p.sheets.length) * 100)}% of the building's lines are where the drawing has them.`, next = p?.plain ? `${p.plain === 1 ? 'One picture' : `${p.plain} pictures`} of this room did not keep to the building and ${p.plain === 1 ? 'was' : 'were'} left out. Next picture takes you to where the others were taken.` : 'Next picture takes you to where each one was taken.';
   const each = offer.ready && offer.here ? 50 : 6;
   return (
     <div className="viewbar look" role="group" aria-label="Imagined look">
@@ -190,10 +222,9 @@ export function LookPanel({ b, look, all, wayRef, onNext }: { b: Building; look:
         </>}
         <p role="status">{job ? `Painting ${job.room}: picture ${job.done + 1} of ${job.of}${job.again ? ', again, because something in it was not as in the drawing' : ''}${job.rooms > 1 ? `, and ${job.rooms - 1} more ${job.rooms === 2 ? 'room' : 'rooms'}` : ''}. You can walk on meanwhile.`
           : !here ? 'Go into a room to have it painted.'
-            : p?.plain ? `${p.plain === 1 ? 'One picture' : `${p.plain} pictures`} of this room did not keep to the building and ${p.plain === 1 ? 'was' : 'were'} left out. Next picture takes you to where the others were taken.`
-              : p ? `${called(here.room)} is painted: ${Math.round((p.sheets.reduce((s, x) => s + x.kept, 0) / p.sheets.length) * 100)}% of the building's lines are where the drawing has them. Next picture takes you to where each one was taken.`
+            : p ? p.ahead ? `This room came painted: the app did it beforehand, on an ordinary computer. ${how} ${next}` : p.plain ? next : `${called(here.room)} is painted: ${how} ${next}`
                 : `${pictures} pictures, ${minutes(pictures * each)}${offer.here ? ', on this computer. Nothing is sent anywhere.' : `, up to $${(pictures * offer.dollars).toFixed(2)} on the rented graphics card.`}`}</p>
-      </> : <p>{barred ? 'This drawing must not leave this computer, and the painter that is set up is a rented graphics card. One on this computer may do it: the README says how to start it, under "A realistic look".' : STATIC ? 'New rooms are painted by the app on your own computer; this public copy has nothing to paint with.' : 'No painter is set up yet. The README says how to start one on this computer, under "A realistic look".'}</p>}
+      </> : <p>{barred ? 'This drawing must not leave this computer, and the painter that is set up is a rented graphics card. One on this computer may do it: the README says how to start it, under "A realistic look".' : STATIC ? `${p ? `The app painted this room beforehand, on an ordinary computer. ${how} ${next} ` : ''}New rooms are painted by the app on your own computer; this public copy has nothing to paint with.` : 'No painter is set up yet. The README says how to start one on this computer, under "A realistic look".'}</p>}
       {wrong && <p role="alert">{wrong}</p>}
     </div>
   );

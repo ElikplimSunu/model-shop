@@ -25,7 +25,7 @@ const KINDS: { kind: string; name: string; says: RegExp; usual: Required<Finish>
   { kind: 'kitchen', name: 'kitchens', says: /\b(kitchens?|kitchenette|pantry|tea ?(point|room)|scullery|canteen|servery)\b/i, usual: { floor: 'tiles', wall: 'white', ceiling: 'plaster' } },
   { kind: 'care', name: 'treatment rooms', says: /\b(consult(ing|ation)?|exam(ination)?|treatment|clinic|wards?|lab(oratory)?|nurses?|pharmacy|dental|surgery|x-?ray|theatre|recovery|therapy|sterile)\b/i, usual: { floor: 'vinyl', wall: 'white', ceiling: 'grid' } },
   { kind: 'home', name: 'living rooms and bedrooms', says: /\b((bed|living|sitting|dining|family|dressing|sun)[ -]?rooms?|master|lounge|parlou?r|study|nursery|den|closet|wardrobe)\b/i, usual: { floor: 'oak', wall: 'white', ceiling: 'plaster' } },
-  { kind: 'work', name: 'offices and meeting rooms', says: /\b(offices?|meeting|conference|board ?room|open plan|work(room|space|shop)?|class ?rooms?|seminar|training|library|staff|interview|admin)\b/i, usual: { floor: 'carpet', wall: 'white', ceiling: 'grid' } },
+  { kind: 'work', name: 'offices and meeting rooms', says: /\b(offices?|meeting|conference|board ?room|open plan|work(room|space|shop)?|class ?rooms?|seminar|training|library|staff|interview|admin|managers?|directors?|principal|secretar(y|ies)|accounts|records)\b/i, usual: { floor: 'carpet', wall: 'white', ceiling: 'grid' } },
   { kind: 'way', name: 'halls and corridors', says: /\b(corridors?|halls?|hallway|lobby|lobbies|entrance|entry|foyer|passage|circulation|vestibule|landing|waiting|reception|atrium|porch)\b/i, usual: { floor: 'tiles', wall: 'white', ceiling: 'plaster' } },
 ];
 export type Sort = { kind: string; name: string; usual?: Required<Finish> };
