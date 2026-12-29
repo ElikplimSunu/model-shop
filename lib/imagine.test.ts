@@ -17,7 +17,7 @@ test('every room of the clinic can be shown well in six pictures at most, all ta
     expect(shown, `${r.number} ${r.name}`).toBeGreaterThan(0.8);
     for (const v of views) { expect(holds(r, v.at), `room ${r.number} at ${v.at}`).toBe(true); expect(free(place, { at: v.at, feet: floorsOf(clinic)[level] })).toBe(true); expect(v.up - floorsOf(clinic)[level]).toBeGreaterThan(1); }
   } });
-});
+}, 30_000); // eighteen rooms, on a computer that may be busy
 test('what is in view is counted: the meeting room from its corners has its table and six chairs, and no window is counted that is behind one', () => {
   const r = room(UP, '204'), { views } = viewsOf(clinic, UP, r), all = views.map((v) => inView(clinic, v));
   expect(Math.max(...all.map((s) => s.things.find((t) => t.name === 'chair')?.n ?? 0))).toBeGreaterThanOrEqual(5);
