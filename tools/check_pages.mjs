@@ -203,15 +203,15 @@ async function filmOf(p, what, stop) { // `stop`: at which second one has seen e
   await panel.getByRole('combobox').selectOption({ label: what });
   const [d] = await Promise.all([p.waitForEvent('download'), (async () => { await panel.getByRole('button', { name: 'Start filming' }).click(); await said.getByText(/^Filming: 0:0\d of \d:\d\d\. The view walks by itself; leave this page open\.$/).waitFor(); if (stop) { await said.getByText(`Filming: 0:0${stop} of`).waitFor({ timeout: 90_000 }); await panel.getByRole('button', { name: 'Stop here and save' }).click(); } })()]);
   await said.getByText(/^The film is saved: /).waitFor();
-  const [, min, sec] = (await said.textContent()).match(/(\d+):(\d\d) long/), bytes = readFileSync(await d.path()), file = bytes.toString('base64'), name = d.suggestedFilename();
-  return { name, said: min * 60 + +sec, pictures: bytes.readUInt32BE(bytes.indexOf('stsz') + 12), ...await p.evaluate(async (file) => {
-    const v = document.createElement('video'); v.muted = true; v.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(file), (c) => c.charCodeAt(0))], { type: 'video/mp4' }));
+  const [, min, sec] = (await said.textContent()).match(/(\d+):(\d\d) long/), bytes = readFileSync(await d.path()), file = bytes.toString('base64'), name = d.suggestedFilename(), table = bytes.indexOf('stsz') + 12, pictures = bytes.readUInt32BE(table), sizes = Array.from({ length: pictures }, (_, i) => bytes.readUInt32BE(table + 4 + i * 4));
+  return { name, said: min * 60 + +sec, pictures, large: sizes.map((n, i) => [n, i]).sort((a, z) => z[0] - a[0]).slice(0, 6).map(([n, i]) => `${i}: ${n}`).join(', '), ...await p.evaluate(async (file) => {
+    const v = document.createElement('video'); document.body.append(v); v.muted = true; v.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(file), (c) => c.charCodeAt(0))], { type: 'video/mp4' }));
     const heard = (what) => new Promise((ok, no) => { v.addEventListener(what, ok, { once: true }); v.addEventListener('error', () => no(new Error(`The film does not open: ${v.error?.message}`)), { once: true }); });
     await heard('loadeddata');
     const long = v.duration, c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }), W = c.width = v.videoWidth, H = c.height = v.videoHeight, pictures = [];
-    for (const at of [0.2, 0.5, 0.8]) { const there = heard('seeked'); v.currentTime = long * at; await there; g.drawImage(v, 0, 0); pictures.push(g.getImageData(0, 0, W, H).data); }
+    for (const at of [0.2, 0.5, 0.8]) { const there = heard('seeked'), drawn = new Promise((ok) => { setTimeout(ok, 1500); v.requestVideoFrameCallback?.(ok); }); /* Safari's engine is there before it shows it */ v.currentTime = long * at; await there; await drawn; g.drawImage(v, 0, 0); pictures.push(g.getImageData(0, 0, W, H).data); }
     const share = (d, [x0, y0, x1, y1], is) => { let n = 0, all = 0; for (let y = Math.floor(y0); y < y1; y++) for (let x = Math.floor(x0); x < x1; x++) { const i = (y * W + x) * 4; all++; if (is(d[i], d[i + 1], d[i + 2])) n++; } return n / all; };
-    let changed = 0; for (let i = 0; i < pictures[0].length; i += 4) changed += Math.abs(pictures[0][i] - pictures[2][i]); changed /= pictures[0].length / 4;
+    let changed = 0; for (let i = 0; i < pictures[0].length; i += 4) changed += Math.abs(pictures[0][i] - pictures[2][i]); changed /= pictures[0].length / 4; v.remove();
     const [, mid] = pictures, px = Math.min(W, H) * 0.024;
     return { wide: W, high: H, long, changed, dark: share(mid, [px * 1.6, H - px * 3, px * 6, H - px * 1.6], (r, g, b) => r < 110 && g < 110 && b < 110), yellow: share(mid, [W - px * 12, px * 1.5, W - px * 2, px * 5], (r, g, b) => r > 200 && g > 180 && b < 160) };
   }, file) };
@@ -520,7 +520,7 @@ const checks = [
     assert.ok(film.wide % 2 === 0 && film.high % 2 === 0 && film.high > 200, `${film.wide} by ${film.high}`);
     assert.ok(size === 'desktop' ? film.said === 3 : film.said > 5 && film.said < 20, `${film.said} seconds`); assert.ok(film.long >= film.said && film.long < film.said + 1, `${film.long} seconds in the file, ${film.said} on the page`);
     assert.ok(Math.abs(film.pictures - film.long * 30) < 2, `however slow the computer, 30 pictures a second: ${film.pictures} in ${film.long} seconds`);
-    assert.ok(film.changed > 4, `the picture changes: ${film.changed}`); assert.ok(film.dark > 0.3, `the room's name is in the picture: ${film.dark}`); assert.equal(film.yellow, 0, 'nothing in it is called imagined');
+    assert.ok(film.changed > 4, `the picture changes: ${film.changed}; the largest pictures in the file: ${film.large}`); assert.ok(film.dark > 0.3, `the room's name is in the picture: ${film.dark}`); assert.equal(film.yellow, 0, 'nothing in it is called imagined');
     if (size === 'phone') return;
     // one's own walk, until one stops
     await p.getByRole('group', { name: 'Film' }).getByRole('combobox').selectOption({ label: 'My own walk, until I stop' });
@@ -571,7 +571,8 @@ const checks = [
     const stand = async () => `${await view.getAttribute('data-spot')} ${await view.getAttribute('data-look')}`, spots = [];
     for (let k = 0; k < 4; k++) { const was = await stand(); if (k === 2 && !phone) { await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press('p'); } else await p.locator('.stage').getByRole('button', { name: 'Next picture' }).first().click(); await p.waitForFunction((was) => { const c = document.querySelector('.view canvas'); return `${c.dataset.spot} ${c.dataset.look}` !== was; }, was); spots.push(await stand()); }
     assert.equal(new Set(spots.slice(0, 3)).size, 3, `three pictures, three places: ${spots.join(' | ')}`); assert.equal(spots[3], spots[0]);
-    assert.ok((await warmth()) > plain + 25, 'the picture itself');
+    let photo = 0; for (let k = 0; k < 12 && photo <= plain + 25; k++) photo = await warmth(); // a slow computer takes a while to put it there
+    assert.ok(photo > plain + 25, `the picture itself: ${plain} before, ${photo} after`);
     await tidy('where a picture was taken', '.stage');
     await button('Leave full screen').click();
 
