@@ -130,6 +130,7 @@ test('every route refuses someone with no session, and someone with the wrong ro
     ['projects', 'projects', 'POST', J({ project: id, person: 'viewer@office.example', role: 'admin' }), [stranger, viewer, editor]],
     ['log', 'log', 'GET', , [stranger, viewer, editor]], ['log', 'log?as=csv', 'GET', , [stranger, viewer, editor]], ['log', 'log', 'POST', J({ drawing: id, file: 'ifc' }), [stranger]],
     ['generate-image', 'generate-image', 'POST', '{}', [stranger, viewer]], ['generate-model', 'generate-model', 'POST', '{}', [stranger, viewer]],
+    ['look', 'look', 'GET', , []], ['look', 'look', 'POST', '{}', [stranger, viewer]],
     ['building-ifc', 'building-ifc', 'POST', '{}', []], ['check-ids', 'check-ids', 'POST', '{}', []],
     [AUTH, 'auth/people', 'GET', , [stranger, viewer, editor]], [AUTH, 'auth/people', 'POST', J({ person: 'viewer@office.example', role: 'admin' }), [stranger, viewer, editor]],
   ];
@@ -222,6 +223,20 @@ test('someone with a spending limit is refused what would go past it, before any
   expect(await spent()).toBe(5.2);
   expect((await job()).status).toBe(402);
   expect(gpu.mock.calls.filter(([to]) => String(to).startsWith('https://gpu.example'))).toHaveLength(1);
+  // rooms painted on a rented card count, each picture for the most it may cost; on this computer they are free
+  const asked: Headers[] = [], room = () => call('look', 'look', 'POST', ama, JSON.stringify({ image: 'aGk=', prompt: 'a room', seed: 7 }));
+  gpu.mockImplementation(async (to, how) => (/^https:\/\/painter\.example\/v1\/images\/edits$|^http:\/\/127\.0\.0\.1:4117\//.test(String(to)) ? (asked.push(new Headers(how?.headers)), Response.json({ data: [{ b64_json: 'aGk=' }] })) : real!(to, how)));
+  vi.stubEnv('LOOK_URL', 'https://painter.example/'); vi.stubEnv('LOOK_KEY', 'k');
+  await limit(5.24);
+  expect(await (await call('look', 'look', 'GET', ama)).json()).toEqual({ ready: true, here: false, px: 1024, dollars: 0.03 });
+  expect(await (await room()).json()).toEqual({ image: 'aGk=' });
+  expect([await spent(), asked[0].get('authorization')]).toEqual([5.23, 'Bearer k']);
+  const none = await room();
+  expect([none.status, (await none.json()).error]).toEqual([402, expect.stringMatching(/\$0\.01 is left of the \$5\.24/)]);
+  expect(asked).toHaveLength(1); // nobody was asked, so nothing was paid
+  vi.stubEnv('LOOK_URL', 'http://127.0.0.1:4117');
+  expect((await room()).status).toBe(200);
+  expect(await spent()).toBe(5.23);
   await limit(null);
   expect((await call(AUTH, 'auth', 'GET', ama)).status).toBe(200);
   expect((await ai()).status).toBe(200);

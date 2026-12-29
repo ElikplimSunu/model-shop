@@ -59,6 +59,8 @@ The app's pages are linked from the header. Switching pages never drops a model 
 - **Walk through it with a headset on.** In a headset's own browser, or on a computer that a headset is connected to, **Enter VR** puts the building round you at its true size. Nothing is installed. Point at the floor, pull the trigger and let go, and you are there; without controllers, look at the floor and pinch. The left stick walks, the right one turns you in steps of 30 degrees, A and B go from room to room. Your own steps count too, and when your head goes into a wall the view turns dark. What you point at is named, and a way you asked for with **Find** lies on the floor. Browsers allow this only on a secure address (`https`, or `localhost`). It was tested with a simulated Quest 3, where the demo clinic is about 60 things to draw for both eyes together; nobody has tried it in a real headset yet.
 - **See it with its surfaces.** Inside, every room has a floor, walls and a ceiling: carpet in an office, tiles in a toilet, boards in a living room. A plan seldom says what they are, so the app takes what rooms of that kind usually have, by the room's name, and marks it **assumed**; a room whose name says nothing stays plain. Press **Surfaces** while walking, or pick a room on the plan, and choose something else, for that room or for all rooms of its kind. What you chose is kept with the building. It goes into the `.ifc` as the covering of each room's floor, walls and ceiling, without what is only assumed; into the `.xlsx`, where two sheets give the square metres of every surface and how many of them are assumed; and into the `.glb`, where each surface is an object with its room's name. The colours are drawn to be told apart, not matched to a maker's product.
 - **Furnish it.** Press **Furnish** while walking or on the plan and add a desk, a sofa, shelves, a toilet: sixteen things in all, each at its usual size, which you can change. From inside, the thing goes where you look or point, its back to a wall that is near, and a click puts it down; R or the mouse wheel turns it. On the plan it finds a good place by itself, and you drag it on from there, or use the arrow keys. Nothing ends up in a wall, a door or another thing, a chair goes under a desk, and whoever walks goes round what you put there. A small object of your own, up to 0.8 m high, stands on the desk, the shelf or the window sill that you look at or drag it over, and goes along when that is moved, turned or taken out. The list begins with the objects you made on the Objects page: one that has no real size yet asks for its height first. **Bring in a .glb** takes any other 3D model, at the size its file gives. A model with very many triangles stands in the building with about 30,000 of them, so that a room full of such things can still be walked through. The building keeps the model's name, size and place; the file itself stays in your browser, so somebody else sees a plain box there until they bring in the same file. Furniture goes into the `.ifc` as boxes under its own name, and a model of your own with its own shape, simplified to about 3,000 triangles and in one colour; into the `.glb` as it looks, and into the `.xlsx` as a list, room by room. The Revit add-in does not build it.
+- **See a room like a photograph.** Press **Imagined look** while walking and **Paint this room**, or the whole floor. An image model paints over pictures that the app takes of the room, and the room takes their light and colours, so you walk about in it as before, in a headset too. Where a picture was taken you see the picture itself: **Next picture** goes from one such place to the next (the P key, X or the square on a controller, a stick pressed in on a headset's). The model may paint; it may not build. Every picture is measured, and one in which a wall moved, or a door or a chair was made up, is not shown. **Plain** and **Imagined** switch between the two (the I key, Y or the triangle on a controller, the grip in a headset), and a yellow label says what is made up as long as it is seen. It runs on your own computer, free, and takes about four minutes for a meeting room; [A realistic look](#a-realistic-look) says how to start it.
+- **Save a walk as a film.** Press **Film** while walking, for somebody who will not open a 3D view: a tour of the floor or of the whole building, one room, the way from here to any room, or your own walk until you stop. The view goes from room to room at a visitor's pace, looks round in each, and the browser writes it into a video file (`.mp4`, 30 pictures a second). The name of the room stands in the picture, and where a room is seen in its imagined look the film says so, all the time it is seen. Nothing is sent anywhere. Every picture is drawn and written before the next one, so a slow computer makes the same smooth film; it only takes longer than the film lasts, where a quick one takes less.
 - **For Revit.** The `.ifc` download is IFC2X3, the open building-model format Revit links and opens. It carries what a Revit user sets out from: storeys at their levels, walls along their centrelines with a wall type per thickness (exterior and interior apart), doors and windows sitting in holes in their walls (with the drawing's tag, and for a door its hinge side and swing), floor slabs, the flat roof, the rooms (number, name and area) and the grid lines. Stairs, furniture, the parapet, the ground and colours go in too, each as its own kind of IFC element, and each can be switched off under *What goes into the .ifc file* (the ground is off until you ask for it). Furniture is plain boxes, a model of your own has its own shape, and the materials of furniture are the app's choice, not the drawing's. Of the rooms' surfaces only those that somebody chose go in. `tools/to_ifc.py` writes it with IfcOpenShell, on this machine, for free. Tested in Revit 2026.5 on 21 and 22 Nov 2026 with four buildings, up to twelve storeys: each opens as real Revit walls with their doors and windows in them and levels at the right heights. With the current grid, the house over a basement and the twelve-storey building each show one grid per line through every floor, and the house, linked into another project, gives its levels and grids to Copy/Monitor, which keeps watching them. On 27 Dec 2026 the same Revit opened the demo clinic and the six samples with their stairs, furniture and pitched roofs, and on 28 Dec a room with two mugs, a model from the Objects page, on its table, and a pitched roof and those mugs in IFC4 too. Parapets come in as walls, and railings, stairs, furniture, the roof and the ground each as Revit's own kind; a toilet is a generic model. The colours hold, on the walls Revit builds for itself too. In the clinic, linked, each room has its number, name and area. Revit keeps warnings about them: a room's edge from the file lies on the wall beside it. Not yet tried in anyone else's Revit.
 - **As your own Revit elements.** What comes in by `.ifc` is awkward to change. The add-in in `revit/` builds the same numbers in the project you have open, out of Revit's own parts: levels with their plans, grid lines, walls with a type per thickness, floors, rooms with their names and numbers, and doors and windows made from the families your project has, at the drawing's sizes, hung as they are drawn. Each part's Comments say on which sheet it was read and where. One Undo takes it all out, and what could not be made is listed. It does not make stairs, furniture or a pitched roof, and a double door needs a double door family in the project. Press **Revit add-in .json** for the file it reads. [How to put it in](#the-revit-add-in)
 - **For other building programs.** Under *What goes into the .ifc file* you can pick IFC4 in its Reference View, the kind made to be looked at, measured and checked rather than built on. Its walls have their doors and windows already cut out, and carry their length, width and height as quantities. Every file is checked here against that version's own rules and against the parts buildingSMART's definition of the view allows. buildingSMART's own rules, the ones behind its validation service, have been run on 28 files the app writes, in both kinds, and find no error (see [Test it](#test-it)). The service itself, which needs an account, has not been tried.
@@ -162,7 +164,7 @@ Steps 4 and 5 run on four floors at a time.
 
 ## The models
 
-All the GPU models run on NVIDIA L40S GPUs on Modal, one app per model, deployed from the `*_modal.py` files in this repository.
+The models that make objects and pictures of them run on NVIDIA L40S GPUs on Modal, one app per model, deployed from the `*_modal.py` files in this repository.
 
 | Model | By | What it does here | Where it runs | Licence |
 |---|---|---|---|---|
@@ -174,6 +176,7 @@ All the GPU models run on NVIDIA L40S GPUs on Modal, one app per model, deployed
 | [Hunyuan3D-2.1](https://huggingface.co/tencent/Hunyuan3D-2.1) ([code](https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1)) | Tencent | Photo to 3D with physically based textures (they describe how the surface reflects light, not only its colour), for comparison | Modal (`hunyuan3d_modal.py`) | Tencent's own; not for the EU, the UK or South Korea |
 | [Z-Image Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) | Alibaba (Tongyi) | Description to picture, the default | Modal (`zimage_modal.py`) | Apache 2.0 |
 | [FLUX.1 [dev]](https://huggingface.co/black-forest-labs/FLUX.1-dev) | Black Forest Labs | Description to picture, the second choice | NVIDIA's hosted API | Non-commercial |
+| [FLUX.2 [klein] 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) | Black Forest Labs | Paints rooms for the imagined look | Your own computer (`tools/paint_here.py`) or Modal (`klein_modal.py`) | Apache 2.0 |
 | [Claude Opus 5.5](https://platform.claude.com/docs/en/about-claude/models/overview) | Anthropic | Reads drawing sets into buildings | Claude API, called from `tools/read_drawing.py` | See its terms of use |
 
 Helpers also downloaded by the apps: [rembg](https://github.com/danielgatis/rembg) with its u2net model (background removal for TRELLIS v1 and Hunyuan3D-2.1), [DINOv2 giant](https://huggingface.co/facebook/dinov2-giant) and [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (for Hunyuan3D-2.1).
@@ -299,6 +302,7 @@ Create a file named `.env.local` in the project folder. Next.js reads it when th
 | `DRAWINGS_KEEP_DAYS` | Optional | Deletes each uploaded drawing, and everything made from it, this many days after its upload. Not set: drawings stay until you delete them. |
 | `ANTHROPIC_API_KEY` | Reading drawings | Your Anthropic API key. The server passes it on to the reader script. |
 | `MODEL_SHOP_URL`, `MODEL_SHOP_ADMINS`, `OIDC_…`, `SAML_…` | Optional | People sign in with your organization's accounts (see Letting a team in). Not set: whoever is at this computer may do everything. |
+| `LOOK_URL`, `LOOK_KEY` | Optional | Who paints the rooms: `http://127.0.0.1:4117` for `tools/paint_here.py`, or the address of `klein_modal.py` with the same key as `MODAL_TRELLIS_KEY` (see [A realistic look](#a-realistic-look)). |
 | `HF_TOKEN` | Optional | A Hugging Face read token, used only by the Hugging Face Space fallback. |
 | `UV_BIN` | Optional | The full path to `uv`, if the server cannot find it on its own. |
 
@@ -510,6 +514,41 @@ A DWG is a closed format, and the libraries that read it have licences that do n
 
 `tools/test_dxf.py` draws the same buildings as a PDF and as a DXF and wants the same building back, also from files with wrong layer names, a wrong unit, paper sheets, blocks and no dimensions. It also draws one the way a real one turned out to be: a plan with no title, words with several fonts in one line, round columns, and areas filled with colour. The first real DXF files tried are those of [a university building](#a-real-building-from-drawing-to-scan).
 
+### A realistic look
+
+The plain walk shows what the drawing says, and nothing else. To show somebody how a room could feel, an image model can paint it, with the walls, doors and windows held where they are.
+
+**On your own computer, free.** It needs no graphics card, about 10 GB of free memory and 5 GB of disk. In one window:
+
+```bash
+uv run tools/paint_here.py
+```
+
+The first time it fetches the model, 4.4 GB. When it says *The model is ready*, put `LOOK_URL=http://127.0.0.1:4117` into `.env.local` and start the app. Nothing leaves the computer. It was tried on Linux with an ordinary server processor (4 cores), where a picture takes 40 to 50 seconds and a room four to six pictures; a Mac has not been tried yet.
+
+**On a rented graphics card.** `klein_modal.py` holds the same model for Modal, with pictures twice as wide. Deploy it as its first lines say, then set `LOOK_URL` to its address and `LOOK_KEY` to your key. The page shows the most that a room can cost before you press the button (3 cents a picture), and it counts against what each person may spend. Its web side was tried with a stand-in for the model. It has not run on Modal yet, so the time and the true cost are not known.
+
+Any other program that answers `POST /v1/images/edits` as OpenAI's API does can take their place.
+
+**How it is held to the building.**
+
+1. The app looks for the fewest places from which all of a room is seen, and takes a square picture from each. With every picture it keeps, point by point, how far away the surface is, which way it faces and whether it is wall, window, glass or furniture.
+2. The model is told what is in that picture, counted from the building's own numbers ("one window, two desks"), what the surfaces are made of, and that there is nothing else.
+3. The painted picture is measured. At least nine tenths of the building's lines (corners, the edges of openings, where walls meet floor and ceiling) must be within 1.2% of the picture's width of where they belong. No window or door may be missing: of each one alone, at least half of its outline must be there to see, and no piece of furniture may vanish. No upright line longer than 90 cm may appear on a bare wall, nothing larger than 0.06 m² may stand where the drawing has nothing, and no piece of furniture may outgrow itself by more than 45%, as happens when four chairs are painted for a row of six. A picture that fails is painted again, twice at most; after that, that side stays plain.
+4. What passed is pulled straight, so that its lines lie on the true ones, and is given the same daylight as all the others, going by its walls: four pictures become one room, and two rooms look like one building. From where it was taken you see the picture itself, and **Next picture** (or <kbd>P</kbd>) goes from one of those places to the next. From everywhere else you see the model with its own sharp edges and its own surfaces, in the light and the colours of the pictures, evened out between them: a picture pulled over a chair that one walks round would smear, light does not. What no picture saw takes the colour of what is made of the same.
+
+**How well that works.** Tried on 24 pictures of five rooms of the demo clinic, one try each:
+
+| | |
+|---|---|
+| Good at the first try | 18 of 24, with 94 to 100% of the lines in place |
+| Turned away | 6: three had a chair that is not there, one a wall and a doorway that are not there, and in two the lines of the doorways or of the ceiling were off or too faint |
+| Of those, turned away wrongly, by eye | 2: the room was right, but for wider door frames and a faint line under the ceiling |
+| Pictures of another place in the building taken for the right one | 0 of 552 |
+| A meeting room from start to end, by the app | 5 pictures, one of them painted twice, 4 minutes |
+
+What the model does badly: it likes to add a chair or a desk to an empty floor, leaves out small chairs far away, paints other chairs than the ones that were drawn, and makes door frames wider than they are. In a style of your own words the first picture sets the daylight for the rest. What it paints on a wall or through a window is made up, always. So is every material that you did not choose under **Surfaces**. The numbers are from one small building with the model named above; `lib/look.ts` holds the limits, and `lib/look.test.ts` tries them on pictures that are right and wrong on purpose.
+
 ### Using another model for the drawing reader
 
 The reader gives an AI model three jobs: `sort` (which pages hold floor plans), `walls` (outline, walls, doors and windows) and `furniture`. Claude does all three unless you say otherwise. `DRAWING_MODELS`, in the environment or in `.env.local`, gives any of them to a model server of your own that speaks the OpenAI chat format, as llama-server, vLLM and Ollama do:
@@ -703,11 +742,14 @@ app/
   api/read-drawing/route.ts     Upload a PDF, start the reader, report progress, serve its pictures, save corrections, list and delete drawings
   api/building-ifc/route.ts     Building numbers to an .ifc file, with tools/to_ifc.py
   api/auth/[[...path]]/route.ts Signing in and out, and people's roles
+  api/look/route.ts             Hands a picture of a room to the painter, for the imagined look
   api/v1/[[...path]]/route.ts   The app for other programs, with an access key (docs/API.md)
   components/InputHandler.tsx   Photo or description input, picture model, 3D model, Draft or High
   components/ModelViewer.tsx    3D view for objects (React Three Fiber)
   components/BuildingViewer.tsx 3D view for buildings: true scale, labels, sun, GLB and IFC downloads
   components/Walk.tsx           Standing inside: keys, mouse, touch and game controller; Headset.tsx does it in VR
+  components/Look.tsx           The imagined look: having rooms painted, and plain or imagined; plates.ts takes the pictures, coat.ts puts them on the walls
+  components/Film.tsx           Writing a walk into a video file, in the browser
   components/Surfaces.tsx       Floors, walls and ceilings as seen from inside, drawn here, and choosing them; Solids.tsx draws the building's own pieces
   components/SheetView.tsx      The drawing a floor was read from, with the reading over it, to correct
   components/CheckList.tsx      What to check first, and the checked reading as a file
@@ -761,6 +803,11 @@ lib/walk.ts                     Walking through a building: what stops a person,
 lib/controller.ts               What a game controller says: sticks with their slack taken off, and which buttons do what
 lib/find.ts                     What a person is looking at or pointing at, what one can ask the way to, and the way there on foot
 lib/surfaces.ts                 What floors, walls and ceilings are made of: chosen, or assumed from the room's name, with their areas
+lib/film.ts                     The walk of a film, picture by picture: where it goes, how fast it turns and where it stops
+lib/mp4.ts                      The video file (.mp4) around the pictures that the browser's encoder has pressed
+lib/imagine.ts                  The imagined look: where to take pictures of a room from, and what the image model is asked for
+lib/look.ts                     Whether the building is still the same in a painted picture, and pulling it straight
+lib/unfold.ts                   A room unfolded on one sheet, face by face; lib/blend.ts and lib/level.ts put several pictures together on it
 lib/furnish.ts                  Furniture and fittings: where a thing can stand, a good place for it, and moving, turning and taking out
 app/components/Furnish.tsx      Furnishing from inside and on the plan; Models.tsx opens the .glb files that people bring in, objects.ts takes them from the Objects page
 app/components/lighter.ts       A model with very many triangles, made light enough for a room (meshoptimizer); shelf.ts keeps the files in the browser
@@ -798,6 +845,8 @@ trellis_modal.py                TRELLIS.2 on Modal, with Draft and High
 trellis1_modal.py               TRELLIS v1 on Modal (and the unused text model)
 hunyuan3d_modal.py              Hunyuan3D-2.1 on Modal
 zimage_modal.py                 Z-Image Turbo on Modal
+klein_modal.py                  FLUX.2 [klein] 4B on Modal, for the imagined look
+tools/paint_here.py             The same model on your own computer, with no graphics card
 public/samples/                 The sample mug (its photo and a ready-made TRELLIS.2 model) and the demo clinic's numbers
 public/samples/clinic-drawing/  The demo clinic's drawing set, its reading and check pictures (tools/test_drawings.py --save)
 public/samples/clinic-drawing-2/  A second issue of it: two walls moved, a door gone
@@ -854,6 +903,7 @@ All figures were measured on this project, with one or a few runs each; the sing
 | Z-Image Turbo picture, cold GPU | 41 seconds to about 3.5 minutes |
 | Z-Image Turbo picture, warm GPU | 4 to 5 seconds |
 | FLUX.1 [dev] picture | About 10 to 30 seconds |
+| A room painted for the imagined look, on four processor cores | 3 to 5 minutes, free |
 | Claude reading a drawing | About $0.50 a floor |
 | A whole 12-floor drawing set | 11 minutes, $5.91 (one run) |
 
@@ -893,7 +943,7 @@ So four pictures help little with the shape as a whole and a lot with the sides 
 - **Signing in, for teams.** With sign-in set up, every route but the sign-in itself refuses a request without a session, and whatever the person's role does not allow. The API for other programs asks for its own key instead. `lib/sign-in.test.ts` tries every route both ways, and fails when a new route is not in it.
 - **No GPU starts for a stranger.** The Modal endpoints are public web addresses, so each one first checks the shared key on a small CPU machine. The check uses a constant-time comparison (one that takes the same time however close a guess is, so the key cannot be worked out by timing). A wrong or missing key gets an error, and no GPU starts. Empty or oversized requests are refused the same way, also before any GPU starts.
 - **No keys in the repository.** Keys live in `.env.local` and in the Modal secret, and git ignores every `.env*` file. Only the server reads the keys; none is sent to the browser.
-- **What leaves your computer.** Photos and approved pictures go to your Modal apps (or to the Hugging Face Space, in the fallback). Descriptions go to your Modal Z-Image app or to NVIDIA. For a drawing, pictures of the pages whose titles do not say what they are, and then of each floor you choose, go to the Claude API with the drawing's tags and legend text, unless you tick **This drawing must not leave this computer**. [DATA.md](DATA.md) says what each feature sends, to whom and for how long.
+- **What leaves your computer.** Photos and approved pictures go to your Modal apps (or to the Hugging Face Space, in the fallback). Descriptions go to your Modal Z-Image app or to NVIDIA. For a drawing, pictures of the pages whose titles do not say what they are, and then of each floor you choose, go to the Claude API with the drawing's tags and legend text, unless you tick **This drawing must not leave this computer**. For the imagined look, pictures of a room and a list of what stands in it go to the painter at `LOOK_URL`, which can be this computer. [DATA.md](DATA.md) says what each feature sends, to whom and for how long.
 - **A drawing is opened shut in.** The process that opens the file has no key, no network and nothing of yours to read, and is stopped when it takes too much memory or time. Damaged, locked and oversized files end with a plain message. [SECURITY.md](SECURITY.md) says how, how it is tested, and how to report a problem.
 - **Uploaded drawing files stay on your computer.** The drawing, its progress, its building and its check pictures are saved under `.drawings/`, which git ignores. The server accepts only files that start like a PDF or a DXF, reads one drawing at a time, and serves back only check pictures whose names match the expected pattern.
 - **Uploaded drawings can be deleted for good.** The Open a drawing panel lists what is kept, where, and what was sent to whom. **Delete** stops the reader if it is still at work and removes the drawing's whole folder. `DRAWINGS_KEEP_DAYS` in `.env.local` does the same by age, when the app starts and then every hour. Setting it for the first time also deletes the older drawings already there.
@@ -915,6 +965,8 @@ So four pictures help little with the shape as a whole and a lot with the sides 
 
 - A roof is flat, pitched with one ridge over the whole top floor, hipped (every wall has a slope), or gabled over each wing (the narrower wing's ridge runs into the wider one's slope). With wings all slopes are equally steep, with a valley where two meet. The last two need a top floor with straight walls and square corners, and two wings in one line must be equally wide to have gables. In the energy file the space under a pitched roof is an unheated room of its own. Curved walls are parts of circles, and only the drawing's lines give them. The AI is asked for straight walls, and where the lines show a curve, it takes the place of those, with its doors and windows (tried with a stand-in for the AI, not yet with a real model). A round end that stands out past the outermost grid line is read whole, and flagged to be looked at. The slope of a roof and the way it runs are read from the elevations or a section, where they mark EAVES and RIDGE with their heights and draw the slopes; where they do not, the roof is drawn flat and the reading says so. Both were checked on made-up drawings only. A door whose swing is not known is an opening without a leaf, and sliding and folding doors have no leaf either. Furniture and fittings are simple boxes.
 - Revit 2026 does not cut the holes of windows in a curved wall when it opens the `.ifc`: the windows stand in a closed wall. Other programs cut them, and so does the add-in.
+- The imagined look is a painting, not a promise: only the walls, doors, windows and the places of the furniture are from the drawing. Models that you brought in yourself keep their own surfaces, and rooms seen through an open door stay plain until they are painted too. Up to 200 painted rooms are kept in the browser, on that computer only; change a room and its picture no longer counts.
+- A film is written picture by picture as the view draws them, so its page has to stay in view: in a window that nobody sees it waits, and goes on when you come back. It has no sound. In a film of your own walk a slow computer leaves out pictures, because you do not wait for it. Writing films needs a browser of the last few years, on an address that begins with `https` or on this computer itself. Of a computer that asks for less motion you get still views, one after another.
 - The ground around a building is cut out by its bounding box (the smallest rectangle that holds the whole plan), so an L-shaped plan leaves bare ground in its inner corner.
 
 **Drawings**

@@ -82,7 +82,7 @@ export function modelsOf(b: Building, levels: number): THREE.Group {
 }
 export function Models({ b, levels, at }: { b: Building; levels: number; at: number }) {
   const all = useMemo(() => modelsOf(b, levels), [b, levels, at]); // eslint-disable-line react-hooks/exhaustive-deps -- `at` changes when a model has come
-  return all.children.length > 0 && <primitive object={all} dispose={null} />;
+  return all.children.length > 0 && <group userData={{ part: 0, owned: true }}><primitive object={all} dispose={null} /></group>; // part: it stands in the building; owned: it wears its own pictures (plates.ts, coat.ts)
 }
 
 /** What colour a model has on the whole: its picture, looked at where the model wears it. */

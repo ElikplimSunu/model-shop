@@ -13,6 +13,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import * as playwright from 'playwright';
 import { floorsOf } from '../lib/edit.ts';
 import { stands, takeOut } from '../lib/furnish.ts';
@@ -24,6 +25,31 @@ const tmp = mkdtempSync(path.join(tmpdir(), 'pages-')), PDF = path.join(tmp, `pa
 const listen = (handler) => new Promise((ok) => { const s = createServer(handler).listen(0, '127.0.0.1', () => ok([s, `http://127.0.0.1:${s.address().port}`])); });
 const sent = []; // what the GPU's stand-in was given
 const stop = [];
+/** A picture in warmer colours, line for line the same: what a painter who keeps to the building sends back. Of a .png as a browser writes it: eight bits a colour, row by row. */
+function warmer(png) {
+  const parts = [], has = {};
+  for (let i = 8; i < png.length;) { const n = png.readUInt32BE(i), t = png.toString('latin1', i + 4, i + 8), d = png.subarray(i + 8, i + 8 + n); if (t === 'IHDR') Object.assign(has, { w: d.readUInt32BE(0), h: d.readUInt32BE(4), k: d[9] === 6 ? 4 : 3 }); if (t === 'IDAT') parts.push(d); i += n + 12; }
+  const { w, h, k } = has, raw = inflateSync(Buffer.concat(parts)), row = w * k, out = Buffer.alloc((row + 1) * h);
+  for (let y = 0; y < h; y++) for (let x = 0, f = raw[y * (row + 1)]; x < row; x++) {
+    const o = y * (row + 1) + 1 + x, a = x < k ? 0 : raw[o - k], b = y ? raw[o - row - 1] : 0, c = x < k || !y ? 0 : raw[o - row - 1 - k], g = a + b - c, [p, q, r] = [Math.abs(g - a), Math.abs(g - b), Math.abs(g - c)];
+    raw[o] += [0, a, b, (a + b) >> 1, p <= q && p <= r ? a : q <= r ? b : c][f];
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < row; x++) { const o = y * (row + 1) + 1 + x; out[o] = raw[o] * [1, 0.85, 0.6, 1][x % k]; }
+  return pngOf(w, h, k, out);
+}
+function pngOf(w, h, k, rows) {
+  const part = (t, d) => { const b = Buffer.alloc(d.length + 12); b.writeUInt32BE(d.length, 0); b.write(t, 4, 'latin1'); d.copy(b, 8); b.writeUInt32BE(crc32(b.subarray(4, d.length + 8)), d.length + 8); return b; }, head = Buffer.alloc(13);
+  head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head[8] = 8; head[9] = k === 4 ? 6 : 2;
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), part('IHDR', head), part('IDAT', deflateSync(rows)), part('IEND', Buffer.alloc(0))]);
+}
+const painted = []; // what the painter's stand-in was asked
+/** It keeps to the building, but for the first try of a room's second picture, and for whoever wants a grey room: then it paints something else altogether. */
+const paint = (q, r) => { const body = []; q.on('data', (d) => body.push(d)); q.on('end', async () => {
+  const f = await new Response(Buffer.concat(body), { headers: { 'Content-Type': q.headers['content-type'] } }).formData(), one = { prompt: f.get('prompt'), seed: Number(f.get('seed')), size: f.get('size') }, own = Buffer.from(await f.get('image').arrayBuffer());
+  painted.push(one);
+  const other = one.seed === 8 || /grey room/.test(one.prompt), made = other ? pngOf(64, 64, 3, Buffer.alloc(193 * 64, 0)) : warmer(own);
+  setTimeout(() => r.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ data: [{ b64_json: made.toString('base64') }] })), 150);
+}); };
 process.on('exit', () => { for (const f of stop) f(); rmSync(tmp, { recursive: true, force: true }); });
 
 async function app() {
@@ -42,8 +68,10 @@ async function app() {
   const ai = await new Promise((ok, no) => { model.stdout.once('data', (d) => ok(String(d).trim())); model.once('exit', () => no(new Error('the stand-in model did not start'))); });
   const [gpu, made] = await listen((q, r) => { const body = []; q.on('data', (d) => body.push(d)); q.on('end', () => { sent.push({ url: q.url, type: q.headers['content-type'], body: Buffer.concat(body) }); }); q.on('end', () => setTimeout(() => r.end(read(q.url === '/picture' ? 'public/samples/mug.jpg' : 'public/samples/mug.glb')), 400)); });
   stop.push(() => gpu.close());
+  const [painter, look] = await listen(paint);
+  stop.push(() => painter.close());
   // set here, so what is in .env.local is not used and nothing can cost money
-  return start(ROOT, { ANTHROPIC_API_KEY: '', NVIDIA_API_KEY: '', HF_TOKEN: '', MODAL_TRELLIS_KEY: 'x', MODAL_TRELLIS_URL: `${made}/model`, MODAL_TRELLIS1_URL: `${made}/model`, MODAL_HUNYUAN_URL: `${made}/model`, MODAL_ZIMAGE_URL: `${made}/picture`,
+  return start(ROOT, { ANTHROPIC_API_KEY: '', NVIDIA_API_KEY: '', HF_TOKEN: '', MODAL_TRELLIS_KEY: 'x', MODAL_TRELLIS_URL: `${made}/model`, MODAL_TRELLIS1_URL: `${made}/model`, MODAL_HUNYUAN_URL: `${made}/model`, MODAL_ZIMAGE_URL: `${made}/picture`, LOOK_URL: look, LOOK_KEY: '',
       DRAWINGS_AT_ONCE: '2', DRAWING_MODELS: ['sort', 'walls', 'furniture'].map((w) => `${w}=${ai}`).join(',') });
 }
 
@@ -71,7 +99,7 @@ async function office() {
   const home = path.join(tmp, 'office'), url = await freePort();
   mkdirSync(home);
   for (const f of ['tools', 'public', 'package.json']) symlinkSync(path.join(ROOT, f), path.join(home, f));
-  await start(home, { ANTHROPIC_API_KEY: '', NVIDIA_API_KEY: '', HF_TOKEN: '', DRAWING_MODELS: '', OIDC_ISSUER: issuer, OIDC_CLIENT_ID: 'shop', OIDC_CLIENT_SECRET: 's', SAML_ENTRY_POINT: '', SAML_CERT: '', MODEL_SHOP_URL: url, MODEL_SHOP_ADMINS: 'ama@office.example' }, url);
+  await start(home, { ANTHROPIC_API_KEY: '', NVIDIA_API_KEY: '', HF_TOKEN: '', DRAWING_MODELS: '', LOOK_URL: '', OIDC_ISSUER: issuer, OIDC_CLIENT_ID: 'shop', OIDC_CLIENT_SECRET: 's', SAML_ENTRY_POINT: '', SAML_CERT: '', MODEL_SHOP_URL: url, MODEL_SHOP_ADMINS: 'ama@office.example' }, url);
   return { idp, url };
 }
 
@@ -161,13 +189,28 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
     const shot = path.join('test-results', `${name.replace(/\W+/g, '-')}.png`);
     const said = await Promise.race([p.evaluate(() => `The page says: ${[...document.querySelectorAll('h1, h2, h3, [role=alert], [role=status], [aria-selected=true]')].map((x) => x.textContent.trim().slice(0, 60)).join(' | ')}`), p.waitForTimeout(5000).then(() => 'The page no longer answers.')]).catch((x) => x.message);
     await p.screenshot({ path: path.join(ROOT, shot), timeout: 5000 }).catch(() => {});
-    console.log(`FAILED  ${name} after ${took()} (${shot})\n${e.message}\n${wrong().slice(0, 5).join('\n')}\n${said}\n${heard.slice(-6).join('\n')}`);
+    console.log(`FAILED  ${name} after ${took()} (${shot})\n${e.message}\nat line ${[...`${e.stack}`.matchAll(/check_pages\.mjs:(\d+)/g)].map((m) => m[1]).join(', ')}\n${wrong().slice(0, 5).join('\n')}\n${said}\n${heard.slice(-6).join('\n')}`);
   }
   await browser.close();
 }
 
 const numbers = (p) => p.getByRole('textbox', { name: 'The building as numbers' });
 const drawn = (p) => p.waitForFunction(() => { const c = document.querySelector('.view canvas'); return c && c.width > 300; });
+
+/** Has a film made, opens it as whoever gets it would, and looks at a few pictures of it. */
+async function filmOf(p, what, stop) { // `stop`: at which second one has seen enough
+  const panel = p.getByRole('group', { name: 'Film' }), said = panel.getByRole('status');
+  await panel.getByRole('combobox').selectOption({ label: what });
+  const [d] = await Promise.all([p.waitForEvent('download'), (async () => { await panel.getByRole('button', { name: 'Start filming' }).click(); await said.getByText(/^Filming: 0:0\d of \d:\d\d\. The view walks by itself; leave this page open\.$/).waitFor(); if (stop) { await said.getByText(`Filming: 0:0${stop} of`).waitFor({ timeout: 90_000 }); await panel.getByRole('button', { name: 'Stop here and save' }).click(); } })()]);
+  await said.getByText(/^The film is saved: /).waitFor();
+  const [, min, sec] = (await said.textContent()).match(/(\d+):(\d\d) long/), file = await d.path();
+  const long = await p.evaluate(async (file) => { // the browser that made it plays it
+    const v = document.createElement('video'); v.muted = true; v.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(file), (c) => c.charCodeAt(0))], { type: 'video/mp4' }));
+    await new Promise((ok, no) => { v.addEventListener('loadeddata', ok, { once: true }); v.addEventListener('error', () => no(new Error(`The film does not open: ${v.error?.message}`)), { once: true }); });
+    return v.duration;
+  }, readFileSync(file).toString('base64'));
+  return { name: d.suggestedFilename(), said: min * 60 + +sec, plays: long, ...JSON.parse(execFileSync('uv', ['run', '--quiet', 'tools/read_film.py', file], { cwd: ROOT })) }; // what is in it is read by FFmpeg: Safari's engine without a screen draws nothing of a video on a canvas
+}
 
 /** The page of the drawing takes its size from the view a moment after it opens. */
 const settled = async (p) => { const at = async () => JSON.stringify(await p.locator('.sheet image').boundingBox()); for (let was = '', same = 0; same < 3;) { const now = await at(); same = now === was ? same + 1 : 0; was = now; await p.waitForTimeout(150); } };
@@ -459,6 +502,146 @@ const checks = [
       assert.doesNotMatch(ifc, /assumed|CeilingCovering/); // nobody chose a ceiling
     }
   }, { size })),
+  ...['desktop', 'phone'].map((size) => () => check(`a walk is saved as a film, ${size === 'phone' ? 'as still views for who asked for less motion, phone' : size}`, async (p, { button, tidy }) => {
+    await p.goto(`${at}/buildings/`);
+    await p.getByRole('tab', { name: 'Numbers' }).click();
+    await numbers(p).fill(String(read('public/samples/clinic.json')));
+    await button('Walk').click();
+    await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '208 WC' });
+    await button('Film').click();
+    await tidy('what to film', '.view');
+    const film = await filmOf(p, 'This room', size === 'desktop' && 3);
+    assert.match(film.name, /^[a-z0-9-]+-208-wc\.mp4$/);
+    assert.ok(film.wide % 2 === 0 && film.high % 2 === 0 && film.high > 200, `${film.wide} by ${film.high}`);
+    assert.ok(size === 'desktop' ? film.said === 3 : film.said > 5 && film.said < 20, `${film.said} seconds`); assert.ok(film.long >= film.said && film.long < film.said + 1, `${film.long} seconds in the file, ${film.said} on the page`); assert.ok(Math.abs(film.plays - film.long) < 0.1 && film.rising, `the browser plays ${film.plays} seconds of ${film.long}`);
+    assert.ok(Math.abs(film.pictures - film.long * 30) < 2, `however slow the computer, 30 pictures a second: ${film.pictures} in ${film.long} seconds`);
+    assert.ok(film.changed > 4, `the picture changes: ${film.changed}`); assert.ok(film.dark > 0.3, `the room's name is in the picture: ${film.dark}`); assert.equal(film.yellow, 0, 'nothing in it is called imagined');
+    if (size === 'phone') return;
+    // one's own walk, until one stops
+    await p.getByRole('group', { name: 'Film' }).getByRole('combobox').selectOption({ label: 'My own walk, until I stop' });
+    const [own] = await Promise.all([p.waitForEvent('download'), (async () => { await button('Start filming').click(); await p.getByText(/^Filming your walk: 0:02/).waitFor(); await button('Stop and save').click(); })()]);
+    assert.match(own.suggestedFilename(), /-walk\.mp4$/); await p.getByText(/^The film is saved: 0:0\d long, /).waitFor();
+  }, { size, still: size === 'phone' })),
+  ...['desktop', 'phone'].map((size) => () => check(`a room is painted like a photograph, keeps its walls, is walked in, and is plain again when one likes, ${size}`, async (p, { button, tidy }) => {
+    const clinic = String(read('public/samples/clinic.json')), words = `soft light ${size}`, mine = () => painted.filter((a) => a.prompt.includes(words)), phone = size === 'phone';
+    const open = async () => { await p.goto(`${at}/buildings/`); await p.getByRole('tab', { name: 'Numbers' }).click(); await numbers(p).fill(clinic); await button('Walk').click(); await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '208 WC' }); };
+    await open();
+    await button('Imagined look').click();
+    const panel = p.getByRole('group', { name: 'Imagined look' }), said = panel.getByRole('status'), press = (n) => panel.getByRole('button', { name: n, exact: true }), view = p.locator('.view canvas'), label = p.locator('.imagined');
+    if (STATIC) {
+      await panel.getByText('New rooms are painted by the app on your own computer').waitFor();
+      assert.equal(await press('Paint this room').count(), 0);
+      return tidy('no painter in the public copy', '.view');
+    }
+    await said.getByText(/^3 pictures, about 3 minutes, on this computer. Nothing is sent anywhere.$/).waitFor();
+    assert.equal(await label.count(), 0, 'nothing is called imagined before it is');
+    const warmth = async () => { await p.waitForTimeout(500); const png = (await view.screenshot()).toString('base64'); return p.evaluate(async (d) => { const i = new Image(); i.src = `data:image/png;base64,${d}`; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); const a = g.getImageData(0, 0, c.width, c.height).data; let s = 0; for (let k = 0; k < a.length; k += 4) s += a[k] - a[k + 2]; return s / (a.length / 4); }, png); };
+    const plain = await warmth();
+    await panel.getByRole('textbox', { name: 'In your words' }).fill(words);
+    await press('Paint this room').click();
+    await said.getByText(/again, because something in it was not as in the drawing/).waitFor();
+    await said.getByText(/^208 WC is painted: \d+% of the building's lines are where the drawing has them. Next picture takes you to where each one was taken.$/).waitFor();
+    const asked = mine();
+    assert.deepEqual(asked.map((a) => a.seed), [7, 8, 1008, 9], 'three pictures, one of them twice');
+    for (const a of asked) { assert.equal(a.size, '512x512'); assert.match(a.prompt, /Keep every wall, corner, door, window and opening exactly where it is/); assert.match(a.prompt, /glossy white wall tiles/); assert.match(a.prompt, /There is no (other )?window, no (other )?door and no (other )?furniture/); }
+    await label.getByText('Imagined look.').waitFor();
+    await p.locator('.view canvas[data-painted="1"]').waitFor();
+    const warm = await warmth();
+    assert.ok(warm > plain + 25, `the paint is on the walls: ${plain} before, ${warm} after`);
+    await tidy('a painted room', '.view');
+
+    // plain and back: by the button, by the key, and on the whole screen
+    await press('Plain').click(); await label.waitFor({ state: 'detached' });
+    for (const label of ['209 WC', '208 WC']) await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label }); // once it was painted, one was taken to where its first picture is from
+    const again = await warmth();
+    assert.ok(Math.abs(again - plain) < 6, `plain is as it was: ${plain}, then ${again}`);
+    if (!phone) { await view.click({ trial: true }); await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press('i'); } else await press('Imagined').click();
+    await label.waitFor(); await p.locator('.view canvas[data-painted="1"]').waitFor();
+    await button('Full screen').click();
+    const pair = p.locator('.stage').getByRole('group', { name: 'How the rooms look' });
+    await pair.getByRole('button', { name: 'Imagined', pressed: true }).waitFor();
+    await tidy('a painted room on the whole screen', '.stage');
+    await pair.getByRole('button', { name: 'Plain' }).click(); await label.waitFor({ state: 'detached' }); await pair.getByRole('button', { name: 'Imagined' }).click(); await label.waitFor();
+    // round the places where the pictures were taken, and back at the first
+    const stand = async () => `${await view.getAttribute('data-spot')} ${await view.getAttribute('data-look')}`, spots = [];
+    for (let k = 0; k < 4; k++) { const was = await stand(); if (k === 2 && !phone) { await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press('p'); } else await p.locator('.stage').getByRole('button', { name: 'Next picture' }).first().click(); await p.waitForFunction((was) => { const c = document.querySelector('.view canvas'); return `${c.dataset.spot} ${c.dataset.look}` !== was; }, was); spots.push(await stand()); }
+    assert.equal(new Set(spots.slice(0, 3)).size, 3, `three pictures, three places: ${spots.join(' | ')}`); assert.equal(spots[3], spots[0]);
+    let photo = 0; for (let k = 0; k < 12 && photo <= plain + 15; k++) photo = await warmth(); // a slow computer takes a while to put it there; on a phone's whole screen it is 59 in every engine, and the plain room 33 to 36
+    assert.ok(photo > plain + 15, `the picture itself: ${plain} before, ${photo} after`);
+    await tidy('where a picture was taken', '.stage');
+    await button('Leave full screen').click();
+
+    if (!phone) { // a film of it says in the picture that it is imagined
+      await button('Film').click();
+      const film = await filmOf(p, 'This room', 1);
+      assert.ok(film.yellow > 0.3, `the film says so itself: ${film.yellow}`);
+      await button('Imagined look').click();
+    }
+
+    // the room next door was not painted, and nothing says that it was
+    await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '209 WC' });
+    await label.waitFor({ state: 'detached' });
+
+    // opened again another day it is still there
+    await open();
+    await label.waitFor(); await p.locator('.view canvas[data-painted="1"]').waitFor();
+    const kept = await warmth();
+    assert.ok(kept > plain + 25, `the paint is on the walls again: ${plain} plain, ${warm} painted, ${kept} now`);
+
+    // a painter who does not keep to the building is not shown, and what was there stays
+    await button('Imagined look').click();
+    await panel.getByRole('textbox', { name: 'In your words' }).fill(`${words}, a grey room`);
+    await press('Paint this room again').click();
+    await panel.getByRole('alert').getByText('None of the pictures of 208 WC kept to the building, so it stays as it was.').waitFor();
+    assert.equal(mine().length, asked.length + 9, 'three tries for each of three pictures');
+
+    // another floor in it, and the picture is of a room that is no more
+    await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '208 WC' }); await label.waitFor();
+    await button('Surfaces').click();
+    await p.getByRole('group', { name: /^Surfaces of / }).getByRole('combobox', { name: 'Floor' }).selectOption({ label: 'Oak boards' });
+    await label.waitFor({ state: 'detached' }); await p.locator('.view canvas[data-painted="0"]').waitFor(); // the 3D view follows a moment after the page
+  }, { size, still: false })),
+  ...(STATIC ? [] : [() => check('a painted room is seen plain and imagined with a controller, and with a headset on', async (p, { button }) => {
+    await p.addInitScript(() => { window.pads = [null]; window.looked = 0; navigator.getGamepads = () => { window.looked++; return window.pads; }; });
+    await p.addInitScript(String(read('node_modules/iwer/build/iwer.min.js')));
+    await p.addInitScript(() => { window.vr = new IWER.XRDevice(IWER.metaQuest3); window.vr.installRuntime({ forceInstall: true }); });
+    await p.goto(`${at}/buildings/`);
+    await p.getByRole('tab', { name: 'Numbers' }).click();
+    await numbers(p).fill(String(read('public/samples/clinic.json')));
+    await button('Walk').click();
+    await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '209 WC' });
+    await button('Imagined look').click();
+    await button('Paint this room').click();
+    await p.getByText(/^209 WC is painted: /).waitFor();
+    const coat = (n) => p.locator(`canvas[data-spot][data-painted="${n}"]`).waitFor();
+    await coat(1);
+
+    // Y, or the triangle
+    const hold = (on) => p.evaluate((on) => { window.pads[0] = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: on === i })) }; }, on);
+    const seen = async () => { const was = await p.evaluate(() => window.looked); await p.waitForFunction((was) => window.looked > was + 2, was); }; // the page has looked at the controller since, however slowly it draws
+    await hold(null); await p.evaluate(() => window.dispatchEvent(new Event('gamepadconnected')));
+    await p.getByText('Y or triangle shows the rooms plain or imagined, X or square goes to the next picture.').waitFor();
+    await hold(3); await coat(0); await seen(); await coat(0); // held down it counts once
+    await hold(null); await seen(); await hold(3); await coat(1); await hold(null); await seen();
+    // X, or the square: to where a picture was taken
+    const where = () => p.locator('canvas[data-spot]').evaluate((c) => `${c.dataset.spot} ${c.dataset.look}`), moved = (from) => p.waitForFunction((from) => { const c = document.querySelector('canvas[data-spot]'); return `${c.dataset.spot} ${c.dataset.look}` !== from; }, from);
+    let from = await where(); await hold(2); await moved(from); await hold(null);
+    await p.evaluate(() => { window.pads[0] = null; window.dispatchEvent(new Event('gamepaddisconnected')); });
+
+    // the grip, with the headset on
+    const squeeze = async (v, what = 'squeeze') => { await p.evaluate(([v, what]) => window.vr.controllers.right.updateButtonValue(what, v), [v, what]); await p.evaluate(() => new Promise((ok) => { let k = 3; const next = () => (k-- > 0 ? window.vr.activeSession.requestAnimationFrame(next) : ok()); next(); })); };
+    await button('Enter VR').click();
+    await p.locator('canvas[data-vr="on"]').waitFor();
+    await coat(1);
+    await squeeze(1); await coat(0); await squeeze(0); await coat(0);
+    await squeeze(1); await coat(1); await squeeze(0);
+    from = await where(); await squeeze(1, 'thumbstick'); await moved(from); await squeeze(0, 'thumbstick'); // a stick pressed in: the next picture
+    const spot = await p.locator('canvas[data-spot]').getAttribute('data-spot');
+    await p.evaluate(() => window.vr.activeSession.end());
+    await p.locator('canvas[data-vr="on"]').waitFor({ state: 'detached' });
+    await coat(1);
+    assert.equal(await p.locator('canvas[data-spot]').getAttribute('data-spot'), spot, 'nobody was moved by it');
+  }, { still: false })]),
   ...['desktop', 'phone'].map((size) => () => check(`a room is furnished: put in, turned, moved and taken out, from inside and on the plan, with a model of one's own, ${size}`, async (p, { button, tidy, download }) => {
     const clinic = String(read('public/samples/clinic.json')), had = JSON.parse(clinic).levels[1].fixtures.length, phone = size === 'phone';
     const open = async (page, text) => { await page.goto(`${at}/buildings/`); await page.getByRole('tab', { name: 'Numbers' }).click(); await numbers(page).fill(text); };

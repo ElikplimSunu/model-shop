@@ -1,10 +1,11 @@
-// The .glb files that this browser keeps between visits: those that stand in a building (Models.tsx), and the objects somebody made (app/workshop.tsx).
+// The .glb files that this browser keeps between visits: those that stand in a building (Models.tsx), the objects somebody made (app/workshop.tsx), and the painted
+// pictures of rooms (Look.tsx).
 // A browser that keeps nothing, such as a private window, still has them until the page is left.
-type Store = 'models' | 'objects';
+type Store = 'models' | 'objects' | 'looks';
 
 const shelf = (store: Store, mode: IDBTransactionMode) => new Promise<IDBObjectStore>((ok, no) => {
-  const ask = indexedDB.open('model-shop', 2);
-  ask.onupgradeneeded = () => { for (const s of ['models', 'objects']) if (!ask.result.objectStoreNames.contains(s)) ask.result.createObjectStore(s); };
+  const ask = indexedDB.open('model-shop', 3);
+  ask.onupgradeneeded = () => { for (const s of ['models', 'objects', 'looks']) if (!ask.result.objectStoreNames.contains(s)) ask.result.createObjectStore(s); };
   ask.onsuccess = () => { ask.result.onversionchange = () => ask.result.close(); ok(ask.result.transaction(store, mode).objectStore(store)); };
   ask.onerror = ask.onblocked = () => no(ask.error);
 });

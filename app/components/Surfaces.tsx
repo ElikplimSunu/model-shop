@@ -192,7 +192,7 @@ export function Surfaces({ b, levels, open, inside }: { b: Building; levels: num
     return [...by].map(([key, all]) => { const [side, is] = key.split('|'); return { key, side: side as Side | 'dusk', is, geo: mergeGeometries(all) }; });
   }, [b, levels, open, inside]);
   useEffect(() => () => bodies.forEach((x) => x.geo.dispose()), [bodies]);
-  return bodies.map(({ key, side, is, geo }) => (side === 'dusk' ? <mesh key={key} geometry={geo} material={DUSK} renderOrder={-2} /> : <mesh key={key} geometry={geo} material={materialOf(side, is)} receiveShadow />));
+  return bodies.map(({ key, side, is, geo }) => (side === 'dusk' ? <mesh key={key} geometry={geo} material={DUSK} renderOrder={-2} /> : <mesh key={key} geometry={geo} material={materialOf(side, is)} userData={{ part: 1 }} receiveShadow />));
 }
 
 /** The same for a file: one object for each surface of each room, with the room's name on it. */

@@ -476,6 +476,18 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .furnish b { color: var(--ink); font-weight: 600; }
 .stage > .hud.low { inset: auto auto 12px 50%; transform: translateX(-50%); width: max-content; }
 .finishes small { flex-basis: 100%; }
+/* a room painted like a photograph: what to paint, and what is said on the view meanwhile */
+.viewbar.look > * { order: 0; }
+.viewbar.look p { color: var(--ink-2); max-width: 78ch; line-height: 1.5; }
+.viewbar.look p[role="alert"] { color: var(--bad); }
+.viewbar.film p { color: var(--ink-2); max-width: 78ch; line-height: 1.5; }
+.look input[type="text"] { width: 30ch; max-width: 100%; min-width: 0; height: var(--field); padding: 0 10px; border: 1px solid var(--edge); border-radius: var(--r); background: var(--sheet); color: var(--ink); font: inherit; }
+.look input:disabled { opacity: 0.6; }
+.look .words::after { content: none; }
+.stage > .imagined { position: absolute; margin: 0; inset: 12px 12px auto auto; max-width: min(38ch, calc(100% - 24px)); padding: 7px 11px; border-radius: var(--r); background: var(--mark); color: var(--on-mark); font-size: 13px; line-height: 1.45; pointer-events: none; }
+.imagined b { font-weight: 600; }
+@media (max-width: 899px) { .stage > .imagined { inset: auto auto 196px 12px; } .imagined span { display: none; } } /* above the small plan, where nothing else is */
+@media (max-width: 600px) { .stage > .imagined { bottom: 136px; } }
 .viewbar.finishes > * { order: 0; }
 .tick { display: inline-flex; align-items: center; gap: 8px; }
 .pick { display: inline-flex; align-items: center; cursor: pointer; }
@@ -635,6 +647,8 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .how .lede { margin-top: 14px; font-size: 18px; line-height: 1.55; color: var(--ink-2); }
 .how figure { margin: 0; }
 .how figure img { display: block; width: 100%; height: auto; border: 1px solid var(--rule); background: #fff; }
+.how .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 600px) { .how .two { grid-template-columns: 1fr; } }
 .how figcaption { margin-top: 10px; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
 .how .keys { display: block; margin-bottom: 4px; }
 .how .key { margin-right: 10px; white-space: nowrap; font-weight: 600; color: var(--ink); }

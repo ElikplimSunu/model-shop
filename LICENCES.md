@@ -10,7 +10,7 @@ How each was looked up:
 
 What it comes to:
 
-- **On the buildings side, nothing was found that forbids paid use.** That covers reading a drawing, correcting it and every download. The [container](README.md#in-one-container) is a build of that side alone.
+- **On the buildings side, nothing was found that forbids paid use.** That covers reading a drawing, correcting it, every download and the imagined look. The [container](README.md#in-one-container) is a build of that side alone.
 - **On the objects side, some parts do.** Turning a photo into a 3D model runs on two NVIDIA libraries that are for research and evaluation only, and one of its models may not be used in the EU, the UK or South Korea.
 
 `tools/check_licences.py` runs on every change. It reads the licence of every package installed for the app and its tools, and fails on one that is not on its list. It also fails when something the code names is missing from the tables below, or when a part of the buildings side says No.
@@ -31,11 +31,15 @@ What it comes to:
 | [Nice3point.Revit.Api](https://github.com/Nice3point/RevitApi) (`Nice3point.Revit.Api.RevitAPI`, `Nice3point.Revit.Api.RevitAPIUI`) | Tell the compiler what Revit offers when the add-in is built | MIT for the packages; the files inside are Autodesk's. They are read while building and are not in the add-in, which uses those of the Revit it runs in | Yes, with your own Revit |
 | CGAL, inside IfcOpenShell's package | Nothing: three geometry add-ons that `tools/to_ifc.py` never loads | GPL 3 for the parts used there | Yes, if you leave it out of what you hand to others. The container leaves it out |
 | [Claude](https://platform.claude.com/docs/en/about-claude/models/overview) | Reads a drawing, when AI is used | [Anthropic's commercial terms](https://www.anthropic.com/legal/commercial-terms). A service, not in the code | Read its terms |
+| [FLUX.2 [klein] 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) (`black-forest-labs/FLUX.2-klein-4B`), by Black Forest Labs, and Intel's smaller form of it (`OpenVINO/FLUX.2-klein-4B-int4-ov`) | Paints rooms for the imagined look, on your computer or on Modal | Apache 2.0, code and weights. The larger FLUX.2 [klein] 9B is for non-commercial use, and is not used here | Yes |
+| [OpenVINO](https://github.com/openvinotoolkit/openvino) with GenAI and Tokenizers (`tools/paint_here.py`) | Runs that model without a graphics card | Apache 2.0 | Yes |
 | [agentic-web runtime](https://github.com/cognizant-ai-labs/agentic-web) (`public/runtime`) | The assistant | Apache 2.0, kept in `public/runtime/LICENSE.txt` | Yes |
 | [Draco](https://github.com/google/draco) (`public/draco`), as three.js ships it | Opens captures of a building that were packed with it | Apache 2.0, kept in `public/draco/LICENSE.txt` | Yes |
 | The surfaces inside a building: boards, tiles, brick, carpet and the rest | Seen while walking, and packed into the `.glb` | Drawn by this app's own code (`app/components/Surfaces.tsx`), no picture of anyone's: MIT, with this repository | Yes |
 | `Archivo` and `IBM_Plex_Mono`, from Google Fonts | The letters on the pages | SIL Open Font License 1.1 | Yes, if the fonts are not sold by themselves |
 | `clinic.json`, `clinic-drawing`, `clinic-drawing-2`, and the drawings in `benchmark/` | The demo building and test drawings, all made up for this project | MIT, with this repository | Yes |
+| `meeting-plain.jpg` | A room of the demo clinic, seen in the app | MIT, with this repository | Yes |
+| `meeting-imagined.jpg` | The same room, painted over by FLUX.2 [klein] 4B from the app's own picture | MIT, with this repository; the model is Apache 2.0 | Yes |
 | [Medical-Dental Clinic](https://github.com/buildingsmart-community/Community-Sample-Test-Files) (`benchmark/real/medical-clinic.json`), from BSI (2020) "Medical-Dental Test Files", buildingSMART International | Where the walls, doors and windows of a real clinic are, taken out of its designers' own model. We changed the form, not the places | CC BY 4.0 | Yes, if you name the source and say what you changed |
 | [Uniclass](https://uniclass.thenbs.com), 21 of its codes with their names (`lib/codes.ts`, `codes.ids`) | Codes for walls, doors, windows, slabs and rooms | [CC BY-ND 4.0](https://www.thenbs.com/knowledge/what-is-uniclass), by NBS | Yes, if you name it and change none of its codes |
 | OmniClass | Only its name: you type the codes yourself | None of its text is here. CSI, who own it, license it to makers of software | Yes |
