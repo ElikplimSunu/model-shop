@@ -198,24 +198,23 @@ const numbers = (p) => p.getByRole('textbox', { name: 'The building as numbers' 
 const drawn = (p) => p.waitForFunction(() => { const c = document.querySelector('.view canvas'); return c && c.width > 300; });
 
 /** Has a film made, opens it as whoever gets it would, and looks at a few pictures of it. */
-async function filmOf(p, what) {
+async function filmOf(p, what, stop) { // `stop`: at which second one has seen enough
   const panel = p.getByRole('group', { name: 'Film' }), said = panel.getByRole('status');
   await panel.getByRole('combobox').selectOption({ label: what });
-  const [d] = await Promise.all([p.waitForEvent('download'), (async () => { await panel.getByRole('button', { name: 'Start filming' }).click(); await said.getByText(/^Filming: 0:0\d of \d:\d\d\. The view walks by itself; leave this page open\.$/).waitFor(); })()]);
+  const [d] = await Promise.all([p.waitForEvent('download'), (async () => { await panel.getByRole('button', { name: 'Start filming' }).click(); await said.getByText(/^Filming: 0:0\d of \d:\d\d\. The view walks by itself; leave this page open\.$/).waitFor(); if (stop) { await said.getByText(`Filming: 0:0${stop} of`).waitFor({ timeout: 90_000 }); await panel.getByRole('button', { name: 'Stop here and save' }).click(); } })()]);
   await said.getByText(/^The film is saved: /).waitFor();
-  const [, min, sec] = (await said.textContent()).match(/(\d+):(\d\d) long/), file = readFileSync(await d.path()).toString('base64'), name = d.suggestedFilename();
-  return { name, said: min * 60 + +sec, ...await p.evaluate(async ([file, type]) => {
-    const v = document.createElement('video'); v.muted = true; v.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(file), (c) => c.charCodeAt(0))], { type }));
+  const [, min, sec] = (await said.textContent()).match(/(\d+):(\d\d) long/), bytes = readFileSync(await d.path()), file = bytes.toString('base64'), name = d.suggestedFilename();
+  return { name, said: min * 60 + +sec, pictures: bytes.readUInt32BE(bytes.indexOf('stsz') + 12), ...await p.evaluate(async (file) => {
+    const v = document.createElement('video'); v.muted = true; v.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(file), (c) => c.charCodeAt(0))], { type: 'video/mp4' }));
     const heard = (what) => new Promise((ok, no) => { v.addEventListener(what, ok, { once: true }); v.addEventListener('error', () => no(new Error(`The film does not open: ${v.error?.message}`)), { once: true }); });
     await heard('loadeddata');
-    if (!Number.isFinite(v.duration)) { const known = heard('seeked'); v.currentTime = 1e6; await known; } // a .webm says how long it is only at its end
-    const long = v.currentTime > 1 ? v.currentTime : v.duration, c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }), W = c.width = v.videoWidth, H = c.height = v.videoHeight, pictures = [];
+    const long = v.duration, c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }), W = c.width = v.videoWidth, H = c.height = v.videoHeight, pictures = [];
     for (const at of [0.2, 0.5, 0.8]) { const there = heard('seeked'); v.currentTime = long * at; await there; g.drawImage(v, 0, 0); pictures.push(g.getImageData(0, 0, W, H).data); }
     const share = (d, [x0, y0, x1, y1], is) => { let n = 0, all = 0; for (let y = Math.floor(y0); y < y1; y++) for (let x = Math.floor(x0); x < x1; x++) { const i = (y * W + x) * 4; all++; if (is(d[i], d[i + 1], d[i + 2])) n++; } return n / all; };
     let changed = 0; for (let i = 0; i < pictures[0].length; i += 4) changed += Math.abs(pictures[0][i] - pictures[1][i]); changed /= pictures[0].length / 4;
     const [, mid] = pictures, px = Math.min(W, H) * 0.024;
     return { wide: W, high: H, long, changed, dark: share(mid, [px * 1.6, H - px * 3, px * 6, H - px * 1.6], (r, g, b) => r < 110 && g < 110 && b < 110), yellow: share(mid, [W - px * 12, px * 1.5, W - px * 2, px * 5], (r, g, b) => r > 200 && g > 180 && b < 160) };
-  }, [file, name.endsWith('mp4') ? 'video/mp4' : 'video/webm']) };
+  }, file) };
 }
 
 /** The page of the drawing takes its size from the view a moment after it opens. */
@@ -516,16 +515,17 @@ const checks = [
     await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '208 WC' });
     await button('Film').click();
     await tidy('what to film', '.view');
-    const film = await filmOf(p, 'This room');
-    assert.match(film.name, /^[a-z0-9-]+-208-wc\.(mp4|webm)$/);
+    const film = await filmOf(p, 'This room', size === 'desktop' && 4);
+    assert.match(film.name, /^[a-z0-9-]+-208-wc\.mp4$/);
     assert.ok(film.wide % 2 === 0 && film.high % 2 === 0 && film.high > 200, `${film.wide} by ${film.high}`);
-    assert.ok(film.said > 5 && film.said < 20, `${film.said} seconds`); assert.ok(Math.abs(film.long - film.said) < 2.5, `${film.long} seconds in the file, ${film.said} on the page`);
+    assert.ok(size === 'desktop' ? film.said === 4 : film.said > 5 && film.said < 20, `${film.said} seconds`); assert.ok(film.long >= film.said && film.long < film.said + 1, `${film.long} seconds in the file, ${film.said} on the page`);
+    assert.ok(Math.abs(film.pictures - film.long * 30) < 2, `however slow the computer, 30 pictures a second: ${film.pictures} in ${film.long} seconds`);
     assert.ok(film.changed > 4, `the picture changes: ${film.changed}`); assert.ok(film.dark > 0.3, `the room's name is in the picture: ${film.dark}`); assert.equal(film.yellow, 0, 'nothing in it is called imagined');
     if (size === 'phone') return;
     // one's own walk, until one stops
     await p.getByRole('group', { name: 'Film' }).getByRole('combobox').selectOption({ label: 'My own walk, until I stop' });
     const [own] = await Promise.all([p.waitForEvent('download'), (async () => { await button('Start filming').click(); await p.getByText(/^Filming your walk: 0:02/).waitFor(); await button('Stop and save').click(); })()]);
-    assert.match(own.suggestedFilename(), /-walk\.(mp4|webm)$/); await p.getByText(/^The film is saved: 0:0\d long, /).waitFor();
+    assert.match(own.suggestedFilename(), /-walk\.mp4$/); await p.getByText(/^The film is saved: 0:0\d long, /).waitFor();
   }, { size, still: size === 'phone' })),
   ...['desktop', 'phone'].map((size) => () => check(`a room is painted like a photograph, keeps its walls, is walked in, and is plain again when one likes, ${size}`, async (p, { button, tidy }) => {
     const clinic = String(read('public/samples/clinic.json')), words = `soft light ${size}`, mine = () => painted.filter((a) => a.prompt.includes(words)), phone = size === 'phone';
@@ -557,6 +557,7 @@ const checks = [
 
     // plain and back: by the button, by the key, and on the whole screen
     await press('Plain').click(); await label.waitFor({ state: 'detached' });
+    for (const label of ['209 WC', '208 WC']) await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label }); // once it was painted, one was taken to where its first picture is from
     const again = await warmth();
     assert.ok(Math.abs(again - plain) < 6, `plain is as it was: ${plain}, then ${again}`);
     if (!phone) { await view.click({ trial: true }); await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press('i'); } else await press('Imagined').click();

@@ -95,15 +95,15 @@ export default function HowItWorks() {
           {(['plain', 'imagined'] as const).map((k) => (
             <figure key={k}>
               {/* eslint-disable-next-line @next/next/no-img-element -- fixed pictures, also served by the static copy */}
-              <img src={`${BASE}/samples/meeting-${k}.jpg`} width={960} height={600} loading="lazy" alt={k === 'plain' ? 'The meeting room of the demo clinic as the drawing gives it: white walls, two windows, a table and chairs of plain blocks.' : 'The same room from the same spot, painted: the walls, windows and table are where they were, and the chairs, the carpet and the daylight look real.'} />
-              <figcaption>{k === 'plain' ? 'What the drawing says' : 'Imagined: only the walls, the windows and the places of the furniture are from the drawing'}</figcaption>
+              <img src={`${BASE}/samples/meeting-${k}.jpg`} width={768} height={610} loading="lazy" alt={k === 'plain' ? 'The meeting room of the demo clinic as the drawing gives it: white walls, an open door, a window, a table and chairs of plain blocks.' : 'The same room from the same spot, painted: the walls, the door, the window and the table are where they were, and the chairs, the carpet and the daylight look real.'} />
+              <figcaption>{k === 'plain' ? 'What the drawing says' : 'Imagined: only the walls, the door, the window and the places of the furniture are from the drawing'}</figcaption>
             </figure>
           ))}
         </div>
         <p>
           The walk shows what the drawing says and nothing else. If you like, an image model paints a room over it, on your
           own computer. It may paint, but it may not build: the app knows where every corner, door and window is in each
-          picture, measures the painted one against that, and leaves out any in which a wall moved or something was made up.
+          picture, measures the painted one against that, and leaves out any in which a wall moved, a window is missing or something was made up.
           What is left gives the room its light and colours, and you walk about in it as before.
         </p>
       </section>

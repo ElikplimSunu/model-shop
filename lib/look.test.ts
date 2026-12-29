@@ -86,6 +86,12 @@ test('a chair that was put on a bare wall is found, and a sheen that fades away 
   expect(sheen.metres).toBeLessThan(0.02); expect(sheen.mask.some((m) => m)).toBe(true);
   expect(said(painted()).things).toBe(0);
 });
+test('a window that was painted over is missed, though nearly all the lines are in their places', () => {
+  const bare = (own: (i: number) => boolean, tone: number) => painted(undefined, (x, y) => (own(y * PX + x) ? tone : undefined));
+  const window = said(bare((i) => shape[i * 4 + 3] === 2, 195));
+  expect(window.kept).toBeGreaterThan(0.95); expect(window.gone).toBe(1); expect(window.good).toBe(false);
+  expect(said(painted()).gone).toBe(0);
+});
 test('a chair too many at the far end of a table is found, and a table top that came out a little rounder is not', () => {
   const at = (x0: number, x1: number, y0: number, y1: number, tone: number) => (x: number, y: number) => (x >= x0 && x < x1 && y >= y0 && y < y1 ? tone : undefined), top = at(140, 240, 222, 240, 150);
   const set = new Float32Array(shape), own = new Uint8ClampedArray(ours); // the room again, with a table four metres away
@@ -95,6 +101,17 @@ test('a chair too many at the far end of a table is found, and a table top that 
   expect(judged(at(138, 242, 219, 223, 40)).good).toBe(true);
   const chair = judged(at(206, 230, 203, 222, 25)); // 60 by 50 cm, before the bare wall and touching the table
   expect(chair.things).toBeGreaterThan(0.06); expect(chair.good).toBe(false);
+});
+test('four chairs that were painted for a row of six are found, and six chairs with arms are not', () => {
+  const row = (n: number, wide: number, step: number, top = 196, from = 206) => (x: number, y: number) => (y >= top && y < 222 && x >= from && x < from + n * step && (x - from) % step < wide ? 25 : undefined), six = row(6, 10, 14);
+  const set = new Float32Array(shape), own = new Uint8ClampedArray(ours);
+  for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) if (six(x, y)) { set.set([0, 0, 5, 0], (y * PX + x) * 4); own.set([25, 25, 25, 255], (y * PX + x) * 4); }
+  const judged = (chairs: (x: number, y: number) => number | undefined) => judge(set, linesOf(set, PX, HALF, lightOf(own)), lightOf(own), painted(undefined, chairs), PX, HALF);
+  expect(judged(six).good).toBe(true);
+  expect(judged((x, y) => six(x, y) ?? (y >= 208 && y < 212 ? row(6, 14, 14)(x, y) : undefined)).good).toBe(true);
+  expect(judged((x, y) => (x < 248 ? six(x, y) : undefined))).toMatchObject({ gone: 3, good: false }); // three of them left out
+  const four = judged(row(4, 16, 21, 191)); // larger ones, 12 cm higher
+  expect(four.beside).toBeGreaterThan(0.5); expect(four.good).toBe(false);
 });
 test('what lies past a room, and what is in the thickness of its walls, is marked', () => {
   const p = past(new Float32Array([0, 0, 2, 1, 0, 0, 4.2, 1, 0, 0, 7, 1, 0, 0, 7, 0]), 2, [0, 0], () => [1, 0], [[-1, -1], [4, -1], [4, 1], [-1, 1]], 0.35);

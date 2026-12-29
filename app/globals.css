@@ -480,6 +480,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .viewbar.look > * { order: 0; }
 .viewbar.look p { color: var(--ink-2); max-width: 78ch; line-height: 1.5; }
 .viewbar.look p[role="alert"] { color: var(--bad); }
+.viewbar.film p { color: var(--ink-2); max-width: 78ch; line-height: 1.5; }
 .look input[type="text"] { width: 30ch; max-width: 100%; min-width: 0; height: var(--field); padding: 0 10px; border: 1px solid var(--edge); border-radius: var(--r); background: var(--sheet); color: var(--ink); font: inherit; }
 .look input:disabled { opacity: 0.6; }
 .look .words::after { content: none; }
