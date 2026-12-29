@@ -5,9 +5,9 @@
 /** What a point of our own picture shows: which way the surface faces (x, y), how far off (metres, 0 for the sky), and whether it is of the building (1), of a window in it (2, or 2.5 for its glass) or stands in it (0). Four numbers for each point, row by row from the top. */
 export type Shape = Float32Array;
 
-export const OUT = 3, RIM = 4; // what a point is marked with when it lies past the room: another room behind a doorway, say; and on the rim of it, in the thickness of its walls
-/** Marks what lies past the room. The painter may do there as it likes, since nothing of it is kept; where the room ends, as at the sides of a doorway, is still a line. `ray` says where a point of the picture lies on the plan at one metre along the look, from the eye. */
-export function past(shape: Shape, px: number, eye: [number, number], ray: (x: number, y: number) => [number, number], outline: [number, number][], round: number): Shape {
+export const OUT = 3, RIM = 4; // what a point is marked with when it lies past the room: another room behind a doorway, say, or the storey below in a stairwell; and on the rim of it, in the thickness of its walls
+/** Marks what lies past the room. The painter may do there as it likes, since nothing of it is kept; where the room ends, as at the sides of a doorway, is still a line. `ray` says where a point of the picture lies at one metre along the look, from the eye: on the plan, and how far up. `down`: how far below the eye the floor is. */
+export function past(shape: Shape, px: number, eye: [number, number], ray: (x: number, y: number) => [number, number, number], outline: [number, number][], round: number, down = Infinity): Shape {
   const n = outline.length;
   const mark = (x: number, y: number) => {
     let odd = false, off = Infinity;
@@ -19,9 +19,10 @@ export function past(shape: Shape, px: number, eye: [number, number], ray: (x: n
     return odd || off < 0.06 ? 0 : off < round ? RIM : OUT;
   };
   for (let y = 0; y < px; y++) for (let x = 0; x < px; x++) {
-    const i = (y * px + x) * 4, far = shape[i + 2];
+    const i = (y * px + x) * 4, far = shape[i + 2], [dx, dy, dz] = ray(x, y);
+    if (-dz * far - down > 0.05) { shape[i + 3] = OUT; continue; } // in the stairwell, with the stairs in it: its edge at the floor is the line
     if (shape[i + 3] < 0.5) continue;
-    const [dx, dy] = ray(x, y), as = mark(eye[0] + dx * far, eye[1] + dy * far);
+    const as = mark(eye[0] + dx * far, eye[1] + dy * far);
     if (as === OUT || (as && shape[i + 3] === 1)) shape[i + 3] = as;
   }
   return shape;
@@ -79,6 +80,8 @@ export function lightOf(rgba: Uint8ClampedArray | Uint8Array): Float32Array {
   for (let i = 0; i < out.length; i++) out[i] = 0.3 * rgba[i * 4] + 0.59 * rgba[i * 4 + 1] + 0.11 * rgba[i * 4 + 2];
   return out;
 }
+/** How much redder than blue each point is: wood on a grey wall is no darker than the wall, and still plain to see. */
+export const tintOf = (rgba: Uint8ClampedArray | Uint8Array): Float32Array => Float32Array.from({ length: rgba.length / 4 }, (_, i) => rgba[i * 4] - rgba[i * 4 + 2]);
 
 export const REACH = 0.035, NEAR = 0.012; // of the picture's width: how far off a line is looked for, and how far it may be without having moved
 const LEAN = 0.016; // of the width: at this distance a line has to be twice as strong to be taken for the one that is looked for
@@ -184,6 +187,20 @@ export function madeUp(shape: Shape, light: Float32Array, ours: Float32Array, px
     }
     if (from >= 0) end(px - 1);
   }
+  // A faint one, such as a step in a white wall that is painted white: at no single height is it plain, but over more than a metre it is. What a point
+  // is brighter than its neighbour, less the slope of the shade around it, is added up along the column; where there is no line it comes to nothing.
+  const W = Math.round(0.02 * px), bare = (x: number, i: number) => x > 2 * W && x < px - 2 * W && ok[i] && ok[i - (W - R)] && ok[i + (W - R)], rise = (l: Float32Array, i: number) => (l[i + 3] + l[i + 2] - l[i - 2] - l[i - 3]) / 2 - (l[i + 10] + l[i + 9] - l[i - 9] - l[i - 10]) * (5 / 38);
+  for (const sign of [1, -1]) for (let x = 2 * W; x < px - 2 * W; x++) {
+    let sum = 0, from = 0, far = 0, most = CREASE * px, found: Extra | null = null;
+    for (let y = 0; y < px; y++) {
+      const i = y * px + x;
+      if (sum <= 0) { sum = 0; from = y; far = 0; }
+      sum += bare(x, i) ? Math.max(-6, Math.min(6, rise(light, i) * sign)) - 1.2 * (1 + Math.max(0, rise(ours, i) * sign)) : -6; far += shape[i * 4 + 2];
+      const metres = (far / px) * 2 * half; // so many points, each as far away as it is
+      if (sum > most && metres > 1.2) { most = sum; found = { x, from, to: y, metres }; }
+    }
+    if (found && !out.some((e) => Math.abs(e.x - x) < W && e.from < found!.to && e.to > found!.from)) out.push(found);
+  }
   return out;
 }
 
@@ -194,10 +211,11 @@ export function madeUp(shape: Shape, light: Float32Array, ours: Float32Array, px
  * thing, as a share of its own size, for the thing where that is the most: a fifth when a chair got arms, more than half when four chairs were painted for a row of six. The shade
  * between the chairs of a row is not counted.
  */
-export function strange(shape: Shape, light: Float32Array, ours: Float32Array | null, px: number, half: number): { mask: Uint8Array; metres: number; beside: number } {
+export function strange(shape: Shape, light: Float32Array, ours: Float32Array | null, px: number, half: number, colours?: { painted: Uint8ClampedArray; ours: Uint8ClampedArray }): { mask: Uint8Array; metres: number; beside: number } {
+  const tint = colours && { theirs: tintOf(colours.painted), ours: tintOf(colours.ours) }, green = (i: number, of = colours?.painted) => { const [r, g, b] = of?.subarray(i * 4, i * 4 + 3) ?? [0, 0, 0]; return g > 1.08 * Math.max(r, b); };
   const mask = new Uint8Array(px * px), plainly = new Uint8Array(px * px), faces = new Map<string, number[]>(), thing = (i: number) => shape[i * 4 + 3] < 0.5 && shape[i * 4 + 2] > 0;
   // close to furniture: on the floor a chair may put its feet out; before a wall no further than its outline may be rounded, 12 cm, or a chair too many at the far end of a table would pass for a part of the table
-  const feet = nearTo(px, Math.round(0.05 * px), thing), sides = [[0, 1.5, 0.05], [1.5, 3, 0.033], [3, Infinity, 0.017]].map(([from, to, r]) => nearTo(px, Math.round(r * px), (i) => thing(i) && shape[i * 4 + 2] > from && shape[i * 4 + 2] <= to)), close = feet.map((v, i) => (v && (shape[i * 4 + 1] > 0.7 || sides.some((s) => s[i])) ? 1 : 0));
+  const feet = nearTo(px, Math.round(0.05 * px), thing), leaves = nearTo(px, Math.round(0.08 * px), (i) => thing(i) && green(i, colours?.ours)), sides = [[0, 1.5, 0.05], [1.5, 3, 0.033], [3, Infinity, 0.017]].map(([from, to, r]) => nearTo(px, Math.round(r * px), (i) => thing(i) && shape[i * 4 + 2] > from && shape[i * 4 + 2] <= to)), close = feet.map((v, i) => ((v && (shape[i * 4 + 1] > 0.7 || sides.some((s) => s[i]))) || (leaves[i] && green(i)) ? 1 : 0)); // and the leaves of a plant that was drawn hang where they like
   for (let y = 0; y < px; y++) for (let x = 0; x < px; x++) {
     const i = y * px + x, [nx, ny, far, own] = shape.subarray(i * 4, i * 4 + 4);
     if (own !== 1 && own !== GLASS) continue;
@@ -207,14 +225,16 @@ export function strange(shape: Shape, light: Float32Array, ours: Float32Array | 
   const face = new Int32Array(px * px).fill(-1);
   [...faces.values()].forEach((l, k) => { for (const i of l) face[i] = k; });
   let metres = 0;
-  const middle = (n: Uint32Array, all: number) => { let k = 0; for (let v = 0, s = 0; v < 256; v++) { s += n[v]; if (s * 2 >= all) { k = v; break; } } return k; };
-  const about = (l: number[], of: Float32Array) => { const n = new Uint32Array(256), m = new Uint32Array(256); for (const i of l) n[Math.round(of[i])]++; const mid = middle(n, l.length); for (const i of l) m[Math.round(Math.abs(of[i] - mid))]++; return { mid, wide: Math.max(ODD, 5 * middle(m, l.length)) }; };
+  const middle = (n: Uint32Array, all: number) => { let k = 0; for (let v = 0, s = 0; v < n.length; v++) { s += n[v]; if (s * 2 >= all) { k = v; break; } } return k; };
+  const about = (l: number[], of: Float32Array, odd = ODD, low = 0) => { const n = new Uint32Array(512), m = new Uint32Array(512); for (const i of l) n[Math.round(of[i]) - low]++; const mid = middle(n, l.length) + low; for (const i of l) m[Math.round(Math.abs(of[i] - mid))]++; return { mid, wide: Math.max(odd, 5 * middle(m, l.length)) }; };
   for (const l of faces.values()) {
     if (l.length < 0.002 * px * px) continue;
-    const a = about(l, light), b = ours && about(l, ours);
+    const a = about(l, light), b = ours && about(l, ours), wall = tint && Math.abs(shape[l[0] * 4 + 1]) < 0.7, c = wall && about(l, tint.theirs, TINT, -255), own = wall && about(l, tint.ours, TINT, -255); // stone and wood on a floor are of many colours, a wall is of one
     for (const i of l) {
       const d = light[i] - a.mid, was = ours && b ? ours[i] - b.mid : 0; // beside a chair, a little more than half of that is enough: it may be one of its feet
-      if (Math.abs(d) < (close[i] && d < 0 ? a.wide * 0.6 : a.wide) || (Math.abs(was) > ODD / 2 && was * d > 0)) continue; // a patch of sun that is in our own picture too
+      const odd = Math.abs(d) >= (close[i] && d < 0 ? a.wide * 0.6 : a.wide) && !(Math.abs(was) > ODD / 2 && was * d > 0); // no patch of sun that is in our own picture too
+      const hue = c && own && Math.abs(tint.theirs[i] - c.mid) >= c.wide && Math.abs(tint.ours[i] - own.mid) < TINT / 2;
+      if (!odd && !hue) continue;
       mask[i] = 1; plainly[i] = Math.abs(d) > 1.5 * a.wide ? 1 : 0;
     }
   }
@@ -228,10 +248,14 @@ export function strange(shape: Shape, light: Float32Array, ours: Float32Array | 
       const i = patch[at], x = i % px, y = (i - x) / px;
       if (!close[i] && shape[i * 4 + 3] === 1) m += (shape[i * 4 + 2] * 2 * half / px) ** 2 / Math.max(0.2, Math.sqrt(Math.max(0, 1 - shape[i * 4] ** 2 - shape[i * 4 + 1] ** 2)));
       if (x < 4 || y < 4 || x > px - 5 || y > px - 5) continue;
-      for (const j of [1, -1, px, -px]) { if (!mask[i + j]) { all++; if (face[i + j] !== face[i]) continue; if (Math.abs(light[i + j * 3] - light[i - j * 3]) > ODD / 2) hard++; edge++; } else if (!seen[i + j]) { seen[i + j] = 1; patch.push(i + j); } }
+      for (const j of [1, -1, px, -px]) { if (!mask[i + j]) { all++; if (face[i + j] !== face[i]) continue; if (Math.abs(light[i + j * 3] - light[i - j * 3]) > ODD / 2 || (tint && Math.abs(tint.theirs[i + j * 3] - tint.theirs[i - j * 3]) > TINT / 2)) hard++; edge++; } else if (!seen[i + j]) { seen[i + j] = 1; patch.push(i + j); } }
     }
     if (patch.length > 3 * all && edge > 0.4 * all && hard > 0.5 * edge) { metres += m; if (m > 0.01 || shape[first * 4 + 3] === GLASS) for (const i of patch) mask[i] = THING; }
   }
+  // leaves away from any plant that was drawn, also before a sofa or on the floor beside it, where a foot of the sofa would be let through: a plant that nobody drew
+  let loose = 0;
+  if (colours) for (let i = 0; i < px * px; i++) if (!leaves[i] && shape[i * 4 + 3] < 1.5 && shape[i * 4 + 2] > 0 && green(i)) loose++;
+  if (loose > LOOSE * px * px) metres = Math.max(metres, THINGS);
   // whose neighbour each of those close to a thing is: the things grow, all at once, as far as is close
   const whose = new Int32Array(px * px).fill(-1), ring: number[] = [], own: number[] = [], more: number[] = [], next = (i: number) => [i % px ? i - 1 : -1, i % px < px - 1 ? i + 1 : -1, i - px, i + px < px * px ? i + px : -1];
   for (let first = 0; first < px * px; first++) {
@@ -241,12 +265,13 @@ export function strange(shape: Shape, light: Float32Array, ours: Float32Array | 
     for (let k = at; k < ring.length; k++) for (const j of next(ring[k])) if (j >= 0 && whose[j] < 0 && thing(j)) { whose[j] = own.length; ring.push(j); }
     own.push(ring.length - at); more.push(0);
   }
-  for (let k = 0; k < ring.length; k++) for (const j of next(ring[k])) if (j >= 0 && whose[j] < 0 && feet[j]) { whose[j] = whose[ring[k]]; ring.push(j); if (plainly[j] && shape[j * 4 + 3] === 1 && Math.abs(shape[j * 4 + 1]) < 0.7) more[whose[j]]++; }
+  for (let k = 0; k < ring.length; k++) for (const j of next(ring[k])) if (j >= 0 && whose[j] < 0 && feet[j]) { whose[j] = whose[ring[k]]; ring.push(j); if (plainly[j] && !(leaves[j] && green(j)) && shape[j * 4 + 3] === 1 && Math.abs(shape[j * 4 + 1]) < 0.7) more[whose[j]]++; }
   return { mask, metres, beside: Math.max(0, ...more.map((n, k) => (own[k] > 0.0005 * px * px ? n / own[k] : 0))) }; // of something smaller nobody can tell
 }
 export const THING = 2;
+export const LEAF = 0.25; // the leaf of an open door: it stands in the building as furniture does, but it is one plain board
 const GLASS = 2.5; // a window's glass: a chair painted before it is left out too, but a tree behind it is nothing that was built
-const ODD = 60; // levels of brightness from the middle of a face
+const ODD = 60, TINT = 40; // levels of brightness from the middle of a face, and of colour
 /** The points that are within so many points of one of those, sideways and upwards. */
 export function nearTo(px: number, reach: number, is: (i: number) => boolean): Uint8Array {
   const row = new Uint8Array(px * px), out = new Uint8Array(px * px);
@@ -279,7 +304,7 @@ export function heldBy(lines: Line[], light: Float32Array, px: number): Held {
 }
 
 /**
- * How many windows, doorways and doors are gone: painted over, so that nothing is left of most of their outline. Counted one by one, since a window has only a
+ * How many windows, doorways and doors are gone: painted over or somewhere else, so that most of their outline is not where it belongs. Counted one by one, since a window has only a
  * tenth of all the lines in a picture, and a room without it is another room.
  */
 export function gone(shape: Shape, lines: Line[], light: Float32Array, px: number, half: number): number {
@@ -298,21 +323,50 @@ export function gone(shape: Shape, lines: Line[], light: Float32Array, px: numbe
   }
   for (const l of lines) {
     if (l.own === null) continue;
-    const sides = [-4, 4].map((d) => { const x = Math.round(l.at[0] + l.across[0] * d), y = Math.round(l.at[1] + l.across[1] * d); return x < 0 || y < 0 || x >= px || y >= px ? -1 : id[y * px + x]; }), seen = shiftOf(l, light, px) !== null;
+    const sides = [-4, 4].map((d) => { const x = Math.round(l.at[0] + l.across[0] * d), y = Math.round(l.at[1] + l.across[1] * d); return x < 0 || y < 0 || x >= px || y >= px ? -1 : id[y * px + x]; }), by = shiftOf(l, light, px), seen = by !== null && Math.abs(by) <= 2 * NEAR * px;
     if (sides.some((k) => k < 0) || all[sides[0]].hole === all[sides[1]].hole && all[sides[0]].hole) continue;
     for (const k of new Set(sides)) { all[k].of += l.points.length; if (seen) all[k].seen += l.points.length; }
   }
   return all.filter((a) => a.of > CELL && a.seen < 0.5 * a.of && (a.hole || (a.up < 0.3 && a.metres > 0.8 && a.metres < 4 && a.points > 0.002 * px * px))).length; // a door is a flat upright piece of a few square metres
 }
 
-/** How many pieces of furniture are gone: of their outline before the walls and the floor, where our own picture shows it, next to nothing is left. What only just looks in at the side of the picture is not counted, since the picture is not used there. */
-export function missing(shape: Shape, ours: Float32Array, light: Float32Array, px: number): number {
-  const thing = (i: number) => shape[i * 4 + 3] < 0.5 && shape[i * 4 + 2] > 0, done = new Uint8Array(px * px), rim = 0.08 * px, near = Math.round(px / 154);
-  const edge = (l: Float32Array, i: number, d: number, least: number) => { for (let k = -near; k <= near; k++) { const a = i + (k - 1) * d, b = i + (k + 1) * d; if (a >= 0 && b >= 0 && a < px * px && b < px * px && Math.abs(l[a] - l[b]) > least) return true; } return false; };
-  let lost = 0;
+/**
+ * How many open doors were painted as something else. The leaf of a door is one board, and nearly all of it has about one brightness, whatever its
+ * colour; where a painter took it for an opening, or for half of one with a narrower door in it, a good part of it is much brighter or darker. One that
+ * stands open behind a doorway is lost in another way: the doorway is painted with a plain wall behind it. `wood`: how much more red than blue there is in both pictures, and where doors of wood were asked for.
+ */
+export function turned(shape: Shape, light: Float32Array, px: number, half: number, wood?: { theirs: Float32Array; ours: Float32Array; at: [number, number][] }): number {
+  const id = new Int32Array(px * px).fill(-1), leaf = (i: number) => shape[i * 4 + 3] === LEAF, IN = Math.round(0.01 * px);
+  let n = 0, bad = 0;
   for (let first = 0; first < px * px; first++) {
+    if (id[first] >= 0 || !leaf(first)) continue;
+    const patch = [first], k = n++, tones = new Uint32Array(256);
+    id[first] = k;
+    for (let at = 0; at < patch.length; at++) { const i = patch[at], x = i % px; for (const j of [x > 0 ? i - 1 : -1, x < px - 1 ? i + 1 : -1, i - px, i + px]) if (j >= 0 && j < px * px && id[j] < 0 && leaf(j) && !apart(shape, i, j, px, half)) { id[j] = k; patch.push(j); } }
+    let all = 0, metres = 0;
+    const inside = patch.filter((i) => { const x = i % px; return x >= IN && x < px - IN && [IN, -IN, IN * px, -IN * px].every((d) => id[i + d] === k); }); // its rim may be a little off, or have a frame
+    for (const i of inside) { tones[Math.round(light[i])]++; all++; metres += ((shape[i * 4 + 2] * 2 * half) / px) ** 2 / Math.max(0.2, Math.sqrt(Math.max(0, 1 - shape[i * 4] ** 2 - shape[i * 4 + 1] ** 2))); }
+    if (metres < 0.25 || all < 0.0005 * px * px) continue;
+    let mid = 0, odd = 0;
+    for (let v = 0, s = 0; v < 256; v++) { s += tones[v]; if (s * 2 >= all) { mid = v; break; } }
+    tones.forEach((m, v) => { if (Math.abs(v - mid) > 30) odd += m; });
+    if (wood?.at.some(([x, y]) => id[Math.floor(y * px) * px + Math.floor(x * px)] === k)) { // of wood all over, or it is a wall, an opening, or a narrower door with one of them beside it; light may fall across it as it likes
+      const middle = (of: Float32Array) => inside.map((i) => of[i]).sort((a, z) => a - z)[all >> 1], is = middle(wood.theirs);
+      if (middle(wood.ours) > TINT) odd = is < TINT / 2 ? all : inside.filter((i) => wood.theirs[i] < WALL * is).length;
+    }
+    if (odd > BOARD * all) bad++;
+  }
+  return bad;
+}
+
+/** How many pieces of furniture are gone: of their outline before the walls and the floor, where our own picture shows it plainly, next to nothing is left (of one piece alone, little, plainly or faintly); or where it is mostly faint, as of a white basin before white tiles, not even half of all of it is there faintly. By brightness or by colour (`tint`): a door of light oak can be just as bright as the wall. What only just looks in at the side of the picture is not counted, since the picture is not used there. */
+export function missing(shape: Shape, ours: Float32Array, light: Float32Array, px: number, half: number, tint?: Float32Array): number {
+  const thing = (i: number) => shape[i * 4 + 3] < 0.5 && shape[i * 4 + 2] > 0, rim = 0.08 * px, near = Math.round(px / 154);
+  const edge = (l: Float32Array, i: number, d: number, least: number) => { for (let k = -near; k <= near; k++) { const a = i + (k - 1) * d, b = i + (k + 1) * d; if (a >= 0 && b >= 0 && a < px * px && b < px * px && Math.abs(l[a] - l[b]) > least) return true; } return false; };
+  const lost = [0, 0];
+  for (const each of [0, 1]) for (let first = 0, done = new Uint8Array(px * px); first < px * px; first++) { // all that stands together, then each piece of it: a cabinet before a counter
     if (done[first] || !thing(first)) continue;
-    const patch = [first]; let [of, seen, inside] = [0, 0, false];
+    const patch = [first]; let [of, seen, all, own, faint, plain, inside] = [0, 0, 0, 0, 0, 0, false];
     done[first] = 1;
     for (let at = 0; at < patch.length; at++) {
       const i = patch[at], x = i % px, y = (i - x) / px;
@@ -320,28 +374,35 @@ export function missing(shape: Shape, ours: Float32Array, light: Float32Array, p
       for (const [ok, d] of [[x > 0, -1], [x < px - 1, 1], [y > 0, -px], [y < px - 1, px]] as [boolean, number][]) {
         const j = i + d;
         if (!ok) continue;
-        if (thing(j)) { if (!done[j]) { done[j] = 1; patch.push(j); } } else if (shape[j * 4 + 3] === 1 && edge(ours, i, d, 36)) { of++; if (edge(light, i, d, 10)) seen++; }
+        if (thing(j)) { if (!done[j] && !(each && Math.abs(shape[i * 4 + 2] - shape[j * 4 + 2]) > STEP && apart(shape, i, j, px, half))) { done[j] = 1; patch.push(j); } } else if (shape[j * 4 + 3] === 1) { const hue = tint && edge(tint, i, d, 16); const hint = hue || edge(light, i, d, 6); all++; if (hint) faint++; if (edge(ours, i, d, 6)) { own++; if (hint) plain++; } if (edge(ours, i, d, 36)) { of++; if (hue || edge(light, i, d, 10)) seen++; } }
       }
     }
-    if (inside && patch.length > 0.0002 * px * px && of > 20 && seen < 0.3 * of) lost++;
+    const little = faint < HINT * all && plain < HINT * own;
+    if (inside && patch.length > 0.0002 * px * px && ((of > 20 && (each ? seen < 0.36 * of && little : seen < 0.3 * of)) || (own > 20 && of < 0.3 * all && little))) lost[each]++;
   }
-  return lost;
+  return Math.max(...lost);
 }
 
 export const GOOD = 0.9; // of the building's lines that can be seen in a painted picture, how many must be where they belong
+const CREASE = 0.65; // how plain a faint upright must be over its whole length, as a share of the height of the picture: on a right picture the plainest came to 0.2, a step painted into a white wall to 1. The sharp edge of a shadow on a bare wall can come to 0.9 and is refused too: nobody could tell it from a corner
+const HINT = 0.5; // of the outline of a thing, where our own picture shows any of it: on right pictures 0.6 at least, of a basin that was left out 0.4, by the joints of the tiles
+const STEP = 0.05; // metres between two things of which one stands before the other: the sides of one thing meet at its corners
+const WALL = 0.25; // a point of a wooden door with less than this share of its colour is none of it: a pale sheen on one keeps 0.3
+const BOARD = 0.12; // how much of a door may be far from its own brightness: a handle and its shade come to 0.03, and one that was painted as an opening to 0.15 at least
+export const LOOSE = 0.0015; // of the picture: green specks came to 0.0004 at most, half a plant at the edge to 0.006
 export const THINGS = 0.06; // square metres of made-up things: less is a socket or a shadow
 export const BESIDE = 0.45; // how much a thing may outgrow itself: a plant with its leaves comes to 0.26
 const SEEN = 0.8, FIRST = 0.5; // how many must be seen at all, and how many be right before the picture is pulled straight: a picture of another room can be pulled a long way
-export type Verdict = Held & { good: boolean; /** Uprights that the drawing does not have: a door, a window or a corner that was made up. */ made: Extra[]; /** Square metres of what stands or hangs where the drawing has nothing. */ things: number; /** How far a thing outgrew itself, as a share of its size. */ beside: number; /** Windows, doors and pieces of furniture that were painted over. */ gone: number; /** The picture, pulled straight, with its lines on their places. */ rgba: Uint8ClampedArray<ArrayBuffer> };
-/** Whether a painted picture may be shown: the building's lines are where they belong, no window, door or chair is missing, and nothing was added. `half`: the tangent of half the angle that the picture takes in. */
-export function judge(shape: Shape, lines: Line[], ours: Float32Array, painted: Uint8ClampedArray<ArrayBuffer>, px: number, half: number): Verdict {
+export type Verdict = Held & { good: boolean; /** Uprights that the drawing does not have: a door, a window or a corner that was made up. */ made: Extra[]; /** Square metres of what stands or hangs where the drawing has nothing. */ things: number; /** How far a thing outgrew itself, as a share of its size. */ beside: number; /** Windows, doors and pieces of furniture that were painted over, or as something else. */ gone: number; /** The picture, pulled straight, with its lines on their places. */ rgba: Uint8ClampedArray<ArrayBuffer> };
+/** Whether a painted picture may be shown: the building's lines are where they belong, no window, door or chair is missing, and nothing was added. `half`: the tangent of half the angle that the picture takes in. `own`: our own picture, in colour. `boards`: where in it doors of wood were asked for, from the left and the top, 0 to 1. */
+export function judge(shape: Shape, lines: Line[], ours: Float32Array, painted: Uint8ClampedArray<ArrayBuffer>, px: number, half: number, own?: Uint8ClampedArray, boards: [number, number][] = []): Verdict {
   let rgba = painted, light = lightOf(rgba), held = heldBy(lines, light, px);
   const first = held.kept, pull = held.kept < 0.995 ? pullOf(lines, light, px) : null;
   if (pull) {
     const straight = pulled(rgba, px, pull), l = lightOf(straight), h = heldBy(lines, l, px);
     if (h.kept > held.kept) [rgba, light, held] = [straight, l, h];
   }
-  const made = madeUp(shape, light, ours, px, half), odd = strange(shape, light, ours, px, half), things = odd.metres, lost = gone(shape, lines, light, px, half) + missing(shape, ours, light, px);
+  const made = madeUp(shape, light, ours, px, half), odd = strange(shape, light, ours, px, half, own && { painted: rgba, ours: own }), things = odd.metres, lost = gone(shape, lines, light, px, half) + missing(shape, ours, light, px, half, own && tintOf(rgba)) + turned(shape, light, px, half, own && boards.length ? { theirs: tintOf(rgba), ours: tintOf(own), at: boards } : undefined);
   if (lines.length) { const last = settle(lines, light, px); rgba = pulled(painted, px, pull && rgba !== painted ? (x, y) => pull(...last(x, y)) : last); }
   return { ...held, made, things, beside: odd.beside, gone: lost, rgba, good: !lost && things < THINGS && odd.beside < BESIDE && (!lines.length || (first >= FIRST && held.kept >= GOOD && held.seen >= SEEN)) && !made.length };
 }

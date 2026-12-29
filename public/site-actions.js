@@ -40,7 +40,7 @@ const looking = (run) => onPage((page, args) => {
   globalThis.dispatchEvent?.(new CustomEvent("modelshop:looked"));
   return run(page, args);
 });
-const viewed = ({ roof, floors }) => [roof === false && "took the roof off", roof === true && "put the roof on", floors && `showed ${floors === 1 ? "the bottom floor" : `the bottom ${floors} floors`}`].filter(Boolean).join(" and ") || "looked at the view";
+const viewed = ({ roof, floors, imagined }) => [roof === false && "took the roof off", roof === true && "put the roof on", floors && `showed ${floors === 1 ? "the bottom floor" : `the bottom ${floors} floors`}`, imagined === true && "showed the imagined look", imagined === false && "showed the rooms plain"].filter(Boolean).join(" and ") || "looked at the view";
 const renumbered = ({ changes }) => (changes.length > 3 ? `changed ${changes.length} numbers` : `changed ${changes.map((c) => `${c.at} to ${c.to}`).join(", ")}`);
 
 /** The samples of lib/building.ts, by name, so that a model knows them without asking (app/buildings/page.test.tsx compares the two). */
@@ -122,34 +122,35 @@ export function registerActions(actions) {
   });
   actions.register({
     name: "set_building",
-    description: "Replace the whole building, to add or take away a wall, door, window, room or floor; for other changes use website_change_numbers. Checked by the same rules as the page's Numbers box. Start from \"building\" in website_get_building with numbers true, change only what the visitor asked, and send the whole building back as JSON text. Metres throughout. Each level has name, height (floor to ceiling), outline (exterior wall centrelines, corner by corner), optional walls ([[x, y], [x, y], thickness?] inside walls) and openings ({wall, at, width, height, sill?, kind}: wall counts the outline sides from 0, then the inside walls; at is the distance along that wall; windows have a sill; a door may say how it opens with door (single, double, sliding, folding), hinge (start or end: the jamb nearer that end of the wall) and opens (left or right of the wall, looking from its start), left out when not known; tag is its mark on the drawing), and optional rooms ({name, number?, at: [x, y]}: a label at a point inside each room; the walls make the rooms, so when walls move, keep each label inside its room), and optional curves ({wall, bow}: a wall that is part of a circle, bow metres to the left of the straight line from its start to its end at its middle, negative to the right). An optional roof makes it pitched: {eaves, ridge, overhang?} in metres, eaves and ridge above the ground floor's floor, with one of along (\"x\" or \"y\": one ridge that way, a gable at each end), hip true (a slope from every wall) or wings true (a ridge and a gable for each wing); without it the roof is flat. Levels stack from the ground up. Returns the new state, or ok false with the reason and nothing changed. website_undo reverses it.",
+    description: "Replace the whole building, to add or take away a wall, door, window, room or floor; for other changes use website_change_numbers. Start from \"building\" in website_get_building with numbers true, change only what the visitor asked, and send the whole building back as JSON text. Metres throughout. Each level has name, height (floor to ceiling), outline (exterior wall centrelines, corner by corner), optional walls ([[x, y], [x, y], thickness?] inside walls) and openings ({wall, at, width, height, sill?, kind}: wall counts the outline sides from 0, then the inside walls; at is the distance along that wall; windows have a sill; a door may say how it opens with door (single, double, sliding, folding), hinge (start or end: the jamb nearer that end of the wall) and opens (left or right of the wall, looking from its start), left out when not known; tag is its mark on the drawing), and optional rooms ({name, number?, at: [x, y]}: a label at a point inside each room; the walls make the rooms, so when walls move, keep each label inside its room), and optional curves ({wall, bow}: a wall that is part of a circle, bow metres to the left of the straight line from its start to its end at its middle, negative to the right). An optional roof makes it pitched: {eaves, ridge, overhang?} in metres, eaves and ridge above the ground floor's floor, with one of along (\"x\" or \"y\": one ridge that way, a gable at each end), hip true (a slope from every wall) or wings true (a ridge and a gable for each wing); without it the roof is flat. Levels stack from the ground up. Returns the new state, or ok false with the reason and nothing changed. website_undo reverses it.",
     effect: "write",
     inputSchema: {
       type: "object",
       additionalProperties: false,
       required: ["building"],
       // JSON text, as the page's Numbers box takes it: the runtime's schemas cannot describe the building's mixed lists
-      properties: { building: { type: "string", minLength: 2, maxLength: 120000, description: "The whole building as JSON text, in the same form as \"building\" in website_get_building." } },
+      properties: { building: { type: "string", minLength: 2, maxLength: 120000, description: "JSON text, in the form of \"building\" in website_get_building." } },
     },
     execute: doing((page, args) => page.setBuilding(args.building), () => "changed the building"),
   });
   actions.register({
     name: "set_view",
-    description: "Change what the 3D view shows: roof false lifts the roof off to see inside, true puts it back; floors shows the bottom floors only, from 1 to all of them.",
+    description: "Change what the 3D view shows: roof false lifts the roof off to see inside, true puts it back; floors shows the bottom floors only; imagined true goes in and shows rooms as an image model painted them, false plain.",
     effect: "write",
     inputSchema: {
       type: "object",
       additionalProperties: false,
       properties: {
         roof: { type: "boolean" },
-        floors: { type: "integer", minimum: 1, maximum: 200, description: "Counted from the bottom." },
+        floors: { type: "integer", minimum: 1, maximum: 200 },
+        imagined: { type: "boolean" },
       },
     },
     execute: doing((page, args) => page.setView(args), viewed),
   });
   actions.register({
     name: "set_surface",
-    description: "Choose what the floor, walls or ceiling of a room look like, or of all rooms of its kind. Until then it shows what is usual, marked as assumed. Returns the rooms it changed, or ok false with the reason. website_undo reverses it.",
+    description: "Choose what the floor, walls or ceiling of a room look like, or of all rooms of its kind. Until then it shows what is usual, marked as assumed. Returns the rooms it changed, or why not. website_undo reverses it.",
     effect: "write",
     inputSchema: {
       type: "object",

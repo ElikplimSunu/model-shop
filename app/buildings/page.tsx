@@ -65,6 +65,7 @@ export default function Buildings() {
   const [held, setHeld] = useState<Held[]>(was?.held ?? []); // captures of the real building that stand beside this one
   const [model, setModel] = useState(was?.model ?? true); // false: only the captures are shown
   const [tape, setTape] = useState<Tape | null>(null); // measuring in 3D, and what was clicked
+  const [tour, setTour] = useState(false); // the finished clinic was asked for: into it, once its view is there
   const hands = useRef<Hands>(null);
   const floor = plan === null ? null : Math.min(plan, good.levels.length - 1);
   const pickRow = (p: Picked) => { // picked in the list: show it on its floor's plan
@@ -179,12 +180,14 @@ export default function Buildings() {
           const last = tab.undo.pop();
           return last ? state(set(last)) : { ok: false, reason: 'There is no change of the assistant\'s left to undo.' };
         },
-        setView: ({ roof: on, floors }: { roof?: boolean; floors?: number }) => {
+        setView: ({ roof: on, floors, imagined }: { roof?: boolean; floors?: number; imagined?: boolean }) => {
           if (now.current.view.startsWith('drawing-lines-')) return state(); // even a refusal would tell how many floors there are
           const n = now.current.good.levels.length;
           if (floors !== undefined && !(Number.isInteger(floors) && floors >= 1 && floors <= n)) return { ok: false, reason: `floors must be a whole number from 1 to ${n}, the floors this building has.` };
           const { view: shown } = state(set({ ...(on !== undefined && { roof: on }), ...(floors !== undefined && { hidden: n - floors }) }));
-          return { view: shown }; // nothing else changed
+          if (imagined === undefined) return { view: shown }; // nothing else changed
+          if (imagined) setPlan(null);
+          return hands.current?.imagine(imagined).then((r) => ({ view: shown, ...r })) ?? { ok: false, reason: 'The 3D view is not there yet.' };
         },
         setSurface: (ask: { room: string; side: Side; surface: string; all?: boolean }) => {
           if (now.current.view.startsWith('drawing-lines-')) return state(); // whether a room is there would tell what is in it
@@ -226,7 +229,8 @@ export default function Buildings() {
         <aside className="rail left" id="open" aria-label="Open a building">
           {STATIC ? <ReadHere onBuilding={(b, id, sheets) => { setHere((h) => ({ ...h, [id]: { building: b, sheets } })); fromDrawing(b, `lines-${id}`); toView(); }} /> : <DrawingUpload onBuilding={fromDrawing} onDeleted={dropDrawing} onStatus={onStatus} />}
           <SampleDrawing shown={!sampled ? null : view === 'drawing-sample-2' ? 2 : 1} onBuilding={(b, id) => { fromDrawing(b, id); toView(); }}
-            onSecond={(first, second) => { fromDrawing(second, 'sample-2'); compareWith({ b: first, name: 'the first issue' }, second); setSide('changes'); }} />
+            onSecond={(first, second) => { fromDrawing(second, 'sample-2'); compareWith({ b: first, name: 'the first issue' }, second); setSide('changes'); }}
+            onTour={(b) => { fresh(); setSide('rooms'); setPick(-1); setView('clinic'); setText(pretty(b)); setGood(b); setRoof(true); setHidden(0); setPlan(null); setTour(true); toView(); }} />
           <div className="block">
             <h2>Examples</h2>
             <p className="hint">Built from measurements, so every wall, door and window sits exactly where the numbers put it.</p>
@@ -236,7 +240,7 @@ export default function Buildings() {
           </div>
         </aside>
 
-        <BuildingViewer ref={hands} key={view} real={{ all: held, model, tape, setTape }} b={good} roof={roof} setRoof={setRoof} hidden={hidden} setHidden={setHidden}
+        <BuildingViewer ref={hands} key={view} tour={tour} onTour={() => setTour(false)} real={{ all: held, model, tape, setTape }} b={good} roof={roof} setRoof={setRoof} hidden={hidden} setHidden={setHidden}
           without={without} schema={schema} codes={codes} stays={kept} comparing={found && { changes: found.changes, on: change === null ? undefined : found.changes[change], ...(scan && real && typeof real === 'object' && { dots: real.dots, level: scan.level }) }}
           rule={rule} plan={floor} setPlan={(n) => { setPlan(n); if (n !== picked?.level) setPicked(null); }} picked={picked} setPicked={(p) => { setPicked(p); if (p) setPart(null); }}
           onChange={(b) => { if (checks) fix(b); else { setPast((p) => [...p, { text, good }]); edit(pretty(b)); } }} undo={past.length ? undoFix : null}

@@ -524,6 +524,7 @@ const checks = [
   }, { size, still: size === 'phone' })),
   ...['desktop', 'phone'].map((size) => () => check(`a room is painted like a photograph, keeps its walls, is walked in, and is plain again when one likes, ${size}`, async (p, { button, tidy }) => {
     const clinic = String(read('public/samples/clinic.json')), words = `soft light ${size}`, mine = () => painted.filter((a) => a.prompt.includes(words)), phone = size === 'phone';
+    await p.route('**/clinic-look/index.json', (r) => r.fulfill({ json: { rooms: [] } })); // as in a building of one's own: nothing came painted
     const open = async () => { await p.goto(`${at}/buildings/`); await p.getByRole('tab', { name: 'Numbers' }).click(); await numbers(p).fill(clinic); await button('Walk').click(); await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '208 WC' }); };
     await open();
     await button('Imagined look').click();
@@ -581,6 +582,11 @@ const checks = [
     // the room next door was not painted, and nothing says that it was
     await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '209 WC' });
     await label.waitFor({ state: 'detached' });
+    const beside = await warmth(); // nor is its own side of the wall between them painted, or a strip of its floor
+    await press('Plain').click(); await p.locator('.view canvas[data-painted="0"]').waitFor();
+    const bare = await warmth();
+    assert.ok(Math.abs(beside - bare) < 1, `the room next door: ${beside} beside a painted one, ${bare} with nothing painted`);
+    await press('Imagined').click();
 
     // opened again another day it is still there
     await open();
@@ -601,7 +607,38 @@ const checks = [
     await p.getByRole('group', { name: /^Surfaces of / }).getByRole('combobox', { name: 'Floor' }).selectOption({ label: 'Oak boards' });
     await label.waitFor({ state: 'detached' }); await p.locator('.view canvas[data-painted="0"]').waitFor(); // the 3D view follows a moment after the page
   }, { size, still: false })),
+  ...['desktop', 'phone'].map((size) => () => check(`the finished clinic is walked through, painted beforehand, and the assistant shows it plain or imagined, ${size}`, async (p, { button, tidy }) => {
+    const { rooms } = JSON.parse(read('public/samples/clinic-look/index.json')), asked = [], label = p.locator('.imagined'), view = p.locator('.view canvas');
+    p.on('request', (q) => { if (q.url().includes('/clinic-look/')) asked.push(q.url().split('/').at(-1)); });
+    await p.goto(`${at}/buildings/`);
+    await button('Walk').click(); await p.locator('.view canvas[data-spot]').waitFor();
+    assert.deepEqual(asked, [], 'whoever does not ask for painted rooms loads none');
+    await button('Walk through the finished clinic').click();
+    await label.getByText('Imagined look.').waitFor();
+    await p.locator('.view canvas[data-painted]:not([data-painted="0"])').waitFor();
+    const panel = p.getByRole('group', { name: 'Imagined look' }), room = rooms.find((r) => r.room === 'G01 Waiting room'), spot = async () => (await view.getAttribute('data-spot')).split(',').map(Number), near = async (at) => { const [x, y] = await spot(); return Math.hypot(x - at[0], y - at[1]) < 0.05; };
+    await panel.getByText(STATIC ? /The app painted this room beforehand, on an ordinary computer\. \d+% of the building's lines/ : /This room came painted: the app did it beforehand, on an ordinary computer\. \d+% of the building's lines/).waitFor();
+    assert.ok(await near(room.sheets[0].from.at), `one stands where the first picture was taken: ${await spot()}`);
+    await tidy('a room that came painted', '.view');
+    await panel.getByRole('button', { name: 'Plain', exact: true }).click(); await label.waitFor({ state: 'detached' });
+
+    // the assistant
+    const say = (args) => p.evaluate((args) => window.ModelShop.page.setView(args), args), on = await say({ imagined: true });
+    assert.equal(on.ok, true); assert.equal(on.painted_rooms, `${rooms.length} of 18`); assert.match(on.made_up, /materials, colours, light/); assert.match(on.from_the_drawing, /walls, doors, windows/);
+    await label.waitFor();
+    assert.deepEqual((await say({ imagined: false })).imagined, false); await label.waitFor({ state: 'detached' });
+
+    // another building has none, and is told so
+    await p.getByRole('button', { name: 'Studio, 6 by 4 m' }).click();
+    const none = await say({ imagined: true });
+    assert.equal(none.ok, false); assert.match(none.reason, /No room of this building is painted yet/);
+
+    // a link leads straight into it
+    await p.goto(`${at}/how-it-works/`); await p.goto(`${at}/buildings/#clinic`);
+    await label.waitFor();
+  }, { size, still: false })),
   ...(STATIC ? [] : [() => check('a painted room is seen plain and imagined with a controller, and with a headset on', async (p, { button }) => {
+    await p.route('**/clinic-look/index.json', (r) => r.fulfill({ json: { rooms: [] } }));
     await p.addInitScript(() => { window.pads = [null]; window.looked = 0; navigator.getGamepads = () => { window.looked++; return window.pads; }; });
     await p.addInitScript(String(read('node_modules/iwer/build/iwer.min.js')));
     await p.addInitScript(() => { window.vr = new IWER.XRDevice(IWER.metaQuest3); window.vr.installRuntime({ forceInstall: true }); });
@@ -609,10 +646,10 @@ const checks = [
     await p.getByRole('tab', { name: 'Numbers' }).click();
     await numbers(p).fill(String(read('public/samples/clinic.json')));
     await button('Walk').click();
-    await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '209 WC' });
+    await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '208 WC' });
     await button('Imagined look').click();
     await button('Paint this room').click();
-    await p.getByText(/^209 WC is painted: /).waitFor();
+    await p.getByText(/^208 WC is painted: /).waitFor();
     const coat = (n) => p.locator(`canvas[data-spot][data-painted="${n}"]`).waitFor();
     await coat(1);
 

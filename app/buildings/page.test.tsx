@@ -12,7 +12,7 @@ beforeEach(() => { tab.open = null; tab.undo = []; }); // each test is a tab of 
 
 // The 3D view needs WebGL, which jsdom lacks: stand in with the props the page passes it.
 vi.mock('../components/BuildingViewer', () => ({
-  default: ({ b, roof, hidden, ref }: { b: { name: string }; roof: boolean; hidden: number; ref: React.RefObject<unknown> }) => <p data-testid="view" ref={() => { ref.current = { walkTo: (name: string) => ({ ok: true, to: name, floor: 'Kitchen floor', metres: 7 }) }; }}>{`${b.name}|roof ${roof}|hidden ${hidden}`}</p>,
+  default: ({ b, roof, hidden, ref }: { b: { name: string }; roof: boolean; hidden: number; ref: React.RefObject<unknown> }) => <p data-testid="view" ref={() => { ref.current = { walkTo: (name: string) => ({ ok: true, to: name, floor: 'Kitchen floor', metres: 7 }), imagine: async (on: boolean) => ({ ok: true, imagined: on }) }; }}>{`${b.name}|roof ${roof}|hidden ${hidden}`}</p>,
 }));
 let read: (b: unknown, id: string) => void = () => {};
 let deleted: (id: string) => void = () => {};
@@ -25,6 +25,12 @@ const page = () => (window as unknown as { ModelShop: { page: Page } }).ModelSho
 const run = (name: string, ...args: unknown[]) => { let out: Record<string, unknown> = {}; act(() => { out = page()[name](...args); }); return out; };
 const numbers = () => (screen.getByLabelText('The building as numbers') as HTMLTextAreaElement).value;
 const view = () => screen.getByTestId('view').textContent;
+
+test('the assistant shows the rooms imagined or plain, and passes on what is made up', async () => {
+  render(<Buildings />);
+  let said; await act(async () => { said = await page().setView({ roof: false, imagined: true }); });
+  expect(said).toEqual({ view: { roof_on: false, floors_shown: 2, floors: 2 }, ok: true, imagined: true });
+});
 
 test('the assistant works the Buildings page through its own rules, and can undo', () => {
   const { unmount } = render(<Buildings />);

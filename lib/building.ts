@@ -82,7 +82,7 @@ export type Roof = { eaves: number; ridge: number; along?: 'x' | 'y'; hip?: true
 
 // Three.js space: x = plan x, y = up, z = -plan y (so north stays up the screen from above).
 export type Piece =
-  | { kind: 'wall' | 'glass' | 'frame' | 'thing'; center: [number, number, number]; size: [number, number, number]; rotY: number; exterior?: boolean; roof?: boolean; mat?: Mat; step?: boolean; of?: Fixture } // step: of a stair or a landing, made to be stood on; of: a model that somebody brought in, for which this is a box as big
+  | { kind: 'wall' | 'glass' | 'frame' | 'thing'; center: [number, number, number]; size: [number, number, number]; rotY: number; exterior?: boolean; roof?: boolean; mat?: Mat; leaf?: boolean; step?: boolean; of?: Fixture } // leaf: of an open door; step: of a stair or a landing, made to be stood on; of: a model that somebody brought in, for which this is a box as big
   | { kind: 'slab'; outline: Point[]; holes?: Point[][]; y: number; thickness: number; roof?: boolean }
   | { kind: 'solid'; of: 'wall' | 'slab'; points: P3[]; faces: number[][]; exterior?: boolean; roof: true }; // sloping parts: corners in plan x, plan y and height, and flat faces that run anticlockwise seen from outside
 export type P3 = [x: number, y: number, z: number];
@@ -400,7 +400,7 @@ export function pieces(b: Building, covered = false): Piece[] {
         box(w, floor, o.at, o.at + o.width, top, lv.height); // above the opening
         for (const { hinge, tip, shut } of bottom ? [] : leavesOf(w, o, t)) { // each leaf stands open, just inside the jamb it hangs on
           const D = 0.04, r = len(hinge, shut), [ux, uy] = [(shut[0] - hinge[0]) / r, (shut[1] - hinge[1]) / r];
-          out.push({ kind: 'thing', mat: 'wood', rotY: Math.atan2(tip[1] - hinge[1], tip[0] - hinge[0]), size: [r, o.height, D],
+          out.push({ kind: 'thing', mat: 'wood', leaf: true, rotY: Math.atan2(tip[1] - hinge[1], tip[0] - hinge[0]), size: [r, o.height, D],
             center: [(hinge[0] + tip[0]) / 2 + ux * D / 2, floor + o.height / 2, -((hinge[1] + tip[1]) / 2 + uy * D / 2)] });
         }
         if (bottom > 0) {

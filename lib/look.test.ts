@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { HALF } from './imagine';
-import { heldBy, judge, lightOf, linesOf, madeUp, OUT, past, pullOf, RIM, strange, type Shape } from './look';
+import { heldBy, judge, LEAF, lightOf, linesOf, madeUp, missing, OUT, past, pullOf, RIM, strange, tintOf, turned, type Shape } from './look';
 
 // A room of 6 by 5 m and 2.7 m high, seen from a corner at 1.5 m, worked out ray by ray: the far wall has a window and the right one a doorway.
 const PX = 384, ROOM = { w: 6, d: 5, h: 2.7 }, EYE = [0.5, 0.5, 1.5], LOOK = Math.PI / 4;
@@ -71,6 +71,34 @@ test('a door that was made up on a bare wall is found, and the picture is refuse
   expect(v.made.map((m) => Math.round(m.x / 10) * 10)).toEqual(expect.arrayContaining([60]));
   expect(v.made[0].metres).toBeGreaterThan(0.9);
 });
+test('a step painted into a white wall is found though it is faint, and a shade that comes on slowly is none', () => {
+  const lit = (more: (x: number) => number) => { const p = painted(); for (let i = 0; i < p.length; i++) if (i % 4 < 3 && shape[Math.floor(i / 4) * 4 + 1] === 0) p[i] += more(Math.floor(i / 4) % PX); return p; };
+  const v = said(lit((x) => (x > 80 ? -5 : 0)));
+  expect(v.good).toBe(false); expect(v.made).toHaveLength(1); expect(Math.abs(v.made[0].x - 80)).toBeLessThan(4); expect(v.made[0].metres).toBeGreaterThan(1.2);
+  expect(said(lit((x) => -40 * Math.min(1, Math.max(0, (x - 30) / 100)))).made).toEqual([]);
+});
+test('an open door that is painted as an opening is found, in whole or in half, and its handle and its shade are none', () => {
+  const door = shape.slice(), on = (x: number, y: number) => x > 40 && x < 110 && y > 110 && y < 280 && shape[(y * PX + x) * 4 + 1] === 0; // its leaf, before the wall
+  for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) if (on(x, y)) door[(y * PX + x) * 4 + 3] = LEAF;
+  const as = (tone: (x: number, y: number) => number) => turned(door, lightOf(painted(undefined, (x, y) => (on(x, y) ? tone(x, y) : undefined))), PX, HALF);
+  expect(as((x, y) => (x > 95 && x < 106 && y > 195 && y < 201 ? 30 : 140 + (x - 40) / 4))).toBe(0);
+  expect(as((x) => (x < 80 ? 230 : 140))).toBe(1);
+  expect(as((_, y) => (y < 220 ? 220 : 120))).toBe(1); // the next room, with its floor
+});
+test('a wooden door that stands open behind a doorway and was painted as a plain wall there is missed, unless doors of another colour were asked for', () => {
+  const door = shape.slice(), own = new Uint8ClampedArray(ours), on = (x: number, y: number) => x > 60 && x < 100 && y > 130 && y < 260;
+  for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) if (on(x, y)) { door[(y * PX + x) * 4 + 3] = LEAF; own.set([150, 105, 65, 255], (y * PX + x) * 4); }
+  const with_ = (rgb: number[]) => { const p = new Uint8ClampedArray(ours); for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) if (on(x, y)) p.set(rgb, (y * PX + x) * 4); return p; }, said = (rgb: number[], boards: [number, number][] = [[80 / PX, 200 / PX]]) => judge(door, [], lightOf(own), with_(rgb), PX, HALF, own, boards).gone;
+  expect(said([170, 130, 85])).toBe(0);
+  expect(said([145, 145, 147])).toBe(1);
+  expect(said([145, 145, 147], [])).toBe(0);
+  const narrow = with_([200, 175, 140]); // as bright as the wall, and a third of it is wall
+  for (let y = 131; y < 260; y++) for (let x = 61; x < 74; x++) narrow.set([176, 176, 177, 255], (y * PX + x) * 4);
+  expect(turned(door, lightOf(narrow), PX, HALF, { theirs: tintOf(narrow), ours: tintOf(own), at: [[80 / PX, 200 / PX]] })).toBe(1);
+  const lit = (light: (x: number) => number) => { const p = with_([170, 130, 85]); for (let y = 131; y < 260; y++) for (let x = 61; x < 100; x++) p.set([170, 130, 85].map((v) => v * light(x)), (y * PX + x) * 4); return turned(door, lightOf(p), PX, HALF, { theirs: tintOf(p), ours: tintOf(own), at: [[80 / PX, 200 / PX]] }); };
+  expect(lit((x) => 0.6 + (x - 61) / 45)).toBe(0); // from shade into light, and wood all over
+  expect(lit((x) => (x < 74 ? 0.2 : 1))).toBe(1); // a third of it is a dark opening
+});
 test('what is small or lies on the slant is no door: a picture on the wall, a patch of sun', () => {
   expect(madeUp(shape, lightOf(painted(undefined, (x, y) => (x > 60 && x < 90 && y > 150 && y < 180 ? 110 : undefined))), plain, PX, HALF)).toEqual([]);
   expect(madeUp(shape, lightOf(painted(undefined, (x, y) => (x - y * 0.5 > -10 && x - y * 0.5 < 25 && y > 120 && y < 230 && x < 120 ? 250 : undefined))), plain, PX, HALF)).toEqual([]);
@@ -92,6 +120,30 @@ test('a window that was painted over is missed, though nearly all the lines are 
   expect(window.kept).toBeGreaterThan(0.95); expect(window.gone).toBe(1); expect(window.good).toBe(false);
   expect(said(painted()).gone).toBe(0);
 });
+test('a window that was painted a little beside its place is missed, though there is one', () => {
+  const window = (x: number, y: number) => shape[(y * PX + x) * 4 + 3] === 2, by = (d: number) => said(painted(undefined, (x, y) => (window(x - d, y - d) ? 250 : window(x, y) ? 195 : undefined)));
+  expect(by(12).gone).toBe(1); expect(by(12).good).toBe(false);
+  expect(by(3).good).toBe(true);
+});
+test('a white basin that was left out before a white wall is missed, and one that is there is not', () => {
+  const basin = (x: number, y: number) => x >= 60 && x < 110 && y >= 190 && y < 240, set = new Float32Array(shape), tone = plain[200 * PX + 80] - 14, own = new Uint8ClampedArray(ours);
+  for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) if (basin(x, y)) { set.set([0, 0, 3, 0], (y * PX + x) * 4); own.set([tone, tone, tone, 255], (y * PX + x) * 4); }
+  const said = (p: Uint8ClampedArray<ArrayBuffer>) => judge(set, linesOf(set, PX, HALF, lightOf(own)), lightOf(own), p, PX, HALF, own);
+  expect(said(painted(undefined, (x, y) => (basin(x, y) ? tone : undefined))).gone).toBe(0);
+  expect(said(painted()).gone).toBe(1); expect(said(painted()).good).toBe(false);
+});
+test('a cabinet that was left out before a counter is missed, though the counter is there', () => {
+  const box = (x0: number, x1: number, y0: number, y1: number) => (x: number, y: number) => x >= x0 && x < x1 && y >= y0 && y < y1, counter = box(120, 240, 200, 240), cabinet = box(80, 130, 195, 245), set = new Float32Array(shape), own = new Uint8ClampedArray(ours);
+  for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) for (const [is, far, tone] of [[counter, 4, 90], [cabinet, 3, 110]] as const) if (is(x, y)) { set.set([0, 0, far, 0], (y * PX + x) * 4); own.set([tone, tone, tone, 255], (y * PX + x) * 4); }
+  const said = (both: boolean) => judge(set, linesOf(set, PX, HALF, lightOf(own)), lightOf(own), painted(undefined, (x, y) => (both && cabinet(x, y) ? 110 : counter(x, y) ? 90 : undefined)), PX, HALF, own);
+  expect(said(true).good).toBe(true); expect(said(false).gone).toBe(1); expect(said(false).good).toBe(false);
+});
+test('a thing of which only a third is there to see is missed, and one that lost a strip is not', () => {
+  const box = (from: number) => (i: number) => { const x = i % PX, y = Math.floor(i / PX); return x >= from && x < 200 && y >= 150 && y < 200; }, all = box(150), wall = new Float32Array(PX * PX * 4), light = (is: (i: number) => boolean) => new Float32Array(PX * PX).map((_, i) => (is(i) ? 110 : 190));
+  for (let i = 0; i < PX * PX; i++) wall.set([0, 0, all(i) ? 3 : 4, all(i) ? 0 : 1], i * 4);
+  const lost = (from: number) => missing(wall, light(all), light((i) => box(from)(i) && i % PX < 196), PX, HALF);
+  expect(lost(150)).toBe(0); expect(lost(158)).toBe(0); expect(lost(165)).toBe(1); expect(lost(180)).toBe(1);
+});
 test('a chair too many at the far end of a table is found, and a table top that came out a little rounder is not', () => {
   const at = (x0: number, x1: number, y0: number, y1: number, tone: number) => (x: number, y: number) => (x >= x0 && x < x1 && y >= y0 && y < y1 ? tone : undefined), top = at(140, 240, 222, 240, 150);
   const set = new Float32Array(shape), own = new Uint8ClampedArray(ours); // the room again, with a table four metres away
@@ -101,6 +153,23 @@ test('a chair too many at the far end of a table is found, and a table top that 
   expect(judged(at(138, 242, 219, 223, 40)).good).toBe(true);
   const chair = judged(at(206, 230, 203, 222, 25)); // 60 by 50 cm, before the bare wall and touching the table
   expect(chair.things).toBeGreaterThan(0.06); expect(chair.good).toBe(false);
+});
+test('a wooden door that is no darker than its grey wall is found by its colour, and the leaves of a plant may hang further out than the drawn one', () => {
+  const at = (x0: number, x1: number, y0: number, y1: number) => (x: number, y: number) => x >= x0 && x < x1 && y >= y0 && y < y1, coloured = (is: (x: number, y: number) => boolean, rgb: number[], on = new Uint8ClampedArray(ours)) => { for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) if (is(x, y)) on.set(rgb, (y * PX + x) * 4); return on; };
+  const wood = coloured(at(20, 70, 150, 260), [226, 180, 122]), judged = (p: Uint8ClampedArray<ArrayBuffer>, s = shape, o = ours) => judge(s, linesOf(s, PX, HALF, lightOf(o)), lightOf(o), p, PX, HALF, o), wall = plain[200 * PX + 45];
+  expect(Math.abs(lightOf(wood)[200 * PX + 45] - wall)).toBeLessThan(10);
+  expect(judged(new Uint8ClampedArray(ours)).good).toBe(true);
+  expect(judged(wood).things).toBeGreaterThan(1); expect(judged(wood).good).toBe(false);
+  const pot = at(40, 60, 200, 250), set = new Float32Array(shape), own = coloured(pot, [30, 110, 40]);
+  for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) if (pot(x, y)) set.set([0, 0, 3, 0], (y * PX + x) * 4);
+  const fuller = (rgb: number[], at = own) => judged(coloured((x, y) => Math.hypot(x - 50, y - 205) < 28 || pot(x, y), rgb, new Uint8ClampedArray(at)), set, at);
+  expect(fuller([20, 80, 30]).good).toBe(true);
+  expect(fuller([20, 20, 20]).good).toBe(false); // a black chair as large as that is another chair
+  expect(fuller([20, 80, 30], coloured(pot, [90, 60, 40])).good).toBe(false); // and a plant beside a cupboard is one that nobody drew
+  const sofa = at(150, 260, 230, 290), room = set.slice(), whole = coloured(sofa, [30, 30, 34], new Uint8ClampedArray(own));
+  for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) if (sofa(x, y)) room.set([0, 0, 2, 0], (y * PX + x) * 4);
+  expect(judged(new Uint8ClampedArray(whole), room, whole).good).toBe(true);
+  expect(judged(coloured(at(240, 262, 240, 292), [20, 80, 30], new Uint8ClampedArray(whole)), room, whole).good).toBe(false); // nor is one in front of the sofa, though another stands in the room
 });
 test('four chairs that were painted for a row of six are found, and six chairs with arms are not', () => {
   const row = (n: number, wide: number, step: number, top = 196, from = 206) => (x: number, y: number) => (y >= top && y < 222 && x >= from && x < from + n * step && (x - from) % step < wide ? 25 : undefined), six = row(6, 10, 14);
@@ -114,6 +183,8 @@ test('four chairs that were painted for a row of six are found, and six chairs w
   expect(four.beside).toBeGreaterThan(0.5); expect(four.good).toBe(false);
 });
 test('what lies past a room, and what is in the thickness of its walls, is marked', () => {
-  const p = past(new Float32Array([0, 0, 2, 1, 0, 0, 4.2, 1, 0, 0, 7, 1, 0, 0, 7, 0]), 2, [0, 0], () => [1, 0], [[-1, -1], [4, -1], [4, 1], [-1, 1]], 0.35);
+  const p = past(new Float32Array([0, 0, 2, 1, 0, 0, 4.2, 1, 0, 0, 7, 1, 0, 0, 7, 0]), 2, [0, 0], () => [1, 0, 0], [[-1, -1], [4, -1], [4, 1], [-1, 1]], 0.35);
   expect([p[3], p[7], p[11], p[15]]).toEqual([1, RIM, OUT, 0]);
+  const down = past(new Float32Array([0, 0, 2, 1, 0, 0, 2.2, 1, 0, 0, 3, 1, 0, 0, 2.5, 0]), 2, [0, 0], () => [1, 0, -0.75], [[-1, -1], [4, -1], [4, 1], [-1, 1]], 0.35, 1.5); // the floor, the edge of the hole in it, the wall below, and a stair
+  expect([down[3], down[7], down[11], down[15]]).toEqual([1, OUT, OUT, OUT]);
 });

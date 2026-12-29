@@ -4,9 +4,10 @@ import type { Tone } from './blend.ts';
 import { partsOf, pointOn, wallsOf, type Building, type Point } from './building.ts';
 import { floorsOf } from './edit.ts';
 import { meets, sightsOf, type Sight } from './find.ts';
+import { past, type Shape } from './look.ts';
 import { holds, type Room } from './rooms.ts';
 import { finishOf, type Finish } from './surfaces.ts';
-import { EYE, free, placeOf, type Place } from './walk.ts';
+import { EYE, free, placeOf, wells, type Place } from './walk.ts';
 
 /** Where a picture is taken from: a point of the plan, metres up, and which way it looks (radians, anticlockwise from the plan's right, and up from level). */
 export type From = { at: Point; up: number; look: number; tilt?: number };
@@ -18,27 +19,63 @@ const WALL: Record<string, string> = { white: 'plain white painted walls', cream
 const CEILING: Record<string, string> = { plaster: 'a smooth white ceiling', grid: 'a suspended ceiling of white mineral tiles', boards: 'a ceiling of pale wood boards', concrete: 'a bare concrete ceiling' };
 
 const MANY = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
-const count = (n: number, one: string) => `${MANY[n] ?? 'many'} ${n === 1 ? one : /(s|sh|ch|x)$/.test(one) ? `${one}es` : one === 'shelf' ? 'shelves' : `${one}s`}`;
+const count = (n: number, one: string) => `${MANY[n] ?? 'many'} ${n === 1 ? one : /(ss|sh|ch|x)$/.test(one) ? `${one}es` : one === 'shelf' ? 'shelves' : one.endsWith('s') ? one : `${one}s`}`;
 const listed = (all: string[]) => (all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`);
 
-/** Where a point of a picture lies on the plan, at one metre along the look: for `past` in lib/look.ts. */
-export const rayOf = ({ look, tilt = 0 }: From, px: number) => { const [c, s, ct, st] = [Math.cos(look), Math.sin(look), Math.cos(tilt), Math.sin(tilt)]; return (x: number, y: number): Point => { const u = (((x + 0.5) / px) * 2 - 1) * HALF, v = (1 - ((y + 0.5) / px) * 2) * HALF, on = ct - v * st; return [c * on + s * u, s * on - c * u]; }; };
+/** Where a point of a picture lies, on the plan and up, at one metre along the look: for `past` in lib/look.ts. */
+export const rayOf = ({ look, tilt = 0 }: From, px: number) => { const [c, s, ct, st] = [Math.cos(look), Math.sin(look), Math.cos(tilt), Math.sin(tilt)]; return (x: number, y: number): [number, number, number] => { const u = (((x + 0.5) / px) * 2 - 1) * HALF, v = (1 - ((y + 0.5) / px) * 2) * HALF, on = ct - v * st; return [c * on + s * u, s * on - c * u, st + v * ct]; }; };
+/** Marks in the shape of a picture what lies past its room, for `judge`: `round` as in app/components/coat.ts. */
+export const roomOnly = (shape: Shape, px: number, b: Building, level: number, room: Room, from: From, round: number): Shape => past(shape, px, from.at, rayOf(from, px), room.outline, round, from.up - floorsOf(b)[level]);
 
 /** What can be seen in a picture: how many doors and windows, and which things and how many of each. Found by looking along lines through it, as an eye would. */
-export function inView(b: Building, from: From, sights: Sight[] = sightsOf(b), across = 48) {
-  const doors = new Map<string, number>(), windows = new Map<string, number>(), things = new Map<string, { name: string; n: number }>();
-  const floors = floorsOf(b), up = Math.max(0, floors.findLastIndex((f) => from.up >= f)), low = floors[up] - from.up, high = low + b.levels[up].height, near = sights.filter((s) => s.level === up), [c, s] = [Math.cos(from.look), Math.sin(from.look)], [ct, st] = [Math.cos(from.tilt ?? 0), Math.sin(from.tilt ?? 0)];
-  for (let i = 0; i < across; i++) for (let j = 0; j < across; j++) {
+type Seen = { name: string; n: number; /** In words, when the painter has to be told. */ where?: string; /** Others of the same were named before. */ more?: boolean };
+type Lump = { name: string; /** Lines that end on it, and the sums of how far to the right and how far away. */ n: number; x: number; far: number; /** It goes on below the picture, or past one side of it. */ below: boolean; edge: boolean; /** Lines that would end on it outside of the picture. */ out: number };
+type Leaf = { n: number; x: number; /** Where in the picture, from its left and its top. */ at: [number, number][] };
+export function inView(b: Building, from: From, sights: Sight[] = sightsOf(b), across = 96) {
+  const doors = new Map<string, number>(), leaves = new Map<Sight, Leaf>(), behind = new Map<Sight, Leaf>(), windows = new Map<string, number>(), things = new Map<string, Lump>();
+  const floors = floorsOf(b), up = Math.max(0, floors.findLastIndex((f) => from.up >= f)), low = floors[up] - from.up, high = low + b.levels[up].height, near = sights.filter((s) => s.level === up), pits = wells(b, up).map((outline) => ({ outline, holes: [] })), below = up ? floors[up - 1] - from.up : low, pit: Leaf = { n: 0, x: 0, at: [] }, under = pits.length ? sights.filter((s) => s.level === up - 1 && s.part && (s.part.kind === 'wall' || b.levels[up - 1].openings![s.part.i].kind === 'window')) : [], [c, s] = [Math.cos(from.look), Math.sin(from.look)], [ct, st] = [Math.cos(from.tilt ?? 0), Math.sin(from.tilt ?? 0)];
+  let [floor, lit] = [0, 0];
+  for (let i = -across / 2; i < across * 1.5; i++) for (let j = -across / 2; j < across * 1.5; j++) { // outside of the picture too, as far again, by one line of sixteen
+    const out = Math.min(i, j) < 0 || Math.max(i, j) >= across;
+    if (out && (i % 4 || j % 4)) continue;
     const [u, v] = [(((i + 0.5) / across) * 2 - 1) * HALF, (1 - ((j + 0.5) / across) * 2) * HALF], [on, z] = [ct - v * st, st + v * ct], d: [number, number, number] = [c * on + s * u, s * on - c * u, z]; // to the right of the look is a turn clockwise
-    let best: Sight | null = null, far = z < 0 ? low / z : high / z; // no further than the floor or the ceiling
+    const down = low / z, deep = z < 0 && pits.some((p) => holds(p, [from.at[0] + d[0] * down, from.at[1] + d[1] * down])), end = deep ? below / z : z < 0 ? down : high / z; // no further than the floor or the ceiling, or through the hole of a stairwell to the floor below
+    let best: Sight | null = null, far = end;
     for (const x of near) { const t = meets(x, from.at, from.up, d); if (t !== null && t < far) { far = t; best = x; } }
+    if (!out && !best && z < 0 && !deep) floor++;
+    if (deep && !out && far > down) { pit.n++; pit.x += u; const t = under.reduce((m, s) => Math.min(m, meets(s, from.at, from.up, d) ?? m), far); if (t < far && under.some((s) => s.part!.kind === 'opening' && meets(s, from.at, from.up, d) === t)) lit++; }
     if (!best) continue;
-    if (best.thing) { const k = String(best.i), had = things.get(k); if (had) had.n++; else things.set(k, { name: best.thing.split('|')[0].toLowerCase(), n: 1 }); }
-    else if (best.part!.kind === 'opening') { const o = b.levels[up].openings![best.part!.i], m = o.kind === 'window' ? windows : doors, k = String(best.part!.i); m.set(k, (m.get(k) ?? 0) + 1); }
+    if (best.thing) { const k = String(best.i), t = things.get(k) ?? { name: best.thing.split('|')[0].toLowerCase(), n: 0, x: 0, far: 0, below: false, edge: false, out: 0 }; things.set(k, t); if (out) { t.out += 16; continue; } t.n++; t.x += u; t.far += far; t.below ||= j === across - 1; t.edge ||= !i || i === across - 1; } else if (out) continue;
+    else if (best.part!.kind === 'opening') { const o = b.levels[up].openings![best.part!.i], k = String(best.part!.i), m = o.kind === 'window' ? windows : doors; const add = (to: typeof leaves, s: Sight) => { const t = to.get(s) ?? { n: 0, x: 0, at: [] }; t.n++; t.x += u; t.at.push([(i + 0.5) / across, (j + 0.5) / across]); to.set(s, t); };
+      if (best.leaf) { add(leaves, best); continue; }
+      m.set(k, (m.get(k) ?? 0) + 1);
+      if (m === windows) continue;
+      let next: Sight | null = null, beyond = end; // whether its own door stands open into the next room; a wall has no hole here where its door is. Another door further on is part of what is made up there
+      for (const x of near) { const t = x === best || (x.part?.kind === 'wall' && x.part.i === o.wall) ? null : meets(x, from.at, from.up, d); if (t !== null && t < beyond) { beyond = t; next = x; } }
+      if (next?.leaf && next.part!.i === best.part!.i) add(behind, next);
+    }
   }
-  const enough = (n: number) => n >= 3, kinds = new Map<string, number>(); // two lines out of 2,304 are a sliver that nobody would name
-  for (const { name, n } of things.values()) if (enough(n)) kinds.set(name, (kinds.get(name) ?? 0) + 1);
-  return { doors: [...doors.values()].filter(enough).length, windows: [...windows.values()].filter(enough).length, things: [...kinds].map(([name, n]) => ({ name, n })) };
+  const enough = (n: number) => n >= 5; // lines out of 9,216: of less nobody can tell whether it is still there (lib/look.ts)
+  // Where they stand, if it is to one side, near or far: else what the edge of the picture cuts is painted, and a whole one beside it, a plant changes places and a row far away is left out. Of what only just comes into the picture nothing is said, nor of what is nearly all outside of it, or it comes in further: for the corner of a cistern a whole toilet is painted
+  const kinds = new Map<string, Lump[]>();
+  for (const t of things.values()) if (enough(t.n) && (!t.edge || t.n > 30) && t.out < 8 * t.n) kinds.set(t.name, [...(kinds.get(t.name) ?? []), t]);
+  const placed = [...kinds].flatMap(([name, all]): Seen[] => {
+    if (name === 'stairs') return [{ name, n: all.length }];
+    const side = (some: Lump[]) => (some.every((t) => t.x < -0.3 * HALF * t.n) ? 'left' : some.every((t) => t.x > 0.3 * HALF * t.n) ? 'right' : ''), on = (some: Lump[]) => side(some) && ` on the ${side(some)}`, away = (t: Lump) => t.far / t.n;
+    all.sort((a, z) => away(a) - away(z));
+    const gap = all.findIndex((t, i) => i > 0 && away(t) - away(all[i - 1]) > 2.5), row = gap < 0 && all.length > 2 && !!side(all), near = row ? [] : gap > 0 ? all.slice(0, gap) : all.filter((t) => t.below), rest = all.filter((t) => !near.includes(t));
+    return [...(near.length ? [{ name, n: near.length, where: near.some((t) => t.below) ? `close to the camera at the ${side(near) ? `lower ${side(near)}` : 'bottom'}` : `close to the camera${on(near)}` }] : []),
+      ...(rest.length ? [{ name, n: rest.length, more: near.length > 0, where: row ? `in a row${on(all)}` : near.length ? `${rest.length > 2 && gap > 0 ? 'in a row at the far end' : 'further away'}${on(rest)}` : `${all.length === 1 && away(rest[0]) > 8 ? 'far away' : ''}${on(rest)}`.trim() }] : [])];
+  });
+  const side = (at: number) => (at < -0.2 * HALF ? 'on the left' : at > 0.2 * HALF ? 'on the right' : 'in the middle'), swung = new Map<string, number>(), within = new Map<string, number>(); // open doors, by where they are: without that a closed one is painted besides, where a window is
+  for (const i of new Set([...leaves.keys()].map((s) => s.part!.i))) { // the two of a wide doorway are named together
+    const two = [...leaves].filter(([s, t]) => s.part!.i === i && enough(t.n)).map(([, t]) => t), where = side(two.reduce((s, t) => s + t.x, 0) / two.reduce((s, t) => s + t.n, 0));
+    if (two.length) swung.set(where, (swung.get(where) ?? 0) + two.length);
+  }
+  const large = (t: Leaf) => t.n > 0.008 * across * across, hidden = [...behind].filter(([s, t]) => large(t) && !enough(leaves.get(s)?.n ?? 0)).map(([, t]) => t);
+  for (const t of hidden) within.set(side(t.x / t.n), (within.get(side(t.x / t.n)) ?? 0) + 1); // those that stand open into the next room, or a plain wall is painted there
+  const grouped = (of: Map<string, number>) => [...of].map(([where, n]) => ({ n, where }));
+  return { doors: [...doors.values()].filter(enough).length, leaves: grouped(swung), behind: grouped(within), /** A point on each door that is large enough to tell what it is made of (lib/look.ts). */ boards: [...[...leaves.values()].filter(large), ...hidden].map((t) => t.at[t.at.length >> 1]), windows: [...windows.values()].filter(enough).length, things: placed, /** Where the floor is open for the stairs, whether that is nearly all of it, and whether a window of the floor below shows in it. */ well: large(pit) ? { where: side(pit.x / pit.n), all: floor < 0.2 * pit.n, window: enough(lit) } : null };
 }
 
 type P3 = [number, number, number];
@@ -121,11 +158,16 @@ const WOODEN = /desk|table|shel|cupboard|wardrobe|counter|worktop|bed|cabinet/, 
 export function promptFor(b: Building, level: number, room: Room, from: From, style: Style, words = '', seen = inView(b, from)): string {
   const looks = finishOf(b, b.levels[level], room), is = (side: keyof Finish) => looks[side].is ?? '', { wood, soft, frame, light } = STYLES[style];
   const made = (name: string) => (WOODEN.test(name) ? `${wood} ${name}` : name === 'chair' ? `${soft} office chair` : SOFT.test(name) ? `${soft} ${name}` : name);
+  const pit = seen.well && !seen.well.all && (seen.things.find((t) => t.name === 'stairs')?.n ?? 2); // the stairs in it, named with it: named on their own, there is a second flight beside it
   const parts = [
-    seen.windows ? `${count(seen.windows, 'window')} with ${frame} frames and daylight behind` : '', seen.doors ? `${count(seen.doors, 'plain open doorway')}` : '',
-    ...seen.things.map((t) => count(t.n, made(t.name))), WALL[is('wall')] ?? 'plain painted walls', FLOOR[is('floor')] ?? 'a plain floor', CEILING[is('ceiling')] ?? 'a plain ceiling',
+    seen.windows ? `${count(seen.windows, 'window')} with ${frame} frames and daylight behind` : '', seen.doors ? count(seen.doors, 'plain open doorway') : '',
+    ...seen.leaves.map(({ n, where }) => `${count(n, `flat ${wood} door`)} with ${n === 1 ? 'a handle' : 'handles'} ${where}`), // the leaves of open doors: called open, they are painted narrower, with an opening beside them that is not there, and called closed, there is another door besides
+    ...seen.behind.map(({ n, where }) => `${count(n, `${seen.leaves.length ? 'more ' : ''}flat ${wood} door`)} standing open behind the ${n === 1 ? 'doorway' : 'doorways'} ${where}`),
+    ...seen.things.filter((t) => !pit || !/^(stairs|landing)$/.test(t.name)).map((t) => (t.name === 'stairs' ? `${count(t.n, 'flight')} of stairs` : `${count(t.n, `${t.more ? 'more ' : ''}${made(t.name)}`)}${t.where ? ` ${t.where}` : ''}`)),
+    !seen.well ? '' : seen.well.all ? `an open stairwell instead of a floor: one looks down past concrete beams at the walls${seen.well.window ? ' and the window' : ''} of the storey below` : `an open stairwell in the floor ${seen.well.where}, with straight edges and no railing, in which ${pit === 1 ? 'one flight of concrete stairs goes' : 'concrete stairs go'} down`,
+    WALL[is('wall')] ?? 'plain painted walls', seen.well?.all ? '' : FLOOR[is('floor')] ?? 'a plain floor', CEILING[is('ceiling')] ?? 'a plain ceiling',
   ].filter(Boolean);
-  const none = [seen.windows ? 'no other window' : 'no window', seen.doors ? 'no other door' : 'no door', seen.things.length ? 'no other furniture' : 'no furniture'];
+  const none = [seen.windows ? 'no other window' : 'no window', seen.doors || seen.leaves.length ? 'no other door' : 'no door', seen.things.length ? 'no other furniture' : 'no furniture'];
   return [
     'Turn this plain 3D render into a realistic photograph of the same room, taken with the same camera.',
     'Keep every wall, corner, door, window and opening exactly where it is, at the same size.',
