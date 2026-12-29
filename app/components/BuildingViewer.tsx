@@ -18,6 +18,7 @@ import { tab } from '../tab';
 import { useObjects } from '../workshop';
 import { boxOnly, Models, modelsOf, shapesFor, useModels } from './Models';
 import { Headset, putOn, useHeadset } from './Headset';
+import { FilmPanel, Filming, useFilm } from './Film';
 import { Coats, Imagined, LookPanel, LookSwitch, useLook } from './Look';
 import { Captured, TapeLine } from './Captured';
 import { lengthOf, type Held, type Tape } from './Captures';
@@ -256,7 +257,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
   const here = part && (plan === null || part.level === plan) ? part : null, mark = here && markOf(b.levels[here.level], here), size = here && ends(b.levels[here.level], here);
   const outer = here?.kind === 'wall' && here.i < b.levels[here.level].outline.length;
   const settle = (next: Building) => { reading!.onEdit(next); reading!.setPart(nextAfter(b, next, here!)); };
-  const [zoom, setZoom] = useState(1), [alike, setAlike] = useState(false), [doing, setDoing] = useState<'surfaces' | 'furnish' | 'look' | null>(null); // alike: a surface is chosen for all rooms of a kind; doing: what is changed while walking or on the plan
+  const [zoom, setZoom] = useState(1), [alike, setAlike] = useState(false), [doing, setDoing] = useState<'surfaces' | 'furnish' | 'look' | 'film' | null>(null); // alike: a surface is chosen for all rooms of a kind; doing: what is changed while walking or on the plan
   const room = plan === null || !picked ? undefined : roomsOf(b, b.levels[plan], rule).find((r) => keyOf(r) === picked.at);
   const doubt = room && doubtOf(b, b.levels[plan!], room);
   const dark = useDark(), can3D = useCan3D();
@@ -278,6 +279,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
   };
   const inside = useMemo(() => (walk ? worldOf() : null), [bare, walk, captured, model]); // eslint-disable-line react-hooks/exhaustive-deps -- worldOf reads just these
   const look = useLook(bare, inside?.all, stays);
+  const films = useFilm(), filming = !!films.take;
   const [trip, ask] = useTrip(b, inside?.place ?? null, way);
   const stand = (s: Parameters<typeof go>[1]) => { go(way.current, s); setIfc(null); setTool(null); setTape(null); setWalking(true); setPlan(null); };
   const walkIn = (id: number) => {
@@ -406,6 +408,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
         {captured.map((h) => <Captured key={h.id} h={h} cut={!roof && !walk} onPoint={tape ? (at) => mark3D(at, h.id) : null} />)}
         {tape && <TapeLine tape={tape} />}
         {walk && inside && <Walker wayRef={way} place={inside.place} still={still} busy={!!tape} use={doing === 'furnish' ? use : undefined} onRoom={hop} onOut={() => (full ? fill(false) : setWalking(false))} onFull={() => fill(!full)} onLook={look.flip} onNext={look.flip && nextPicture} />}
+        {walk && inside && <Filming b={b} films={films} all={inside.all} wayRef={way} look={look} />}
         {walk && inside && <Headset b={b} wayRef={way} place={inside.place} all={inside.all} still={still} onRoom={hop} onLook={look.flip} onNext={look.flip && nextPicture} imagined={(s) => look.shown && !!look.of(s)} />}
         {walk && inside && doing === 'furnish' && <Hand ref={use} b={bare} place={inside.place} wayRef={way} furnish={furnish} mats={mats} full={full} />}
         {walk && inside && built === run && inside.all.length > 0 && <Coats b={bare} look={look} all={inside.all} wayRef={way} parts={parts} />}
@@ -427,7 +430,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
       {full && inside && (
         <div className="viewbar hud">
           {where}
-          {!mouse && <>{!trip && rooms}{find}{furnishing}<LookSwitch look={look} onNext={look.shown ? nextPicture : undefined} /><button type="button" onClick={() => fill(false)}>Leave full screen</button></>}
+          {filming ? <button type="button" onClick={films.stop}>Stop filming and save</button> : !mouse && <>{!trip && rooms}{find}{furnishing}<LookSwitch look={look} onNext={look.shown ? nextPicture : undefined} /><button type="button" onClick={() => fill(false)}>Leave full screen</button></>}
         </div>
       )}
       {full && inside && doing === 'furnish' && things}
@@ -449,6 +452,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
 
       {doing === 'furnish' && !onSheet && !full && (walk ? inside : plan !== null) && things}
       {walk && inside && doing === 'surfaces' && !full && <InRoom all={inside.all} wayRef={way}>{(s) => surfaces(s) ?? <p className="viewbar">Go into a room to choose its floor, walls and ceiling.</p>}</InRoom>}
+      {walk && inside && inside.all.length > 0 && !full && (doing === 'film' || filming) && <FilmPanel b={b} films={films} place={inside.place} all={inside.all} wayRef={way} look={look} still={still} />}
       {walk && inside && doing === 'look' && !full && <LookPanel b={bare} look={look} all={inside.all} wayRef={way} onNext={nextPicture} />}
       {!walk && !onSheet && !here && room && doing !== 'furnish' && surfaces({ level: plan!, room })}
 
@@ -494,7 +498,7 @@ export default function BuildingViewer({ ref, real, b, roof, setRoof, hidden, se
         )}
         {plan !== null && !onSheet && <North value={b.north ?? 0} onSet={(north) => onChange({ ...b, north })} />}
         {!walk && plan !== null && !onSheet && furnishing}
-        {walk && inside && <>{!full && <>{rooms}{find}{furnishing}</>}{inside.all.length > 0 && <button type="button" aria-pressed={doing === 'surfaces'} title="Choose the floor, the walls and the ceiling of the room you are in." onClick={() => setDoing(doing === 'surfaces' ? null : 'surfaces')}>Surfaces</button>}{inside.all.length > 0 && <button type="button" aria-pressed={doing === 'look'} title="See the rooms as they might look when they are finished, painted by an image model over what the drawing says." onClick={() => setDoing(doing === 'look' ? null : 'look')}>Imagined look</button>}<button type="button" title="The view over the whole screen. The F key does the same." onClick={() => fill(true)}>Full screen</button></>}
+        {walk && inside && <>{!full && <>{rooms}{find}{furnishing}</>}{inside.all.length > 0 && <button type="button" aria-pressed={doing === 'surfaces'} title="Choose the floor, the walls and the ceiling of the room you are in." onClick={() => setDoing(doing === 'surfaces' ? null : 'surfaces')}>Surfaces</button>}{inside.all.length > 0 && <button type="button" aria-pressed={doing === 'look'} title="See the rooms as they might look when they are finished, painted by an image model over what the drawing says." onClick={() => setDoing(doing === 'look' ? null : 'look')}>Imagined look</button>}{inside.all.length > 0 && <button type="button" aria-pressed={doing === 'film'} title="Save a walk through the building as a video file, for somebody who will not open this page." onClick={() => setDoing(doing === 'film' ? null : 'film')}>Film</button>}<button type="button" title="The view over the whole screen. The F key does the same." onClick={() => fill(true)}>Full screen</button></>}
         {headset && plan === null && can3D && <button type="button" title="Walk through the building at its true size, in the headset that is here." onClick={wear}>Enter VR</button>}
         {plan === null && can3D && !walk && b.levels.length > 1 && (
           <label className="field">Show

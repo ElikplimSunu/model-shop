@@ -197,6 +197,27 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
 const numbers = (p) => p.getByRole('textbox', { name: 'The building as numbers' });
 const drawn = (p) => p.waitForFunction(() => { const c = document.querySelector('.view canvas'); return c && c.width > 300; });
 
+/** Has a film made, opens it as whoever gets it would, and looks at a few pictures of it. */
+async function filmOf(p, what) {
+  const panel = p.getByRole('group', { name: 'Film' }), said = panel.getByRole('status');
+  await panel.getByRole('combobox').selectOption({ label: what });
+  const [d] = await Promise.all([p.waitForEvent('download'), (async () => { await panel.getByRole('button', { name: 'Start filming' }).click(); await said.getByText(/^Filming: 0:0\d of \d:\d\d\. The view walks by itself; leave this page open\.$/).waitFor(); })()]);
+  await said.getByText(/^The film is saved: /).waitFor();
+  const [, min, sec] = (await said.textContent()).match(/(\d+):(\d\d) long/), file = readFileSync(await d.path()).toString('base64'), name = d.suggestedFilename();
+  return { name, said: min * 60 + +sec, ...await p.evaluate(async ([file, type]) => {
+    const v = document.createElement('video'); v.muted = true; v.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(file), (c) => c.charCodeAt(0))], { type }));
+    const heard = (what) => new Promise((ok, no) => { v.addEventListener(what, ok, { once: true }); v.addEventListener('error', () => no(new Error(`The film does not open: ${v.error?.message}`)), { once: true }); });
+    await heard('loadeddata');
+    if (!Number.isFinite(v.duration)) { const known = heard('seeked'); v.currentTime = 1e6; await known; } // a .webm says how long it is only at its end
+    const long = v.currentTime > 1 ? v.currentTime : v.duration, c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }), W = c.width = v.videoWidth, H = c.height = v.videoHeight, pictures = [];
+    for (const at of [0.2, 0.5, 0.8]) { const there = heard('seeked'); v.currentTime = long * at; await there; g.drawImage(v, 0, 0); pictures.push(g.getImageData(0, 0, W, H).data); }
+    const share = (d, [x0, y0, x1, y1], is) => { let n = 0, all = 0; for (let y = Math.floor(y0); y < y1; y++) for (let x = Math.floor(x0); x < x1; x++) { const i = (y * W + x) * 4; all++; if (is(d[i], d[i + 1], d[i + 2])) n++; } return n / all; };
+    let changed = 0; for (let i = 0; i < pictures[0].length; i += 4) changed += Math.abs(pictures[0][i] - pictures[1][i]); changed /= pictures[0].length / 4;
+    const [, mid] = pictures, px = Math.min(W, H) * 0.024;
+    return { wide: W, high: H, long, changed, dark: share(mid, [px * 1.6, H - px * 3, px * 6, H - px * 1.6], (r, g, b) => r < 110 && g < 110 && b < 110), yellow: share(mid, [W - px * 12, px * 1.5, W - px * 2, px * 5], (r, g, b) => r > 200 && g > 180 && b < 160) };
+  }, [file, name.endsWith('mp4') ? 'video/mp4' : 'video/webm']) };
+}
+
 /** The page of the drawing takes its size from the view a moment after it opens. */
 const settled = async (p) => { const at = async () => JSON.stringify(await p.locator('.sheet image').boundingBox()); for (let was = '', same = 0; same < 3;) { const now = await at(); same = now === was ? same + 1 : 0; was = now; await p.waitForTimeout(150); } };
 
@@ -487,6 +508,25 @@ const checks = [
       assert.doesNotMatch(ifc, /assumed|CeilingCovering/); // nobody chose a ceiling
     }
   }, { size })),
+  ...['desktop', 'phone'].map((size) => () => check(`a walk is saved as a film, ${size === 'phone' ? 'as still views for who asked for less motion, phone' : size}`, async (p, { button, tidy }) => {
+    await p.goto(`${at}/buildings/`);
+    await p.getByRole('tab', { name: 'Numbers' }).click();
+    await numbers(p).fill(String(read('public/samples/clinic.json')));
+    await button('Walk').click();
+    await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '208 WC' });
+    await button('Film').click();
+    await tidy('what to film', '.view');
+    const film = await filmOf(p, 'This room');
+    assert.match(film.name, /^[a-z0-9-]+-208-wc\.(mp4|webm)$/);
+    assert.ok(film.wide % 2 === 0 && film.high % 2 === 0 && film.high > 200, `${film.wide} by ${film.high}`);
+    assert.ok(film.said > 5 && film.said < 20, `${film.said} seconds`); assert.ok(Math.abs(film.long - film.said) < 2.5, `${film.long} seconds in the file, ${film.said} on the page`);
+    assert.ok(film.changed > 4, `the picture changes: ${film.changed}`); assert.ok(film.dark > 0.3, `the room's name is in the picture: ${film.dark}`); assert.equal(film.yellow, 0, 'nothing in it is called imagined');
+    if (size === 'phone') return;
+    // one's own walk, until one stops
+    await p.getByRole('group', { name: 'Film' }).getByRole('combobox').selectOption({ label: 'My own walk, until I stop' });
+    const [own] = await Promise.all([p.waitForEvent('download'), (async () => { await button('Start filming').click(); await p.getByText(/^Filming your walk: 0:02/).waitFor(); await button('Stop and save').click(); })()]);
+    assert.match(own.suggestedFilename(), /-walk\.(mp4|webm)$/); await p.getByText(/^The film is saved: 0:0\d long, /).waitFor();
+  }, { size, still: size === 'phone' })),
   ...['desktop', 'phone'].map((size) => () => check(`a room is painted like a photograph, keeps its walls, is walked in, and is plain again when one likes, ${size}`, async (p, { button, tidy }) => {
     const clinic = String(read('public/samples/clinic.json')), words = `soft light ${size}`, mine = () => painted.filter((a) => a.prompt.includes(words)), phone = size === 'phone';
     const open = async () => { await p.goto(`${at}/buildings/`); await p.getByRole('tab', { name: 'Numbers' }).click(); await numbers(p).fill(clinic); await button('Walk').click(); await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '208 WC' }); };
@@ -498,7 +538,7 @@ const checks = [
       assert.equal(await press('Paint this room').count(), 0);
       return tidy('no painter in the public copy', '.view');
     }
-    await said.getByText(/^4 pictures, about 3 minutes, on this computer. Nothing is sent anywhere.$/).waitFor();
+    await said.getByText(/^3 pictures, about 3 minutes, on this computer. Nothing is sent anywhere.$/).waitFor();
     assert.equal(await label.count(), 0, 'nothing is called imagined before it is');
     const warmth = async () => { await p.waitForTimeout(500); const png = (await view.screenshot()).toString('base64'); return p.evaluate(async (d) => { const i = new Image(); i.src = `data:image/png;base64,${d}`; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); const a = g.getImageData(0, 0, c.width, c.height).data; let s = 0; for (let k = 0; k < a.length; k += 4) s += a[k] - a[k + 2]; return s / (a.length / 4); }, png); };
     const plain = await warmth();
@@ -507,7 +547,7 @@ const checks = [
     await said.getByText(/again, because something in it was not as in the drawing/).waitFor();
     await said.getByText(/^208 WC is painted: \d+% of the building's lines are where the drawing has them. Next picture takes you to where each one was taken.$/).waitFor();
     const asked = mine();
-    assert.deepEqual(asked.map((a) => a.seed), [7, 8, 1008, 9, 10], 'four pictures, one of them twice');
+    assert.deepEqual(asked.map((a) => a.seed), [7, 8, 1008, 9], 'three pictures, one of them twice');
     for (const a of asked) { assert.equal(a.size, '512x512'); assert.match(a.prompt, /Keep every wall, corner, door, window and opening exactly where it is/); assert.match(a.prompt, /glossy white wall tiles/); assert.match(a.prompt, /There is no (other )?window, no (other )?door and no (other )?furniture/); }
     await label.getByText('Imagined look.').waitFor();
     await p.locator('.view canvas[data-painted="1"]').waitFor();
@@ -528,11 +568,18 @@ const checks = [
     await pair.getByRole('button', { name: 'Plain' }).click(); await label.waitFor({ state: 'detached' }); await pair.getByRole('button', { name: 'Imagined' }).click(); await label.waitFor();
     // round the places where the pictures were taken, and back at the first
     const stand = async () => `${await view.getAttribute('data-spot')} ${await view.getAttribute('data-look')}`, spots = [];
-    for (let k = 0; k < 5; k++) { if (k === 2 && !phone) { await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press('p'); } else await p.locator('.stage').getByRole('button', { name: 'Next picture' }).first().click(); await p.waitForTimeout(150); spots.push(await stand()); }
-    assert.equal(new Set(spots.slice(0, 4)).size, 4, `four pictures, four places: ${spots.join(' | ')}`); assert.equal(spots[4], spots[0]);
+    for (let k = 0; k < 4; k++) { const was = await stand(); if (k === 2 && !phone) { await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press('p'); } else await p.locator('.stage').getByRole('button', { name: 'Next picture' }).first().click(); await p.waitForFunction((was) => { const c = document.querySelector('.view canvas'); return `${c.dataset.spot} ${c.dataset.look}` !== was; }, was); spots.push(await stand()); }
+    assert.equal(new Set(spots.slice(0, 3)).size, 3, `three pictures, three places: ${spots.join(' | ')}`); assert.equal(spots[3], spots[0]);
     assert.ok((await warmth()) > plain + 25, 'the picture itself');
     await tidy('where a picture was taken', '.stage');
     await button('Leave full screen').click();
+
+    if (!phone) { // a film of it says in the picture that it is imagined
+      await button('Film').click();
+      const film = await filmOf(p, 'This room');
+      assert.ok(film.yellow > 0.3, `the film says so itself: ${film.yellow}`);
+      await button('Imagined look').click();
+    }
 
     // the room next door was not painted, and nothing says that it was
     await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '209 WC' });
@@ -549,7 +596,7 @@ const checks = [
     await panel.getByRole('textbox', { name: 'In your words' }).fill(`${words}, a grey room`);
     await press('Paint this room again').click();
     await panel.getByRole('alert').getByText('None of the pictures of 208 WC kept to the building, so it stays as it was.').waitFor();
-    assert.equal(mine().length, asked.length + 12, 'three tries for each of four pictures');
+    assert.equal(mine().length, asked.length + 9, 'three tries for each of three pictures');
 
     // another floor in it, and the picture is of a room that is no more
     await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '208 WC' }); await label.waitFor();
@@ -576,7 +623,7 @@ const checks = [
     // Y, or the triangle
     const hold = (on) => p.evaluate((on) => { window.pads[0] = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: on === i })) }; }, on);
     await hold(null); await p.evaluate(() => window.dispatchEvent(new Event('gamepadconnected')));
-    await p.getByText('Y or triangle shows the rooms plain or imagined.').waitFor();
+    await p.getByText('Y or triangle shows the rooms plain or imagined, X or square goes to the next picture.').waitFor();
     await hold(3); await coat(0); await p.waitForTimeout(300); await coat(0); // held down it counts once
     await hold(null); await p.waitForTimeout(200); await hold(3); await coat(1); await hold(null);
     // X, or the square: to where a picture was taken

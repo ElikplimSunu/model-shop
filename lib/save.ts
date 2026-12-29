@@ -3,7 +3,7 @@ let from = ''; // the drawing whose building is on screen, or '' for a sample or
 export const filesFrom = (drawing: string) => { from = drawing; };
 
 /** Every file the app makes of a building. The log takes these and no others, so a new one is added here. */
-export const KINDS = ['glb', 'ifc', 'xlsx', 'gbxml', 'dxf', 'geojson', 'json', 'changes.xlsx', 'as-built.xlsx', 'cobie.xlsx'] as const;
+export const KINDS = ['glb', 'ifc', 'xlsx', 'gbxml', 'dxf', 'geojson', 'json', 'changes.xlsx', 'as-built.xlsx', 'cobie.xlsx', 'mp4', 'webm'] as const;
 export type FileKind = typeof KINDS[number];
 
 let writing: Promise<unknown> = Promise.resolve();
