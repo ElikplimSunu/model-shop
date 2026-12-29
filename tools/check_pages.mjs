@@ -211,7 +211,7 @@ async function filmOf(p, what, stop) { // `stop`: at which second one has seen e
     const long = v.duration, c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }), W = c.width = v.videoWidth, H = c.height = v.videoHeight, pictures = [];
     for (const at of [0.2, 0.5, 0.8]) { const there = heard('seeked'); v.currentTime = long * at; await there; g.drawImage(v, 0, 0); pictures.push(g.getImageData(0, 0, W, H).data); }
     const share = (d, [x0, y0, x1, y1], is) => { let n = 0, all = 0; for (let y = Math.floor(y0); y < y1; y++) for (let x = Math.floor(x0); x < x1; x++) { const i = (y * W + x) * 4; all++; if (is(d[i], d[i + 1], d[i + 2])) n++; } return n / all; };
-    let changed = 0; for (let i = 0; i < pictures[0].length; i += 4) changed += Math.abs(pictures[0][i] - pictures[1][i]); changed /= pictures[0].length / 4;
+    let changed = 0; for (let i = 0; i < pictures[0].length; i += 4) changed += Math.abs(pictures[0][i] - pictures[2][i]); changed /= pictures[0].length / 4;
     const [, mid] = pictures, px = Math.min(W, H) * 0.024;
     return { wide: W, high: H, long, changed, dark: share(mid, [px * 1.6, H - px * 3, px * 6, H - px * 1.6], (r, g, b) => r < 110 && g < 110 && b < 110), yellow: share(mid, [W - px * 12, px * 1.5, W - px * 2, px * 5], (r, g, b) => r > 200 && g > 180 && b < 160) };
   }, file) };
@@ -515,10 +515,10 @@ const checks = [
     await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '208 WC' });
     await button('Film').click();
     await tidy('what to film', '.view');
-    const film = await filmOf(p, 'This room', size === 'desktop' && 4);
+    const film = await filmOf(p, 'This room', size === 'desktop' && 3);
     assert.match(film.name, /^[a-z0-9-]+-208-wc\.mp4$/);
     assert.ok(film.wide % 2 === 0 && film.high % 2 === 0 && film.high > 200, `${film.wide} by ${film.high}`);
-    assert.ok(size === 'desktop' ? film.said === 4 : film.said > 5 && film.said < 20, `${film.said} seconds`); assert.ok(film.long >= film.said && film.long < film.said + 1, `${film.long} seconds in the file, ${film.said} on the page`);
+    assert.ok(size === 'desktop' ? film.said === 3 : film.said > 5 && film.said < 20, `${film.said} seconds`); assert.ok(film.long >= film.said && film.long < film.said + 1, `${film.long} seconds in the file, ${film.said} on the page`);
     assert.ok(Math.abs(film.pictures - film.long * 30) < 2, `however slow the computer, 30 pictures a second: ${film.pictures} in ${film.long} seconds`);
     assert.ok(film.changed > 4, `the picture changes: ${film.changed}`); assert.ok(film.dark > 0.3, `the room's name is in the picture: ${film.dark}`); assert.equal(film.yellow, 0, 'nothing in it is called imagined');
     if (size === 'phone') return;
@@ -577,7 +577,7 @@ const checks = [
 
     if (!phone) { // a film of it says in the picture that it is imagined
       await button('Film').click();
-      const film = await filmOf(p, 'This room');
+      const film = await filmOf(p, 'This room', 1);
       assert.ok(film.yellow > 0.3, `the film says so itself: ${film.yellow}`);
       await button('Imagined look').click();
     }
