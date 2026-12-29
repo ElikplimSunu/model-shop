@@ -64,7 +64,7 @@ const HELP = {
   pinch: ['Look at the floor and pinch to go there.', 'Or walk, as far as your own room lets you.'],
 };
 const vec = ({ x, y, z }: DOMPointReadOnly) => new THREE.Vector3(x, y, z), ahead = ({ x, y, z, w }: DOMPointReadOnly) => new THREE.Vector3(0, 0, -1).applyQuaternion(new THREE.Quaternion(x, y, z, w));
-type World = { b: Building; place: Place; all: Stand[]; still: boolean; onRoom: (by: number) => void };
+type World = { b: Building; place: Place; all: Stand[]; still: boolean; onRoom: (by: number) => void; /** Plain or imagined, once a room is painted. */ onLook?: () => void; /** To where the next picture of the room was taken. */ onNext?: () => void; /** Whether a room is seen as it was painted. */ imagined: (s: Stand) => boolean };
 
 /** From putting the headset on to taking it off. `rig` is the floor the person really stands on, laid somewhere in the building. */
 class Visit {
@@ -84,6 +84,7 @@ class Visit {
   private turned = false;
   private age = 0; private until = 0; private read = 0; // seconds: since the start, when the news comes down, and when the name was last looked up
   private room: Stand | null = null;
+  private painted = false; // how the room was seen last
   private known: { b: Building; sights: ReturnType<typeof sightsOf>; rooms: ReturnType<typeof roomsOf>[] } | null = null;
   private world: World | null = null;
   private session: XRSession;
@@ -131,7 +132,7 @@ class Visit {
 
   step(frame: XRFrame, dt: number, world: World) {
     this.world = world;
-    const { rig, way, news, session } = this, { b, place, all, still, onRoom } = world, t = Math.min(dt, 0.1), space = this.gl.xr.getReferenceSpace(), pose = space && frame.getViewerPose(space);
+    const { rig, way, news, session } = this, { b, place, all, still, onRoom, onLook, onNext, imagined } = world, t = Math.min(dt, 0.1), space = this.gl.xr.getReferenceSpace(), pose = space && frame.getViewerPose(space);
     if (!pose) return; // taken off for a moment
     this.age += t;
     const head = pose.transform.position, f = ahead(pose.transform.orientation), { x, y, z, w } = pose.transform.orientation;
@@ -139,9 +140,12 @@ class Visit {
     let blind = false;
 
     const pads = [...session.inputSources].filter((s) => s.gamepad && s.targetRayMode === 'tracked-pointer'), of = (s?: XRInputSource) => { const a = s?.gamepad?.axes ?? []; return a.length > 2 ? stick(a[2], a[3]) : stick(a[0], a[1]); };
-    const pressed = new Set([4, 5].filter((k) => pads.some((s) => s.gamepad!.buttons[k]?.pressed))), fresh = [...pressed].filter((k) => !this.down.has(k));
+    const pressed = new Set([1, 3, 4, 5].filter((k) => pads.some((s) => s.gamepad!.buttons[k]?.pressed))), fresh = [...pressed].filter((k) => !this.down.has(k));
     this.down = pressed;
-    if (fresh.length) onRoom(fresh[0] === 4 ? 1 : -1);
+    if (fresh.includes(1)) onLook?.(); // the grip
+    if (fresh.includes(3)) onNext?.(); // a stick, pressed in
+    const hop = fresh.find((k) => k > 3);
+    if (hop) onRoom(hop === 4 ? 1 : -1);
 
     if (way.spot !== this.spot) { // just put on, or sent to another room
       rig.rotation.y = way.look - Math.PI / 2 - yaw; this.bring(way.spot.at, head); rig.position.y = way.spot.feet;
@@ -193,11 +197,11 @@ class Visit {
       const [fx, fz] = [-Math.sin(yaw), -Math.cos(yaw)];
       news.hang(new THREE.Vector3(head.x + fx * 1.6, head.y - 0.28, head.z + fz * 1.6), eye);
     };
-    const room = way.spot === this.told.current ? this.room : roomAt(all, way.spot), first = !this.until;
-    if (first ? pads.length || this.age > 1 : room && room !== this.room) say([room ? called(room.room) : b.name, ...(room && b.levels.length > 1 ? [b.levels[room.level].name] : []), ...(first ? HELP[!pads.length ? 'pinch' : still ? 'still' : 'sticks'] : [])], first ? 10 : 2.5);
+    const room = way.spot === this.told.current ? this.room : roomAt(all, way.spot), first = !this.until, painted = !!room && imagined(room);
+    if (first ? pads.length || this.age > 1 : room && (room !== this.room || painted !== this.painted)) say([room ? called(room.room) : b.name, ...(room && b.levels.length > 1 ? [b.levels[room.level].name] : []), ...(painted ? ['Imagined look: the walls, doors and windows', 'are from the drawing, the rest is made up.'] : []), ...(first && onLook && pads.length ? ['Squeeze the grip: plain or imagined.', 'Press a stick: the next picture.'] : []), ...(first ? HELP[!pads.length ? 'pinch' : still ? 'still' : 'sticks'] : [])], first ? 10 : painted ? 5 : 2.5);
     if (blind) say(['There is a wall here', 'Take a step back.'], 0.3);
     if (this.age > this.until) news.body.visible = false;
-    this.room = room;
+    this.room = room; this.painted = painted;
     this.gl.domElement.dataset.vr = blind ? 'dark' : 'on'; this.dark.visible = blind; this.dark.position.copy(vec(head));
     tell(way, this.told, this.gl.domElement);
   }

@@ -44,6 +44,9 @@ export function matsOf(c: NonNullable<Building['colors']>, inside = false) {
 export type Mats = ReturnType<typeof matsOf>;
 const matOf = (p: Piece): keyof Mats => p.kind === 'slab' ? 'slab' : p.kind === 'solid' ? (p.of === 'wall' ? 'outside' : 'roof') : p.kind === 'thing' ? p.mat ?? 'wood' : p.kind === 'glass' || p.kind === 'frame' ? p.kind : p.exterior ? 'outside' : 'inside';
 
+/** For the pictures an image model paints over (plates.ts): 1 for the building, 2 for the frames of its windows and 2.5 for the glass in them, 0 for what stands in it. */
+const partOf = (m: keyof Mats) => (m === 'glass' ? 2.5 : m === 'frame' ? 2 : m === 'outside' || m === 'inside' || m === 'slab' || m === 'roof' ? 1 : 0);
+
 /** One piece on its own. */
 export function Solid({ p, mats }: { p: Piece; mats: Mats }) {
   const box = p.kind !== 'slab' && p.kind !== 'solid' && p.size, geo = useMemo(() => (box ? null : shapeOf(p)), [p, box]);
@@ -98,7 +101,7 @@ export function Whole({ parts, mats }: { parts: Piece[]; mats: Mats }) {
     });
   }, [parts]);
   useEffect(() => () => bodies.forEach((x) => x.geo.dispose()), [bodies]);
-  return bodies.map(({ k, mat, geo }) => <mesh key={k} geometry={geo} material={mats[mat]} castShadow={mat !== 'glass'} receiveShadow />);
+  return bodies.map(({ k, mat, geo }) => <mesh key={k} geometry={geo} material={mats[mat]} userData={{ part: partOf(mat) }} castShadow={mat !== 'glass'} receiveShadow />);
 }
 
 /** The building for a file: every piece an object of its own, whatever is on the screen. */

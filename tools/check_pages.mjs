@@ -13,6 +13,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import * as playwright from 'playwright';
 import { floorsOf } from '../lib/edit.ts';
 import { stands, takeOut } from '../lib/furnish.ts';
@@ -24,6 +25,31 @@ const tmp = mkdtempSync(path.join(tmpdir(), 'pages-')), PDF = path.join(tmp, `pa
 const listen = (handler) => new Promise((ok) => { const s = createServer(handler).listen(0, '127.0.0.1', () => ok([s, `http://127.0.0.1:${s.address().port}`])); });
 const sent = []; // what the GPU's stand-in was given
 const stop = [];
+/** A picture in warmer colours, line for line the same: what a painter who keeps to the building sends back. Of a .png as a browser writes it: eight bits a colour, row by row. */
+function warmer(png) {
+  const parts = [], has = {};
+  for (let i = 8; i < png.length;) { const n = png.readUInt32BE(i), t = png.toString('latin1', i + 4, i + 8), d = png.subarray(i + 8, i + 8 + n); if (t === 'IHDR') Object.assign(has, { w: d.readUInt32BE(0), h: d.readUInt32BE(4), k: d[9] === 6 ? 4 : 3 }); if (t === 'IDAT') parts.push(d); i += n + 12; }
+  const { w, h, k } = has, raw = inflateSync(Buffer.concat(parts)), row = w * k, out = Buffer.alloc((row + 1) * h);
+  for (let y = 0; y < h; y++) for (let x = 0, f = raw[y * (row + 1)]; x < row; x++) {
+    const o = y * (row + 1) + 1 + x, a = x < k ? 0 : raw[o - k], b = y ? raw[o - row - 1] : 0, c = x < k || !y ? 0 : raw[o - row - 1 - k], g = a + b - c, [p, q, r] = [Math.abs(g - a), Math.abs(g - b), Math.abs(g - c)];
+    raw[o] += [0, a, b, (a + b) >> 1, p <= q && p <= r ? a : q <= r ? b : c][f];
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < row; x++) { const o = y * (row + 1) + 1 + x; out[o] = raw[o] * [1, 0.85, 0.6, 1][x % k]; }
+  return pngOf(w, h, k, out);
+}
+function pngOf(w, h, k, rows) {
+  const part = (t, d) => { const b = Buffer.alloc(d.length + 12); b.writeUInt32BE(d.length, 0); b.write(t, 4, 'latin1'); d.copy(b, 8); b.writeUInt32BE(crc32(b.subarray(4, d.length + 8)), d.length + 8); return b; }, head = Buffer.alloc(13);
+  head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head[8] = 8; head[9] = k === 4 ? 6 : 2;
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), part('IHDR', head), part('IDAT', deflateSync(rows)), part('IEND', Buffer.alloc(0))]);
+}
+const painted = []; // what the painter's stand-in was asked
+/** It keeps to the building, but for the first try of a room's second picture, and for whoever wants a grey room: then it paints something else altogether. */
+const paint = (q, r) => { const body = []; q.on('data', (d) => body.push(d)); q.on('end', async () => {
+  const f = await new Response(Buffer.concat(body), { headers: { 'Content-Type': q.headers['content-type'] } }).formData(), one = { prompt: f.get('prompt'), seed: Number(f.get('seed')), size: f.get('size') }, own = Buffer.from(await f.get('image').arrayBuffer());
+  painted.push(one);
+  const other = one.seed === 8 || /grey room/.test(one.prompt), made = other ? pngOf(64, 64, 3, Buffer.alloc(193 * 64, 0)) : warmer(own);
+  setTimeout(() => r.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ data: [{ b64_json: made.toString('base64') }] })), 150);
+}); };
 process.on('exit', () => { for (const f of stop) f(); rmSync(tmp, { recursive: true, force: true }); });
 
 async function app() {
@@ -42,8 +68,10 @@ async function app() {
   const ai = await new Promise((ok, no) => { model.stdout.once('data', (d) => ok(String(d).trim())); model.once('exit', () => no(new Error('the stand-in model did not start'))); });
   const [gpu, made] = await listen((q, r) => { const body = []; q.on('data', (d) => body.push(d)); q.on('end', () => { sent.push({ url: q.url, type: q.headers['content-type'], body: Buffer.concat(body) }); }); q.on('end', () => setTimeout(() => r.end(read(q.url === '/picture' ? 'public/samples/mug.jpg' : 'public/samples/mug.glb')), 400)); });
   stop.push(() => gpu.close());
+  const [painter, look] = await listen(paint);
+  stop.push(() => painter.close());
   // set here, so what is in .env.local is not used and nothing can cost money
-  return start(ROOT, { ANTHROPIC_API_KEY: '', NVIDIA_API_KEY: '', HF_TOKEN: '', MODAL_TRELLIS_KEY: 'x', MODAL_TRELLIS_URL: `${made}/model`, MODAL_TRELLIS1_URL: `${made}/model`, MODAL_HUNYUAN_URL: `${made}/model`, MODAL_ZIMAGE_URL: `${made}/picture`,
+  return start(ROOT, { ANTHROPIC_API_KEY: '', NVIDIA_API_KEY: '', HF_TOKEN: '', MODAL_TRELLIS_KEY: 'x', MODAL_TRELLIS_URL: `${made}/model`, MODAL_TRELLIS1_URL: `${made}/model`, MODAL_HUNYUAN_URL: `${made}/model`, MODAL_ZIMAGE_URL: `${made}/picture`, LOOK_URL: look, LOOK_KEY: '',
       DRAWINGS_AT_ONCE: '2', DRAWING_MODELS: ['sort', 'walls', 'furniture'].map((w) => `${w}=${ai}`).join(',') });
 }
 
@@ -71,7 +99,7 @@ async function office() {
   const home = path.join(tmp, 'office'), url = await freePort();
   mkdirSync(home);
   for (const f of ['tools', 'public', 'package.json']) symlinkSync(path.join(ROOT, f), path.join(home, f));
-  await start(home, { ANTHROPIC_API_KEY: '', NVIDIA_API_KEY: '', HF_TOKEN: '', DRAWING_MODELS: '', OIDC_ISSUER: issuer, OIDC_CLIENT_ID: 'shop', OIDC_CLIENT_SECRET: 's', SAML_ENTRY_POINT: '', SAML_CERT: '', MODEL_SHOP_URL: url, MODEL_SHOP_ADMINS: 'ama@office.example' }, url);
+  await start(home, { ANTHROPIC_API_KEY: '', NVIDIA_API_KEY: '', HF_TOKEN: '', DRAWING_MODELS: '', LOOK_URL: '', OIDC_ISSUER: issuer, OIDC_CLIENT_ID: 'shop', OIDC_CLIENT_SECRET: 's', SAML_ENTRY_POINT: '', SAML_CERT: '', MODEL_SHOP_URL: url, MODEL_SHOP_ADMINS: 'ama@office.example' }, url);
   return { idp, url };
 }
 
@@ -459,6 +487,117 @@ const checks = [
       assert.doesNotMatch(ifc, /assumed|CeilingCovering/); // nobody chose a ceiling
     }
   }, { size })),
+  ...['desktop', 'phone'].map((size) => () => check(`a room is painted like a photograph, keeps its walls, is walked in, and is plain again when one likes, ${size}`, async (p, { button, tidy }) => {
+    const clinic = String(read('public/samples/clinic.json')), words = `soft light ${size}`, mine = () => painted.filter((a) => a.prompt.includes(words)), phone = size === 'phone';
+    const open = async () => { await p.goto(`${at}/buildings/`); await p.getByRole('tab', { name: 'Numbers' }).click(); await numbers(p).fill(clinic); await button('Walk').click(); await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '208 WC' }); };
+    await open();
+    await button('Imagined look').click();
+    const panel = p.getByRole('group', { name: 'Imagined look' }), said = panel.getByRole('status'), press = (n) => panel.getByRole('button', { name: n, exact: true }), view = p.locator('.view canvas'), label = p.locator('.imagined');
+    if (STATIC) {
+      await panel.getByText('New rooms are painted by the app on your own computer').waitFor();
+      assert.equal(await press('Paint this room').count(), 0);
+      return tidy('no painter in the public copy', '.view');
+    }
+    await said.getByText(/^4 pictures, about 3 minutes, on this computer. Nothing is sent anywhere.$/).waitFor();
+    assert.equal(await label.count(), 0, 'nothing is called imagined before it is');
+    const warmth = async () => { await p.waitForTimeout(500); const png = (await view.screenshot()).toString('base64'); return p.evaluate(async (d) => { const i = new Image(); i.src = `data:image/png;base64,${d}`; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); const a = g.getImageData(0, 0, c.width, c.height).data; let s = 0; for (let k = 0; k < a.length; k += 4) s += a[k] - a[k + 2]; return s / (a.length / 4); }, png); };
+    const plain = await warmth();
+    await panel.getByRole('textbox', { name: 'In your words' }).fill(words);
+    await press('Paint this room').click();
+    await said.getByText(/again, because something in it was not as in the drawing/).waitFor();
+    await said.getByText(/^208 WC is painted: \d+% of the building's lines are where the drawing has them. Next picture takes you to where each one was taken.$/).waitFor();
+    const asked = mine();
+    assert.deepEqual(asked.map((a) => a.seed), [7, 8, 1008, 9, 10], 'four pictures, one of them twice');
+    for (const a of asked) { assert.equal(a.size, '512x512'); assert.match(a.prompt, /Keep every wall, corner, door, window and opening exactly where it is/); assert.match(a.prompt, /glossy white wall tiles/); assert.match(a.prompt, /There is no (other )?window, no (other )?door and no (other )?furniture/); }
+    await label.getByText('Imagined look.').waitFor();
+    await p.locator('.view canvas[data-painted="1"]').waitFor();
+    const warm = await warmth();
+    assert.ok(warm > plain + 25, `the paint is on the walls: ${plain} before, ${warm} after`);
+    await tidy('a painted room', '.view');
+
+    // plain and back: by the button, by the key, and on the whole screen
+    await press('Plain').click(); await label.waitFor({ state: 'detached' });
+    const again = await warmth();
+    assert.ok(Math.abs(again - plain) < 6, `plain is as it was: ${plain}, then ${again}`);
+    if (!phone) { await view.click({ trial: true }); await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press('i'); } else await press('Imagined').click();
+    await label.waitFor(); await p.locator('.view canvas[data-painted="1"]').waitFor();
+    await button('Full screen').click();
+    const pair = p.locator('.stage').getByRole('group', { name: 'How the rooms look' });
+    await pair.getByRole('button', { name: 'Imagined', pressed: true }).waitFor();
+    await tidy('a painted room on the whole screen', '.stage');
+    await pair.getByRole('button', { name: 'Plain' }).click(); await label.waitFor({ state: 'detached' }); await pair.getByRole('button', { name: 'Imagined' }).click(); await label.waitFor();
+    // round the places where the pictures were taken, and back at the first
+    const stand = async () => `${await view.getAttribute('data-spot')} ${await view.getAttribute('data-look')}`, spots = [];
+    for (let k = 0; k < 5; k++) { if (k === 2 && !phone) { await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press('p'); } else await p.locator('.stage').getByRole('button', { name: 'Next picture' }).first().click(); await p.waitForTimeout(150); spots.push(await stand()); }
+    assert.equal(new Set(spots.slice(0, 4)).size, 4, `four pictures, four places: ${spots.join(' | ')}`); assert.equal(spots[4], spots[0]);
+    assert.ok((await warmth()) > plain + 25, 'the picture itself');
+    await tidy('where a picture was taken', '.stage');
+    await button('Leave full screen').click();
+
+    // the room next door was not painted, and nothing says that it was
+    await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '209 WC' });
+    await label.waitFor({ state: 'detached' });
+
+    // opened again another day it is still there
+    await open();
+    await label.waitFor(); await p.locator('.view canvas[data-painted="1"]').waitFor();
+    const kept = await warmth();
+    assert.ok(kept > plain + 25, `the paint is on the walls again: ${plain} plain, ${warm} painted, ${kept} now`);
+
+    // a painter who does not keep to the building is not shown, and what was there stays
+    await button('Imagined look').click();
+    await panel.getByRole('textbox', { name: 'In your words' }).fill(`${words}, a grey room`);
+    await press('Paint this room again').click();
+    await panel.getByRole('alert').getByText('None of the pictures of 208 WC kept to the building, so it stays as it was.').waitFor();
+    assert.equal(mine().length, asked.length + 12, 'three tries for each of four pictures');
+
+    // another floor in it, and the picture is of a room that is no more
+    await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '208 WC' }); await label.waitFor();
+    await button('Surfaces').click();
+    await p.getByRole('group', { name: /^Surfaces of / }).getByRole('combobox', { name: 'Floor' }).selectOption({ label: 'Oak boards' });
+    await label.waitFor({ state: 'detached' });
+    assert.equal(await view.getAttribute('data-painted'), '0');
+  }, { size, still: false })),
+  ...(STATIC ? [] : [() => check('a painted room is seen plain and imagined with a controller, and with a headset on', async (p, { button }) => {
+    await p.addInitScript(() => { window.pads = [null]; navigator.getGamepads = () => window.pads; });
+    await p.addInitScript(String(read('node_modules/iwer/build/iwer.min.js')));
+    await p.addInitScript(() => { window.vr = new IWER.XRDevice(IWER.metaQuest3); window.vr.installRuntime({ forceInstall: true }); });
+    await p.goto(`${at}/buildings/`);
+    await p.getByRole('tab', { name: 'Numbers' }).click();
+    await numbers(p).fill(String(read('public/samples/clinic.json')));
+    await button('Walk').click();
+    await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: '209 WC' });
+    await button('Imagined look').click();
+    await button('Paint this room').click();
+    await p.getByText(/^209 WC is painted: /).waitFor();
+    const coat = (n) => p.locator(`canvas[data-spot][data-painted="${n}"]`).waitFor();
+    await coat(1);
+
+    // Y, or the triangle
+    const hold = (on) => p.evaluate((on) => { window.pads[0] = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: on === i })) }; }, on);
+    await hold(null); await p.evaluate(() => window.dispatchEvent(new Event('gamepadconnected')));
+    await p.getByText('Y or triangle shows the rooms plain or imagined.').waitFor();
+    await hold(3); await coat(0); await p.waitForTimeout(300); await coat(0); // held down it counts once
+    await hold(null); await p.waitForTimeout(200); await hold(3); await coat(1); await hold(null);
+    // X, or the square: to where a picture was taken
+    const where = () => p.locator('canvas[data-spot]').evaluate((c) => `${c.dataset.spot} ${c.dataset.look}`), moved = (from) => p.waitForFunction((from) => { const c = document.querySelector('canvas[data-spot]'); return `${c.dataset.spot} ${c.dataset.look}` !== from; }, from);
+    let from = await where(); await hold(2); await moved(from); await hold(null);
+    await p.evaluate(() => { window.pads[0] = null; window.dispatchEvent(new Event('gamepaddisconnected')); });
+
+    // the grip, with the headset on
+    const squeeze = async (v, what = 'squeeze') => { await p.evaluate(([v, what]) => window.vr.controllers.right.updateButtonValue(what, v), [v, what]); await p.evaluate(() => new Promise((ok) => { let k = 3; const next = () => (k-- > 0 ? window.vr.activeSession.requestAnimationFrame(next) : ok()); next(); })); };
+    await button('Enter VR').click();
+    await p.locator('canvas[data-vr="on"]').waitFor();
+    await coat(1);
+    await squeeze(1); await coat(0); await squeeze(0); await coat(0);
+    await squeeze(1); await coat(1); await squeeze(0);
+    from = await where(); await squeeze(1, 'thumbstick'); await moved(from); await squeeze(0, 'thumbstick'); // a stick pressed in: the next picture
+    const spot = await p.locator('canvas[data-spot]').getAttribute('data-spot');
+    await p.evaluate(() => window.vr.activeSession.end());
+    await p.locator('canvas[data-vr="on"]').waitFor({ state: 'detached' });
+    await coat(1);
+    assert.equal(await p.locator('canvas[data-spot]').getAttribute('data-spot'), spot, 'nobody was moved by it');
+  }, { still: false })]),
   ...['desktop', 'phone'].map((size) => () => check(`a room is furnished: put in, turned, moved and taken out, from inside and on the plan, with a model of one's own, ${size}`, async (p, { button, tidy, download }) => {
     const clinic = String(read('public/samples/clinic.json')), had = JSON.parse(clinic).levels[1].fixtures.length, phone = size === 'phone';
     const open = async (page, text) => { await page.goto(`${at}/buildings/`); await page.getByRole('tab', { name: 'Numbers' }).click(); await numbers(page).fill(text); };

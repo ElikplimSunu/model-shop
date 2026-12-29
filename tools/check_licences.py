@@ -105,11 +105,11 @@ def main():
     for f in (f for group in ('reader', 'dxf') for f in json.loads((ROOT / 'tools/in_browser/files.json').read_text())[group]):
         name = re.split(r'[-.]', f['url'].split('/')[-1])[0]
         need[f'the reader in the browser: {name}'] = 'pyodide' if name == 'python_stdlib' else name
-    for f in sorted(ROOT.glob('*_modal.py')):
+    for f in [*sorted(ROOT.glob('*_modal.py')), ROOT / 'tools/paint_here.py']:
         text = f.read_text()
         for repo in re.findall(r'github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?(?=[\s"@/])', text):
             need[f'{f.name}: {repo}'] = {'Dao-AILab/flash-attention': 'flash_attn'}.get(repo, repo)
-        for model in re.findall(r'(?:from_pretrained|snapshot_download|hf_hub_download)\(\s*"([\w.-]+/[\w.-]+)"', text) + re.findall(r'^\w+\s*=\s*"([\w.-]+/[\w.-]+)"', text, re.M):
+        for model in re.findall(r'(?:from_pretrained|snapshot_download|hf_hub_download)\(\s*"([\w.-]+/[\w.-]+)"', text) + re.findall(r'^\w+(?:, \w+)*\s*=\s*"([\w.-]+/[\w.-]+)"', text, re.M):
             need[f'{f.name}: {model}'] = model
         for call in ast.walk(ast.parse(text)):
             if isinstance(call, ast.Call) and getattr(call.func, 'attr', '') == 'pip_install':

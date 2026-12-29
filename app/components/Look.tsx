@@ -1,0 +1,200 @@
+'use client';
+
+import { useThree } from '@react-three/fiber';
+import { type RefObject, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { retone, toneOf, type Tone } from '@/lib/blend';
+import type { Building } from '@/lib/building';
+import { called } from '@/lib/find';
+import { floorsOf } from '@/lib/edit';
+import { HALF, promptFor, rayOf, stampOf, STYLES, viewsOf, type From, type Style } from '@/lib/imagine';
+import { judge, lightOf, linesOf, past } from '@/lib/look';
+import { STATIC } from '@/lib/site';
+import { roomAt, type Spot, type Stand } from '@/lib/walk';
+import { coatOf, ROUND, type Coat, type Sheet } from './coat';
+import { takePlates, type Plate } from './plates';
+import { all as kept, drop, keep } from './shelf';
+import { useHere, type Way } from './Walk';
+
+// The imagined look: a room painted like a photograph by an image model, and laid on the walls, the floor and the furniture where the drawing
+// has them, so that one walks about in it as before. The model may paint, it may not build: every picture is measured (lib/look.ts), and one
+// in which a wall moved or a door was made up is painted again, and after a few tries left out.
+
+/** A room as it was painted: its pictures and where each was taken from. `plain`: how many sides stayed plain because the painter would not leave the building alone. */
+export type Painted = { stamp: string; room: string; style: Style; words: string; at: number; plain: number; sheets: { from: From; picture: Blob; kept: number; /** How light and warm its walls are. */ tone: Tone | null }[] };
+type Offer = { ready: false } | { ready: true; here: boolean; px: number; dollars: number };
+type Job = { room: string; done: number; of: number; rooms: number; again: boolean; since: number };
+type Hands = { /** `bare`: without any paint. */ take: (all: From[], px: number, bare?: boolean) => Plate[] };
+
+const PX = 768; // points across, of a picture that is painted and measured
+const TRIES = 3, KEEP = 200; // pictures asked for before a side stays plain, and rooms that a browser keeps
+const base64 = (c: HTMLCanvasElement) => c.toDataURL('image/png').split(',')[1];
+const small = (c: HTMLCanvasElement, px: number) => { const s = document.createElement('canvas'); s.width = s.height = px; const g = s.getContext('2d')!; g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, px, px); return s; };
+const blobOf = (c: HTMLCanvasElement) => new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('This browser could not keep the picture.'))), 'image/webp', 0.9));
+const pictureOf = async (from: string | Blob) => { const im = new Image(), url = typeof from === 'string' ? from : URL.createObjectURL(from); try { im.src = url; await im.decode(); return im; } finally { if (typeof from !== 'string') URL.revokeObjectURL(url); } };
+
+export type Looks = ReturnType<typeof useLook>;
+const NONE: Stand[] = [];
+/** The painted rooms of a building, and what is needed to paint more. `all`: its rooms, while somebody walks in it; `stays`: its drawing must not leave this computer, so only a painter on it will do. */
+export function useLook(b: Building, all: Stand[] = NONE, stays = false) {
+  const walk = all.length > 0;
+  const [offer, setOffer] = useState<Offer | null>(null), [painted, setPainted] = useState<ReadonlyMap<string, Painted>>(new Map()), [shown, setShown] = useState(true);
+  const [style, setStyle] = useState<Style>('plain'), [words, setWords] = useState(''), [job, setJob] = useState<Job | null>(null), [wrong, setWrong] = useState('');
+  const barred = stays && !!offer?.ready && !offer.here;
+  const hands = useRef<Hands | null>(null), stopper = useRef<AbortController | null>(null), now = useRef(b);
+  useEffect(() => { now.current = b; }, [b]);
+  useEffect(() => { // what this browser kept
+    if (!walk) return;
+    let gone = false;
+    kept<Painted>('looks').then((all) => { if (!gone && all.length) setPainted((was) => new Map([...all.map((p) => [p.stamp, p] as const), ...was])); });
+    return () => { gone = true; };
+  }, [walk]);
+  useEffect(() => { // and who there is to paint more
+    if (!walk || offer) return;
+    let gone = false;
+    (STATIC ? Promise.resolve({ ready: false } as Offer) : fetch('/api/look').then((r) => r.json() as Promise<Offer>).catch((): Offer => ({ ready: false }))).then((o) => { if (!gone) setOffer(o); });
+    return () => { gone = true; };
+  }, [walk, offer]);
+  useEffect(() => () => stopper.current?.abort(), []);
+
+  const put = useCallback((p: Painted) => setPainted((was) => new Map(was).set(p.stamp, p)), []);
+  /** Paint one room, picture by picture. Each new picture is taken with the ones before it already on the walls, so that the painter carries on with what it began. */
+  const one = async (s: Stand, rooms: number, stop: AbortSignal) => {
+    const building = now.current, stamp = stampOf(building, s.level, s.room), { views } = viewsOf(building, s.level, s.room), name = called(s.room), px = offer?.ready ? offer.px : 512;
+    const before = painted.get(stamp);
+    let whole = false, done: Painted = { stamp, room: name, style, words, at: Date.now(), plain: 0, sheets: [] };
+    setPainted((was) => { const next = new Map(was); next.delete(stamp); return next; });
+    try {
+      for (const [i, from] of views.entries()) {
+        for (let k = 0; !k || (!hands.current && k < 100); k++) await new Promise((ok) => setTimeout(ok, 60)); // the picture before this one is on the walls by now; and a building that is still going up is waited for
+        const [plate] = hands.current?.take([from], PX) ?? [], [bare] = hands.current?.take([from], PX, true) ?? [];
+        if (!plate || !bare) throw new Error('The view was closed.');
+        const g = plate.picture.getContext('2d', { willReadFrequently: true })!, ours = lightOf(g.getImageData(0, 0, PX, PX).data), lines = linesOf(past(plate.shape, PX, from.at, rayOf(from, PX), s.room.outline, ROUND), PX, HALF, ours), image = base64(small(plate.picture, px));
+        let good = false;
+        for (let n = 0; n < TRIES && !good; n++) {
+          setJob({ room: name, done: i, of: views.length, rooms, again: n > 0, since: Date.now() });
+          const prompt = `${promptFor(building, s.level, s.room, from, style, words)}${n ? ' Follow the lines of the render to the point: walls, corners and frames are not to move, and nothing is to be added.' : ''}`;
+          const res = await fetch('/api/look', { method: 'POST', signal: stop, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image, prompt, seed: 7 + n * 1000 + i }) }), said = await res.json().catch(() => null);
+          if (!res.ok || !said?.image) throw new Error(said?.error ?? `The painter answered ${res.status}.`);
+          g.drawImage(await pictureOf(`data:image/png;base64,${said.image}`), 0, 0, PX, PX);
+          const verdict = judge(plate.shape, lines, ours, g.getImageData(0, 0, PX, PX).data, PX, HALF);
+          if (!verdict.good) continue;
+          good = true;
+          // every picture in the same daylight: that of the style, or, asked for in somebody's own words, that of the first one
+          const tone = toneOf(plate.shape, verdict.rgba, bare.picture.getContext('2d')!.getImageData(0, 0, PX, PX).data), like = words.trim() ? [...done.sheets, ...[...painted.values()].flatMap((p) => (p.style === style && p.words === words ? p.sheets : []))].find((x) => x.tone)?.tone : STYLES[style].tone;
+          const lit = tone && like ? retone(verdict.rgba, tone, like) : tone?.tone ?? null;
+          g.putImageData(new ImageData(verdict.rgba, PX, PX), 0, 0);
+          done = { ...done, sheets: [...done.sheets, { from, picture: await blobOf(plate.picture), kept: verdict.kept, tone: lit }] };
+        }
+        if (!good) done = { ...done, plain: done.plain + 1 };
+        if (stampOf(now.current, s.level, s.room) !== stamp) throw new Error(`${name} was changed while it was being painted.`);
+        put(done);
+      }
+      whole = done.sheets.length > 0;
+    } finally { // stopped half way, a room that was painted before is as it was, and in one that was not, what is done stays
+      if (before && !whole) put(before); else if (done.sheets.length) await keep('looks', stamp, done);
+    }
+    if (!whole) setWrong((was) => `${was} None of the pictures of ${name} kept to the building, so it stays as it was. Try again, or in other words.`.trim());
+    const old = await kept<Painted>('looks');
+    for (const p of old.sort((x, y) => y.at - x.at).slice(KEEP)) await drop('looks', p.stamp);
+  };
+  /** Paint these rooms, one after another. */
+  const paint = async (some: Stand[]) => {
+    if (stopper.current || barred) return;
+    const stop = stopper.current = new AbortController();
+    setWrong(''); setShown(true);
+    try { for (const [i, s] of some.entries()) await one(s, some.length - i, stop.signal); } catch (e) { if (!stop.signal.aborted) setWrong(e instanceof Error ? e.message : 'It could not be painted.'); }
+    stopper.current = null; setJob(null);
+  };
+  const stamps = useMemo(() => new Map(all.map((s) => [s, stampOf(b, s.level, s.room)] as const)), [all, b]);
+  const of = useCallback((s: Stand) => { const p = painted.get(stamps.get(s) ?? ''); return p?.sheets.length ? p : undefined; }, [painted, stamps]);
+  /** Where the pictures of a room were taken, for who wants to stand there: nowhere else is it seen just as it was painted. */
+  const seats = (s: Stand): Stand[] => (shown ? of(s)?.sheets ?? [] : []).map(({ from }) => ({ ...s, at: from.at, look: from.look }));
+  const flip = useCallback(() => setShown((was) => !was), []), any = all.some(of);
+  return { of, seats, flip: any ? flip : undefined, offer, barred, shown, setShown, style, setStyle, words, setWords, job, wrong, paint, stop: () => stopper.current?.abort(), hands };
+}
+
+const NEAR = 10; // rooms that have their paint on at once: a graphics card holds about six megabytes for each, and the pictures themselves of the one that one is in
+
+/** In the 3D view, once the whole building stands: takes the pictures, and puts the painted ones on the walls of the rooms round about. `parts` is what the walls are made of, so that they are laid anew when that changes. */
+export function Coats({ b, look, all, wayRef, parts }: { b: Building; look: Looks; all: Stand[]; wayRef: RefObject<Way>; parts: unknown }) {
+  const get = useThree((s) => s.get), { hands, of, shown } = look, here = useHere(wayRef, (s: Spot) => roomAt(all, s));
+  const on = useRef(new Map<string, { of: Painted; parts: unknown } & Coat>()), inn = here ? of(here)?.stamp : undefined, room = useRef(inn);
+  const photos = useCallback(() => { for (const [k, c] of on.current) c.photos(k === room.current); }, []);
+  useEffect(() => { room.current = inn; photos(); get().invalidate(); }, [inn, photos, get]);
+  useImperativeHandle(hands, () => ({ take: (from, px, bare) => { const { gl, scene } = get(), coats = [...on.current.values()]; coats.forEach((c) => c.photos(false)); const got = takePlates(gl, scene, from, px, bare ? coats.map((c) => c.coat) : []); photos(); return got; } }), [get, photos]);
+  const near = useMemo(() => {
+    if (!here || !shown) return [];
+    const far = (s: Stand) => Math.hypot(s.at[0] - here.at[0], s.at[1] - here.at[1]);
+    return all.flatMap((s) => { const p = s.level === here.level && of(s); return p ? [{ s, p }] : []; }).sort((x, y) => far(x.s) - far(y.s)).slice(0, NEAR);
+  }, [all, of, here, shown]);
+  useEffect(() => {
+    const { scene, gl, invalidate } = get(), had = on.current;
+    let gone = false;
+    const off = (k: string) => { const c = had.get(k); if (c) { scene.remove(c.coat); c.dispose(); had.delete(k); } };
+    for (const [k, c] of had) if (c.parts !== parts || !near.some((r) => r.p.stamp === k)) off(k);
+    const say = () => { gl.domElement.dataset.painted = String(had.size); invalidate(); }; // how many rooms have their paint on
+    say();
+    (async () => {
+      for (const { s, p } of near) {
+        if (had.get(p.stamp)?.of === p) continue;
+        const pictures = await Promise.all(p.sheets.map((x) => pictureOf(x.picture)));
+        await new Promise((ok) => requestAnimationFrame(ok)); // one room a picture, so that nobody who walks feels it
+        if (gone) return;
+        const shapes = takePlates(gl, scene, p.sheets.map((x) => x.from), PX, [...had.values()].map((c) => c.coat)), sheets: Sheet[] = p.sheets.map((x, i) => ({ from: x.from, picture: pictures[i], ours: shapes[i].picture, shape: past(shapes[i].shape, PX, x.from.at, rayOf(x.from, PX), s.room.outline, ROUND) }));
+        const made = coatOf(gl, scene, s.room, floorsOf(b)[s.level], b.levels[s.level].height, sheets, PX);
+        off(p.stamp);
+        scene.add(made.coat); had.set(p.stamp, { of: p, parts, ...made });
+        photos(); say();
+      }
+    })();
+    return () => { gone = true; };
+  }, [near, parts, b, get, photos]);
+  useEffect(() => { const had = on.current, { scene, gl } = get(); return () => { for (const c of had.values()) { scene.remove(c.coat); c.dispose(); } had.clear(); delete gl.domElement.dataset.painted; }; }, [get]);
+  return null;
+}
+
+/** What is said on the view while a painted room is seen, so that nobody takes it for a photograph of the building. */
+export function Imagined({ look, all, wayRef }: { look: Looks; all: Stand[]; wayRef: RefObject<Way> }) {
+  const here = useHere(wayRef, (s: Spot) => roomAt(all, s)), p = here && look.shown && look.of(here);
+  return p ? <p className="imagined"><b>Imagined look.</b> <span>Walls, doors, windows and the places of the furniture are from the drawing. The rest is made up.</span></p> : null;
+}
+
+/** Plain or imagined, once there is something to choose between. */
+export function LookSwitch({ look: { flip, shown, setShown }, onNext }: { look: Looks; onNext?: () => void }) {
+  return flip ? <>
+    <span className="pair" role="group" aria-label="How the rooms look">
+      <button type="button" aria-pressed={!shown} onClick={() => setShown(false)}>Plain</button>
+      <button type="button" aria-pressed={shown} onClick={() => setShown(true)}>Imagined</button>
+    </span>
+    {onNext && <button type="button" title="Stand where the next picture of this room was taken: from there it looks just as it was painted. The P key does the same." onClick={onNext}>Next picture</button>}
+  </> : null;
+}
+
+const minutes = (s: number) => (s < 90 ? 'about a minute' : `about ${Math.round(s / 60)} minutes`);
+/** The panel: choose a style, have the room or the floor painted, and see it plain again. */
+export function LookPanel({ b, look, all, wayRef, onNext }: { b: Building; look: Looks; all: Stand[]; wayRef: RefObject<Way>; onNext: () => void }) {
+  const { offer, barred, of, style, setStyle, words, setWords, job, wrong, paint, stop } = look, here = useHere(wayRef, (s: Spot) => roomAt(all, s));
+  const p = here ? of(here) : undefined, same = (s: Stand) => { const q = of(s); return q?.style === style && q.words === words; }, floor = here ? all.filter((s) => s.level === here.level && !same(s)) : [];
+  const pictures = useMemo(() => (here ? viewsOf(b, here.level, here.room).views.length : 0), [b, here]);
+  if (!offer) return <p className="viewbar">Looking for a painter…</p>;
+  const each = offer.ready && offer.here ? 50 : 6;
+  return (
+    <div className="viewbar look" role="group" aria-label="Imagined look">
+      <LookSwitch look={look} onNext={p && look.shown ? onNext : undefined} />
+      {offer.ready && !barred ? <>
+        <label className="field">Style<select value={style} disabled={!!job} onChange={(e) => setStyle(e.target.value as Style)}>{Object.entries(STYLES).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</select></label>
+        <label className="field words">In your words<input type="text" value={words} maxLength={200} disabled={!!job} placeholder="for example: children's ward, soft colours" onChange={(e) => setWords(e.target.value)} /></label>
+        {job ? <button type="button" onClick={stop}>Stop</button> : <>
+          <button type="button" disabled={!here} onClick={() => paint([here!])}>{p ? 'Paint this room again' : 'Paint this room'}</button>
+          {floor.some((s) => s !== here) && <button type="button" title="One room after another, those that are painted in this style already left out. Stop it whenever you like: what is done stays." onClick={() => paint(floor.sort((x, y) => +(y === here) - +(x === here)))}>Paint the whole floor</button>}
+        </>}
+        <p role="status">{job ? `Painting ${job.room}: picture ${job.done + 1} of ${job.of}${job.again ? ', again, because something in it was not as in the drawing' : ''}${job.rooms > 1 ? `, and ${job.rooms - 1} more ${job.rooms === 2 ? 'room' : 'rooms'}` : ''}. You can walk on meanwhile.`
+          : !here ? 'Go into a room to have it painted.'
+            : p?.plain ? `${p.plain === 1 ? 'One picture' : `${p.plain} pictures`} of this room did not keep to the building and ${p.plain === 1 ? 'was' : 'were'} left out. Next picture takes you to where the others were taken.`
+              : p ? `${called(here.room)} is painted: ${Math.round((p.sheets.reduce((s, x) => s + x.kept, 0) / p.sheets.length) * 100)}% of the building's lines are where the drawing has them. Next picture takes you to where each one was taken.`
+                : `${pictures} pictures, ${minutes(pictures * each)}${offer.here ? ', on this computer. Nothing is sent anywhere.' : `, up to $${(pictures * offer.dollars).toFixed(2)} on the rented graphics card.`}`}</p>
+      </> : <p>{barred ? 'This drawing must not leave this computer, and the painter that is set up is a rented graphics card. One on this computer may do it: the README says how to start it, under "A realistic look".' : STATIC ? 'New rooms are painted by the app on your own computer; this public copy has nothing to paint with.' : 'No painter is set up yet. The README says how to start one on this computer, under "A realistic look".'}</p>}
+      {wrong && <p role="alert">{wrong}</p>}
+    </div>
+  );
+}

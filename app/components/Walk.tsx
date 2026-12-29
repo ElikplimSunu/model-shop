@@ -83,7 +83,7 @@ export function tell(w: Way, told: RefObject<Spot | null>, view: HTMLElement) {
 }
 
 /** Moves the camera. Lives inside the canvas while someone walks, and puts the view back when they stop. A click hands it the mouse, unless clicks mean something else: all of them (`busy`), or this one (`use` says so; it is told where, or null for the middle of the view). */
-export function Walker({ wayRef, place, still, busy, use, onRoom, onOut, onFull }: { wayRef: RefObject<Way>; place: Place; still: boolean; busy: boolean; use?: RefObject<((at: Point | null, finger: boolean) => boolean) | null>; onRoom: (by: number) => void; onOut: () => void; onFull: () => void }) {
+export function Walker({ wayRef, place, still, busy, use, onRoom, onOut, onFull, onLook, onNext }: { wayRef: RefObject<Way>; place: Place; still: boolean; busy: boolean; use?: RefObject<((at: Point | null, finger: boolean) => boolean) | null>; onRoom: (by: number) => void; onOut: () => void; onFull: () => void; onLook?: () => void; /** To where the next picture of the room was taken. */ onNext?: () => void }) {
   const get = useThree((s) => s.get), eye = useRef<number | null>(null), told = useRef<Spot | null>(null), down = useRef(new Set<number>());
 
   useEffect(() => {
@@ -102,6 +102,8 @@ export function Walker({ wayRef, place, still, busy, use, onRoom, onOut, onFull 
     const press1 = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
       if (e.code === 'KeyF' && !e.repeat) onFull();
+      if (e.code === 'KeyI' && !e.repeat) onLook?.();
+      if (e.code === 'KeyP' && !e.repeat) onNext?.();
       const go = KEYS[e.code];
       if (!go) return;
       e.preventDefault(); // the arrows would scroll the page
@@ -112,7 +114,7 @@ export function Walker({ wayRef, place, still, busy, use, onRoom, onOut, onFull 
     const drop = () => wayRef.current.held.clear(); // a key let go in another window is never heard of
     window.addEventListener('keydown', press1); window.addEventListener('keyup', up); window.addEventListener('blur', drop);
     return () => { window.removeEventListener('keydown', press1); window.removeEventListener('keyup', up); window.removeEventListener('blur', drop); };
-  }, [wayRef, place, still, onFull]);
+  }, [wayRef, place, still, onFull, onLook, onNext]);
 
   useEffect(() => {
     const el = get().gl.domElement, mine = () => document.pointerLockElement === el;
@@ -147,6 +149,8 @@ export function Walker({ wayRef, place, still, busy, use, onRoom, onOut, onFull 
     if (fresh.includes(BUTTON.next)) onRoom(1);
     if (fresh.includes(BUTTON.last)) onRoom(-1);
     if (fresh.includes(BUTTON.back)) onOut();
+    if (fresh.includes(BUTTON.look)) onLook?.();
+    if (fresh.includes(BUTTON.picture)) onNext?.();
     if (still && fresh.includes(BUTTON.left)) press(w, place, 'turnLeft', true);
     if (still && fresh.includes(BUTTON.right)) press(w, place, 'turnRight', true);
     const [px, py] = stick(pad?.axes[0], pad?.axes[1]), [lx, ly] = stick(pad?.axes[2], pad?.axes[3]);
@@ -211,7 +215,7 @@ export function InRoom({ all, wayRef, children }: { all: Stand[]; wayRef: RefObj
 }
 
 /** Which room one is in, and how to go about with what is at hand. `clicks`: a click on the view gives it the mouse. */
-export function Where({ b, all, wayRef, still, brief, clicks, capture }: { b: Building; all: Stand[]; wayRef: RefObject<Way>; still: boolean; brief: boolean; clicks: boolean; capture: (at: Point) => string | undefined }) {
+export function Where({ b, all, wayRef, still, brief, clicks, painted, capture }: { b: Building; all: Stand[]; wayRef: RefObject<Way>; still: boolean; brief: boolean; clicks: boolean; painted: boolean; capture: (at: Point) => string | undefined }) {
   const name = useHere(wayRef, (spot) => { const s = roomAt(all, spot), c = !s && capture(spot.at); return s ? `${called(s.room)}, ${b.levels[s.level].name}` : c ? `In ${c}` : 'Between rooms'; });
   const mouse = useMouse(), pad = useController(), finger = useFinger();
   return (
@@ -220,7 +224,7 @@ export function Where({ b, all, wayRef, still, brief, clicks, capture }: { b: Bu
         : mouse ? 'Look with the mouse, walk with W A S D, hurry with Shift. Esc gives the mouse back.'
         : pad ? 'Controller: the left stick walks, the right one looks, the shoulder buttons go from room to room.'
         : finger ? 'Hold the arrows on the view to walk. Drag to look round.'
-        : `Walk with the arrow keys or W A S D. ${clicks && 'requestPointerLock' in document.documentElement ? 'Click the view to look with the mouse, or drag it.' : 'Drag to look round.'}`}</span>}
+        : `Walk with the arrow keys or W A S D. ${clicks && 'requestPointerLock' in document.documentElement ? 'Click the view to look with the mouse, or drag it.' : 'Drag to look round.'}`}{painted && (pad ? ' Y or triangle shows the rooms plain or imagined, X or square goes to the next picture.' : !finger && ' I shows the rooms plain or imagined, P goes to the next picture.')}</span>}
     </p>
   );
 }

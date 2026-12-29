@@ -1,7 +1,7 @@
 // What a game controller says, in the layout browsers call "standard" (an Xbox, PlayStation or Switch Pro controller and most others).
 import type { Point } from './building.ts';
 
-export const BUTTON = { back: 1, last: 4, next: 5, fast: 7, stick: 10, up: 12, down: 13, left: 14, right: 15 }; // B or circle, the shoulders, the right trigger, the left stick pressed, and the cross
+export const BUTTON = { back: 1, picture: 2, look: 3, last: 4, next: 5, fast: 7, stick: 10, up: 12, down: 13, left: 14, right: 15 }; // B or circle, X or square, Y or triangle, the shoulders, the right trigger, the left stick pressed, and the cross
 
 const SLACK = 0.15; // a stick at rest is seldom quite in the middle
 

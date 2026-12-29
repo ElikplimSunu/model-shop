@@ -8,7 +8,7 @@ import { people, type Me } from './people';
 
 const MOST = 15, SORT = 4; // dollars: for a whole drawing, as before; for finding its floor plans, before anyone knows how many floors there are
 /** What a GPU job counts for, in dollars. They run for minutes on a machine paid by the second, so this is a round amount and not a measurement. */
-export const JOB = { trellis2: 0.2, high: 0.4, trellis1: 0.1, hunyuan: 0.2, zimage: 0.15 };
+export const JOB = { trellis2: 0.2, high: 0.4, trellis1: 0.1, hunyuan: 0.2, zimage: 0.15, look: 0.03 };
 
 const payer = (id: string) => `${PERSON}${id}`;
 const money = (n: number) => `$${n.toFixed(2)}`;

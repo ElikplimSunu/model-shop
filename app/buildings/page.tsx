@@ -237,7 +237,7 @@ export default function Buildings() {
         </aside>
 
         <BuildingViewer ref={hands} key={view} real={{ all: held, model, tape, setTape }} b={good} roof={roof} setRoof={setRoof} hidden={hidden} setHidden={setHidden}
-          without={without} schema={schema} codes={codes} comparing={found && { changes: found.changes, on: change === null ? undefined : found.changes[change], ...(scan && real && typeof real === 'object' && { dots: real.dots, level: scan.level }) }}
+          without={without} schema={schema} codes={codes} stays={kept} comparing={found && { changes: found.changes, on: change === null ? undefined : found.changes[change], ...(scan && real && typeof real === 'object' && { dots: real.dots, level: scan.level }) }}
           rule={rule} plan={floor} setPlan={(n) => { setPlan(n); if (n !== picked?.level) setPicked(null); }} picked={picked} setPicked={(p) => { setPicked(p); if (p) setPart(null); }}
           onChange={(b) => { if (checks) fix(b); else { setPast((p) => [...p, { text, good }]); edit(pretty(b)); } }} undo={past.length ? undoFix : null}
           reading={!checks ? null : {

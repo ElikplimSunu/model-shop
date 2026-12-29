@@ -6,7 +6,7 @@ import { holds, roomsOf, type Room } from './rooms.ts';
 import { floorAt, free, over, STEP, walk, type Box, type Place, type Spot, type Stand } from './walk.ts';
 
 export type Eye = { at: Point; up: number; look: number; tilt: number }; // radians: anticlockwise from the plan's right, and up from level
-type Sight = Box & { level: number; part?: Part; thing?: string };
+export type Sight = Box & { level: number; part?: Part; thing?: string; i?: number }; // i: which of the floor's things it is a part of
 /** What someone sees in the middle of their view: its name, its sizes, and whether the reading of it was in doubt. */
 export type Seen = { name: string; size: string; doubt: boolean; level: number; part?: Part; far: number };
 
@@ -38,9 +38,9 @@ export function sightsOf(b: Building): Sight[] {
       along(pointOn(w, o.at), pointOn(w, o.at + o.width), (w.thickness ?? b.wallThickness) / 2 + 0.02, [z, z + o.height], { part });
       if (!z) for (const { hinge, tip } of leavesOf(w, o, b.wallThickness)) along(hinge, tip, 0.04, [0, o.height], { part });
     });
-    for (const f of lv.fixtures ?? []) {
+    for (const [i, f] of (lv.fixtures ?? []).entries()) {
       const r = ((f.rot ?? 0) * Math.PI) / 180, [c, s] = [Math.cos(r), Math.sin(r)], name = thingName(f);
-      for (const [x0, x1, y0, y1, z0, z1] of partsOf(f)) { const [x, y] = [(x0 + x1) / 2, (y0 + y1) / 2]; out.push({ c: [f.at[0] + x * c - y * s, f.at[1] + x * s + y * c], u: [c, s], half: [(x1 - x0) / 2, (y1 - y0) / 2], low: low + z0, top: low + z1, level, thing: `${name}|${m(f.size[0])} by ${m(f.size[1])}` }); }
+      for (const [x0, x1, y0, y1, z0, z1] of partsOf(f)) { const [x, y] = [(x0 + x1) / 2, (y0 + y1) / 2]; out.push({ c: [f.at[0] + x * c - y * s, f.at[1] + x * s + y * c], u: [c, s], half: [(x1 - x0) / 2, (y1 - y0) / 2], low: low + z0, top: low + z1, level, i, thing: `${name}|${m(f.size[0])} by ${m(f.size[1])}` }); }
     }
     return out;
   });
