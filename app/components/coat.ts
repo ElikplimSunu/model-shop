@@ -113,7 +113,7 @@ const PHOTO = /* glsl */ `
     gl_FragColor = vec4(sum / all, min(1.0, all));
   }`;
 
-export type Coat = { coat: THREE.Object3D; /** The pictures themselves, a part of it. */ photo: THREE.Object3D; /** Whether the pictures themselves are there for who stands where they were taken: only in the room one is in, since they are large. */ photos: (on: boolean) => void; dispose: () => void };
+export type Coat = { coat: THREE.Object3D; /** The pictures themselves, a part of it. */ photo: THREE.Object3D; /** Whether the pictures themselves are there for who stands where they were taken: only in the room one is in, since they are large. */ photos: (on: boolean) => void; /** Kept, but not seen, while somebody looks at the plain rooms. */ show: (on: boolean) => void; dispose: () => void };
 /** Reads the pictures on to the sheet, one at a time. Kept from room to room: making it ready for the graphics card takes as long as using it. */
 let baker: THREE.ShaderMaterial | null = null;
 const bakerOf = () => (baker ??= new THREE.ShaderMaterial({
@@ -227,5 +227,5 @@ export async function coatOf(job: Job): Promise<Coat | null> {
       u.paint.value = t;
     }
   };
-  return { coat, photo, photos, dispose: () => { photos(false); geo.dispose(); map.dispose(); plan.map.dispose(); for (const m of coat.children as THREE.Mesh[]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } } };
+  return { coat, photo, photos, show: (on) => { coat.visible = on; }, dispose: () => { photos(false); geo.dispose(); map.dispose(); plan.map.dispose(); for (const m of coat.children as THREE.Mesh[]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } } };
 }

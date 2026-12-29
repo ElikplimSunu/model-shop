@@ -553,17 +553,19 @@ const checks = [
     await tidy('a painted room', '.view');
 
     // plain and back: by the button, by the key, and on the whole screen
+    let worked = 0; p.on('worker', () => { worked++; });
     await press('Plain').click(); await label.waitFor({ state: 'detached' });
     for (const label of ['209 WC', '208 WC']) await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label }); // once it was painted, one was taken to where its first picture is from
     const again = await warmth();
     assert.ok(Math.abs(again - plain) < 6, `plain is as it was: ${plain}, then ${again}`);
     if (!phone) { await view.click({ trial: true }); await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press('i'); } else await press('Imagined').click();
     await label.waitFor(); await p.locator('.view canvas[data-painted="1"]').waitFor();
+    assert.equal(worked, 0, 'the paint was kept while the room was plain, and not worked out anew');
     await button('Full screen').click();
     const pair = p.locator('.stage').getByRole('group', { name: 'How the rooms look' });
     await pair.getByRole('button', { name: 'Imagined', pressed: true }).waitFor();
     await tidy('a painted room on the whole screen', '.stage');
-    await pair.getByRole('button', { name: 'Plain' }).click(); await label.waitFor({ state: 'detached' }); await pair.getByRole('button', { name: 'Imagined' }).click(); await label.waitFor();
+    await pair.getByRole('button', { name: 'Plain' }).click(); await label.waitFor({ state: 'detached' }); await pair.getByRole('button', { name: 'Imagined' }).click(); await label.waitFor(); await p.locator('.view canvas[data-painted="1"]').waitFor();
     // round the places where the pictures were taken, and back at the first
     const stand = async () => `${await view.getAttribute('data-spot')} ${await view.getAttribute('data-look')}`, spots = [];
     for (let k = 0; k < 4; k++) { const was = await stand(); if (k === 2 && !phone) { await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press('p'); } else await p.locator('.stage').getByRole('button', { name: 'Next picture' }).first().click(); await p.waitForFunction((was) => { const c = document.querySelector('.view canvas'); return `${c.dataset.spot} ${c.dataset.look}` !== was; }, was); spots.push(await stand()); }
@@ -592,6 +594,7 @@ const checks = [
     // opened again another day it is still there
     await open();
     await label.waitFor(); await p.locator('.view canvas[data-painted="1"]').waitFor();
+    assert.ok(worked > 0, 'on a page just opened it is worked out');
     const kept = await shown(plain + 25);
     assert.ok(kept > plain + 25, `the paint is on the walls again: ${plain} plain, ${warm} painted, ${kept} now`);
 

@@ -138,33 +138,33 @@ export function Coats({ b, look, all, wayRef, parts }: { b: Building; look: Look
   const photos = useCallback(() => { for (const [k, c] of on.current) c.photos(k === room.current); }, []);
   useEffect(() => { room.current = inn; photos(); get().invalidate(); }, [inn, photos, get]);
   const near = useMemo(() => {
-    if (!here || !shown) return [];
+    if (!here) return [];
     const far = (s: Stand) => Math.hypot(s.at[0] - here.at[0], s.at[1] - here.at[1]);
     return all.flatMap((s) => { const p = s.level === here.level && of(s); return p ? [{ s, p }] : []; }).sort((x, y) => far(x.s) - far(y.s)).slice(0, NEAR);
-  }, [all, of, here, shown]);
-  // What is wanted now. One room is done at a time, the nearest first, and one that is half done is finished when somebody walks on, as long as it is still near.
-  const want = useRef({ near, parts, b }), busy = useRef(false), said = useRef(0), wrong = useRef(new WeakSet<Painted>());
+  }, [all, of, here]);
+  // What is wanted now, and whether it is seen: who looks at the plain rooms for a moment has the paint back at once. One room is done at a time, the nearest first, and one that is half done is finished when somebody walks on, as long as it is still near.
+  const want = useRef({ near, parts, b, shown }), busy = useRef(false), said = useRef(0), wrong = useRef(new WeakSet<Painted>());
   useImperativeHandle(hands, () => ({
     take: (from, px, bare) => takePlates(get().gl, get().scene, from, px, [...on.current.values()].map((c) => (bare ? c.coat : c.photo))),
-    laid: (stamp) => { const p = want.current.near.find((r) => r.p.stamp === stamp)?.p; return !p || on.current.get(stamp)?.of === p || wrong.current.has(p); },
+    laid: (stamp) => { const p = want.current.shown && want.current.near.find((r) => r.p.stamp === stamp)?.p; return !p || on.current.get(stamp)?.of === p || wrong.current.has(p); },
   }), [get]);
   useEffect(() => {
     const { scene, gl, invalidate } = get(), had = on.current;
-    want.current = { near, parts, b };
+    want.current = { near, parts, b, shown };
     const off = (k: string) => { const c = had.get(k); if (c) { scene.remove(c.coat); c.dispose(); had.delete(k); } };
-    for (const [k, c] of had) if (c.parts !== parts || !near.some((r) => r.p.stamp === k)) off(k);
+    for (const [k, c] of had) if (c.parts !== parts || !near.some((r) => r.p.stamp === k)) off(k); else c.show(shown);
     const say = async () => { // how many rooms have their paint on, once the view was drawn with it: without a graphics card that takes a while
-      const mine = ++said.current, n = String(had.size);
+      const mine = ++said.current, { near, shown } = want.current, n = String(shown ? near.filter((r) => had.get(r.p.stamp)?.of === r.p).length : 0);
       delete gl.domElement.dataset.painted; invalidate();
       await turn(); await through(gl).catch(() => {});
       if (mine === said.current) gl.domElement.dataset.painted = n;
     };
     say();
-    if (busy.current || near.every((r) => had.get(r.p.stamp)?.of === r.p)) return;
+    if (busy.current || !shown || near.every((r) => had.get(r.p.stamp)?.of === r.p)) return;
     busy.current = true;
     (async () => {
       const help = helper();
-      for (let next; (next = want.current.near.find((r) => had.get(r.p.stamp)?.of !== r.p && !wrong.current.has(r.p)));) {
+      for (let next; want.current.shown && (next = want.current.near.find((r) => had.get(r.p.stamp)?.of !== r.p && !wrong.current.has(r.p)));) {
         const { s, p } = next, { parts, b } = want.current, go = () => want.current.parts === parts && want.current.b === b && want.current.near.some((r) => r.p === p);
         try {
           const pictures = await Promise.all(p.sheets.map((x) => pictureOf(x.picture)));
@@ -172,13 +172,13 @@ export function Coats({ b, look, all, wayRef, parts }: { b: Building; look: Look
           const made = go() ? await coatOf({ gl, scene, help, b, level: s.level, room: s.room, sheets: p.sheets.map((x, i) => ({ from: x.from, picture: pictures[i] })), px: PX, without: () => [...had.values()].map((c) => c.coat), go }) : null;
           if (!made) continue;
           off(p.stamp);
-          scene.add(made.coat); had.set(p.stamp, { of: p, parts, ...made });
+          made.show(want.current.shown); scene.add(made.coat); had.set(p.stamp, { of: p, parts, ...made });
           photos(); say();
         } catch { wrong.current.add(p); } // its pictures are gone, or could not be worked out: it stays plain, and the others go on
       }
       help.close(); busy.current = false;
     })();
-  }, [near, parts, b, get, photos]);
+  }, [near, parts, b, shown, get, photos]);
   useEffect(() => { const had = on.current, last = said, { scene, gl } = get(); return () => { want.current.near = []; last.current++; for (const c of had.values()) { scene.remove(c.coat); c.dispose(); } had.clear(); delete gl.domElement.dataset.painted; }; }, [get]);
   return null;
 }
