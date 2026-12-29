@@ -31,3 +31,18 @@ test('what lies past the room is left out of the picture, and what is in it is t
   expect(past.hide[middle]).toBe(1);
   expect(own.hide[middle]).toBe(0); expect(own.far[middle * 2]).toBeCloseTo(1.9, 5); expect(own.far[middle * 2 + 1]).toBeGreaterThan(0.5); expect(own.far[1]).toBe(0);
 });
+
+test('the leaves that were painted past the boxes of a plant are shown, a thing that nobody drew is not, and the wall between the leaves does not colour the plant', () => {
+  const b: Building = { name: 'one room', wallThickness: 0.2, levels: [{ name: 'Ground', height: 2.7, outline: [[0, 0], [4, 0], [4, 4], [0, 4]], walls: [], rooms: [{ name: 'A', at: [2, 2] }] }] }, px = 128;
+  const room = roomsOf(b, b.levels[0])[0], from = { ...viewsOf(b, 0, room).views[0], at: [2, 2] as [number, number], look: 0, tilt: 0 };
+  const shape = new Float32Array(px * px * 4), own = new Uint8ClampedArray(px * px * 4), painted = new Uint8ClampedArray(px * px * 4), at = (x: number, y: number) => y * px + x;
+  const fill = (to: Float32Array | Uint8ClampedArray, [x0, x1, y0, y1]: number[], v: number[]) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) to.set(v, at(x, y) * 4); };
+  fill(shape, [0, px, 0, px], [0, 0, 1.9, 1]); fill(own, [0, px, 0, px], [225, 223, 216, 255]); fill(painted, [0, px, 0, px], [235, 233, 228, 255]);
+  fill(shape, [54, 78, 50, 80], [0, 0, 1.3, 0]); fill(own, [54, 78, 50, 80], [77, 122, 69, 255]); // the box
+  fill(painted, [45, 78, 41, 80], [14, 38, 12, 255]); fill(painted, [68, 74, 60, 70], [235, 233, 228, 255]); // the leaves, and a gap in them
+  fill(painted, [10, 26, 50, 80], [20, 20, 24, 255]); // a black chair that nobody drew
+  const [{ far, hide }] = work({ trust: { b, level: 0, room, px, sheets: [{ from, shape, own, painted }] } }).answer as Told[], trust = (x: number, y: number) => far[at(x, y) * 2 + 1];
+  expect(hide[at(49, 60)]).toBe(0); expect(trust(49, 60)).toBe(0); // it is seen, and does not darken the wall behind it
+  expect(hide[at(18, 65)]).toBe(1);
+  expect(trust(61, 65)).toBeGreaterThan(0); expect(trust(71, 65)).toBe(0);
+});

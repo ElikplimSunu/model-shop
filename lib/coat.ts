@@ -5,7 +5,7 @@ import { trustOf } from './blend.ts';
 import type { Building } from './building.ts';
 import { HALF, roomOnly, type From } from './imagine.ts';
 import { level } from './level.ts';
-import { lightOf, OUT, strange, THING, type Shape } from './look.ts';
+import { HANG, leafy, lightOf, nearTo, OUT, strange, THING, type Shape } from './look.ts';
 import type { Room } from './rooms.ts';
 import type { Face } from './unfold.ts';
 
@@ -26,8 +26,11 @@ export type How = 'light' | 'solid' | null;
 
 function told(b: Building, at: number, room: Room, px: number, { from, shape: all, own, painted }: Seen): Told {
   const shape = roomOnly(all, px, b, at, room, from, ROUND), { mask } = strange(shape, lightOf(painted), lightOf(own), px, HALF), trust = trustOf(shape, px, mask), far = new Float32Array(px * px * 2);
+  // a plant is drawn as a few green boxes and painted with leaves: those that hang past the boxes are its own, and the wall that is seen between them is not the colour of a leaf
+  const leaf = (i: number) => shape[i * 4 + 3] < 0.5 && shape[i * 4 + 2] > 0 && leafy(own, i), plant = nearTo(px, Math.round(HANG * px), leaf);
+  for (let i = 0; i < trust.length; i++) if (leaf(i) && !leafy(painted, i)) trust[i] = 0;
   for (let i = 0; i < trust.length; i++) { far[i * 2] = Math.min(shape[i * 4 + 2] || 1000, 1000); far[i * 2 + 1] = trust[i]; }
-  return { far, hide: mask.map((m, i) => (m === THING || shape[i * 4 + 3] === OUT ? 1 : 0)) }; // what was put before a window is not shown in the picture either, nor what was painted past the room
+  return { far, hide: mask.map((m, i) => ((m === THING && !plant[i]) || shape[i * 4 + 3] === OUT ? 1 : 0)) }; // what was put before a window is not shown in the picture either, nor what was painted past the room
 }
 
 /** `painted`: what each picture says of every point of the sheet, colour and trust; `plain`: the same of our own pictures, every other point. */

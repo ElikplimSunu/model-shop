@@ -212,10 +212,10 @@ export function madeUp(shape: Shape, light: Float32Array, ours: Float32Array, px
  * between the chairs of a row is not counted.
  */
 export function strange(shape: Shape, light: Float32Array, ours: Float32Array | null, px: number, half: number, colours?: { painted: Uint8ClampedArray; ours: Uint8ClampedArray }): { mask: Uint8Array; metres: number; beside: number } {
-  const tint = colours && { theirs: tintOf(colours.painted), ours: tintOf(colours.ours) }, green = (i: number, of = colours?.painted) => { const [r, g, b] = of?.subarray(i * 4, i * 4 + 3) ?? [0, 0, 0]; return g > 1.08 * Math.max(r, b); };
+  const tint = colours && { theirs: tintOf(colours.painted), ours: tintOf(colours.ours) }, green = (i: number, of = colours?.painted) => !!of && leafy(of, i);
   const mask = new Uint8Array(px * px), plainly = new Uint8Array(px * px), faces = new Map<string, number[]>(), thing = (i: number) => shape[i * 4 + 3] < 0.5 && shape[i * 4 + 2] > 0;
   // close to furniture: on the floor a chair may put its feet out; before a wall no further than its outline may be rounded, 12 cm, or a chair too many at the far end of a table would pass for a part of the table
-  const feet = nearTo(px, Math.round(0.05 * px), thing), leaves = nearTo(px, Math.round(0.08 * px), (i) => thing(i) && green(i, colours?.ours)), sides = [[0, 1.5, 0.05], [1.5, 3, 0.033], [3, Infinity, 0.017]].map(([from, to, r]) => nearTo(px, Math.round(r * px), (i) => thing(i) && shape[i * 4 + 2] > from && shape[i * 4 + 2] <= to)), close = feet.map((v, i) => ((v && (shape[i * 4 + 1] > 0.7 || sides.some((s) => s[i]))) || (leaves[i] && green(i)) ? 1 : 0)); // and the leaves of a plant that was drawn hang where they like
+  const feet = nearTo(px, Math.round(0.05 * px), thing), leaves = nearTo(px, Math.round(HANG * px), (i) => thing(i) && green(i, colours?.ours)), sides = [[0, 1.5, 0.05], [1.5, 3, 0.033], [3, Infinity, 0.017]].map(([from, to, r]) => nearTo(px, Math.round(r * px), (i) => thing(i) && shape[i * 4 + 2] > from && shape[i * 4 + 2] <= to)), close = feet.map((v, i) => ((v && (shape[i * 4 + 1] > 0.7 || sides.some((s) => s[i]))) || (leaves[i] && green(i)) ? 1 : 0)); // and the leaves of a plant that was drawn hang where they like
   for (let y = 0; y < px; y++) for (let x = 0; x < px; x++) {
     const i = y * px + x, [nx, ny, far, own] = shape.subarray(i * 4, i * 4 + 4);
     if (own !== 1 && own !== GLASS) continue;
@@ -269,6 +269,9 @@ export function strange(shape: Shape, light: Float32Array, ours: Float32Array | 
   return { mask, metres, beside: Math.max(0, ...more.map((n, k) => (own[k] > 0.0005 * px * px ? n / own[k] : 0))) }; // of something smaller nobody can tell
 }
 export const THING = 2;
+export const HANG = 0.08; // of the picture: how far past a plant that was drawn its leaves may hang
+/** Whether a point is as green as a leaf. */
+export const leafy = (rgba: Uint8ClampedArray, i: number) => rgba[i * 4 + 1] > 1.08 * Math.max(rgba[i * 4], rgba[i * 4 + 2]);
 export const LEAF = 0.25; // the leaf of an open door: it stands in the building as furniture does, but it is one plain board
 const GLASS = 2.5; // a window's glass: a chair painted before it is left out too, but a tree behind it is nothing that was built
 const ODD = 60, TINT = 40; // levels of brightness from the middle of a face, and of colour
