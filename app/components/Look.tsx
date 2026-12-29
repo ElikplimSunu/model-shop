@@ -11,7 +11,7 @@ import { judge, lightOf, linesOf } from '@/lib/look';
 import { BASE, STATIC } from '@/lib/site';
 import { roomAt, type Spot, type Stand } from '@/lib/walk';
 import { coatOf, helper, type Coat } from './coat';
-import { takePlates, turn, type Plate } from './plates';
+import { takePlates, through, turn, type Plate } from './plates';
 import { all as kept, drop, keep } from './shelf';
 import { useHere, type Way } from './Walk';
 
@@ -143,7 +143,7 @@ export function Coats({ b, look, all, wayRef, parts }: { b: Building; look: Look
     return all.flatMap((s) => { const p = s.level === here.level && of(s); return p ? [{ s, p }] : []; }).sort((x, y) => far(x.s) - far(y.s)).slice(0, NEAR);
   }, [all, of, here, shown]);
   // What is wanted now. One room is done at a time, the nearest first, and one that is half done is finished when somebody walks on, as long as it is still near.
-  const want = useRef({ near, parts, b }), busy = useRef(false), wrong = useRef(new WeakSet<Painted>());
+  const want = useRef({ near, parts, b }), busy = useRef(false), said = useRef(0), wrong = useRef(new WeakSet<Painted>());
   useImperativeHandle(hands, () => ({
     take: (from, px, bare) => takePlates(get().gl, get().scene, from, px, [...on.current.values()].map((c) => (bare ? c.coat : c.photo))),
     laid: (stamp) => { const p = want.current.near.find((r) => r.p.stamp === stamp)?.p; return !p || on.current.get(stamp)?.of === p || wrong.current.has(p); },
@@ -153,7 +153,12 @@ export function Coats({ b, look, all, wayRef, parts }: { b: Building; look: Look
     want.current = { near, parts, b };
     const off = (k: string) => { const c = had.get(k); if (c) { scene.remove(c.coat); c.dispose(); had.delete(k); } };
     for (const [k, c] of had) if (c.parts !== parts || !near.some((r) => r.p.stamp === k)) off(k);
-    const say = () => { gl.domElement.dataset.painted = String(had.size); invalidate(); }; // how many rooms have their paint on
+    const say = async () => { // how many rooms have their paint on, once the view was drawn with it: without a graphics card that takes a while
+      const mine = ++said.current, n = String(had.size);
+      delete gl.domElement.dataset.painted; invalidate();
+      await turn(); await through(gl).catch(() => {});
+      if (mine === said.current) gl.domElement.dataset.painted = n;
+    };
     say();
     if (busy.current || near.every((r) => had.get(r.p.stamp)?.of === r.p)) return;
     busy.current = true;
@@ -174,7 +179,7 @@ export function Coats({ b, look, all, wayRef, parts }: { b: Building; look: Look
       help.close(); busy.current = false;
     })();
   }, [near, parts, b, get, photos]);
-  useEffect(() => { const had = on.current, { scene, gl } = get(); return () => { want.current.near = []; for (const c of had.values()) { scene.remove(c.coat); c.dispose(); } had.clear(); delete gl.domElement.dataset.painted; }; }, [get]);
+  useEffect(() => { const had = on.current, last = said, { scene, gl } = get(); return () => { want.current.near = []; last.current++; for (const c of had.values()) { scene.remove(c.coat); c.dispose(); } had.clear(); delete gl.domElement.dataset.painted; }; }, [get]);
   return null;
 }
 

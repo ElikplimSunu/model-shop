@@ -547,7 +547,8 @@ const checks = [
     for (const a of asked) { assert.equal(a.size, '512x512'); assert.match(a.prompt, /Keep every wall, corner, door, window and opening exactly where it is/); assert.match(a.prompt, /glossy white wall tiles/); assert.match(a.prompt, /There is no (other )?window, no (other )?door and no (other )?furniture/); }
     await label.getByText('Imagined look.').waitFor();
     await p.locator('.view canvas[data-painted="1"]').waitFor();
-    const warm = await warmth();
+    const shown = async (least) => { let w = await warmth(); for (let k = 0; k < 11 && w <= least; k++) w = await warmth(); return w; }; // a slow computer takes a while to put on the screen what was drawn
+    const warm = await shown(plain + 25);
     assert.ok(warm > plain + 25, `the paint is on the walls: ${plain} before, ${warm} after`);
     await tidy('a painted room', '.view');
 
@@ -567,7 +568,7 @@ const checks = [
     const stand = async () => `${await view.getAttribute('data-spot')} ${await view.getAttribute('data-look')}`, spots = [];
     for (let k = 0; k < 4; k++) { const was = await stand(); if (k === 2 && !phone) { await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press('p'); } else await p.locator('.stage').getByRole('button', { name: 'Next picture' }).first().click(); await p.waitForFunction((was) => { const c = document.querySelector('.view canvas'); return `${c.dataset.spot} ${c.dataset.look}` !== was; }, was); spots.push(await stand()); }
     assert.equal(new Set(spots.slice(0, 3)).size, 3, `three pictures, three places: ${spots.join(' | ')}`); assert.equal(spots[3], spots[0]);
-    let photo = 0; for (let k = 0; k < 12 && photo <= plain + 15; k++) photo = await warmth(); // a slow computer takes a while to put it there; on a phone's whole screen it is 59 in every engine, and the plain room 33 to 36
+    const photo = await shown(plain + 15); // on a phone's whole screen it is 59 in every engine, and the plain room 33 to 36
     assert.ok(photo > plain + 15, `the picture itself: ${plain} before, ${photo} after`);
     await tidy('where a picture was taken', '.stage');
     await button('Leave full screen').click();
@@ -586,12 +587,12 @@ const checks = [
     await press('Plain').click(); await p.locator('.view canvas[data-painted="0"]').waitFor();
     const bare = await warmth();
     assert.ok(Math.abs(beside - bare) < 1, `the room next door: ${beside} beside a painted one, ${bare} with nothing painted`);
-    await press('Imagined').click();
+    await press('Imagined').click(); await p.locator('.view canvas[data-painted="1"]').waitFor(); // Firefox calls it an error when a page is left while its worker is being fetched
 
     // opened again another day it is still there
     await open();
     await label.waitFor(); await p.locator('.view canvas[data-painted="1"]').waitFor();
-    const kept = await warmth();
+    const kept = await shown(plain + 25);
     assert.ok(kept > plain + 25, `the paint is on the walls again: ${plain} plain, ${warm} painted, ${kept} now`);
 
     // a painter who does not keep to the building is not shown, and what was there stays

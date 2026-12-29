@@ -27,6 +27,13 @@ export const partOf = (o: THREE.Object3D | null): number | undefined => (o ? (o.
 
 /** Let the view be drawn before going on. Not every window draws: one that nobody sees does not, nor does the page behind a headset. */
 export const turn = () => new Promise<void>((ok) => { requestAnimationFrame(() => setTimeout(ok)); setTimeout(ok, 200); });
+/** Until the graphics card is through with all that it was asked for so far. */
+export async function through(gl: THREE.WebGLRenderer) {
+  const g = gl.getContext() as WebGL2RenderingContext, mark = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
+  g.flush();
+  for (let is: number = g.TIMEOUT_EXPIRED; is === g.TIMEOUT_EXPIRED; is = g.clientWaitSync(mark, 0, 0)) { if (g.isContextLost()) throw new Error('The view was lost.'); await new Promise((ok) => setTimeout(ok, 4)); }
+  g.deleteSync(mark);
+}
 /** What was drawn into a target, without the page standing still until the graphics card is through. The target may go right away. Three's own way of reading asks the card a question first, and waits for the answer. */
 export async function read<T extends Uint8Array | Float32Array>(gl: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, px: number, into: T): Promise<T> {
   const g = gl.getContext() as WebGL2RenderingContext, kept = g.createBuffer(), bind = (b: WebGLBuffer | null) => g.bindBuffer(g.PIXEL_PACK_BUFFER, b);
@@ -34,11 +41,9 @@ export async function read<T extends Uint8Array | Float32Array>(gl: THREE.WebGLR
   bind(kept); g.bufferData(g.PIXEL_PACK_BUFFER, into.byteLength, g.STREAM_READ);
   g.readPixels(0, 0, px, px, g.RGBA, into instanceof Float32Array ? g.FLOAT : g.UNSIGNED_BYTE, 0);
   bind(null);
-  const through = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
-  g.flush();
-  for (let is: number = g.TIMEOUT_EXPIRED; is === g.TIMEOUT_EXPIRED; is = g.clientWaitSync(through, 0, 0)) { if (g.isContextLost()) throw new Error('The view was lost.'); await new Promise((ok) => setTimeout(ok, 4)); }
+  await through(gl);
   bind(kept); g.getBufferSubData(g.PIXEL_PACK_BUFFER, 0, into); bind(null);
-  g.deleteBuffer(kept); g.deleteSync(through);
+  g.deleteBuffer(kept);
   return into;
 }
 /** The same picture from the top: WebGL counts from the bottom. */
