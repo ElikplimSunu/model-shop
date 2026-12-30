@@ -1,7 +1,7 @@
 'use client';
 
 import { useFrame, useThree } from '@react-three/fiber';
-import { ComponentRef, ReactNode, RefObject, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ComponentRef, ReactNode, RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import type { OrbitControls } from '@react-three/drei';
 import type { Building, Point } from '@/lib/building';
@@ -86,16 +86,22 @@ export function tell(w: Way, told: RefObject<Spot | null>, view: HTMLElement) {
 export function Walker({ wayRef, place, still, busy, use, onRoom, onOut, onFull, onLook, onNext }: { wayRef: RefObject<Way>; place: Place; still: boolean; busy: boolean; use?: RefObject<((at: Point | null, finger: boolean) => boolean) | null>; onRoom: (by: number) => void; onOut: () => void; onFull: () => void; onLook?: () => void; /** To where the next picture of the room was taken. */ onNext?: () => void }) {
   const get = useThree((s) => s.get), eye = useRef<number | null>(null), told = useRef<Spot | null>(null), down = useRef(new Set<number>());
 
-  useEffect(() => {
-    const { camera, controls, gl } = get(), cam = camera as THREE.PerspectiveCamera, orbit = controls as ComponentRef<typeof OrbitControls> | null;
+  useLayoutEffect(() => { // before the first picture from inside, or that is what would be put back
+    const { camera, gl } = get(), cam = camera as THREE.PerspectiveCamera;
     const was = { at: cam.position.clone(), turn: cam.quaternion.clone(), fov: cam.fov, near: cam.near, far: cam.far };
-    if (orbit) orbit.enabled = false;
     return () => {
       cam.position.copy(was.at); cam.quaternion.copy(was.turn); cam.fov = was.fov; cam.near = was.near; cam.far = was.far; cam.updateProjectionMatrix();
-      if (orbit) orbit.enabled = true;
       if (document.pointerLockElement === gl.domElement) document.exitPointerLock();
     };
   }, [get]);
+  // The mouse turns the head now, not the building. Who comes back to a walk is in it before these are ready
+  const orbits = useThree((s) => s.controls);
+  useEffect(() => {
+    const orbit = get().controls as ComponentRef<typeof OrbitControls> | null;
+    if (!orbit) return;
+    orbit.enabled = false;
+    return () => { orbit.enabled = true; };
+  }, [get, orbits]);
 
   useEffect(() => {
     const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || !!t.closest('input, textarea, select, [role="tab"], dialog'));
@@ -200,7 +206,7 @@ export function Rooms({ b, all, wayRef, onGo, more = [], onMore }: { b: Building
   const here = useHere(wayRef, (s) => roomAt(all, s));
   return (
     <label className="field">Stand in
-      <select value={here ? all.indexOf(here) : ''} onChange={(e) => { const v = e.target.value; if (v.startsWith('c')) onMore?.(Number(v.slice(1))); else onGo(all[Number(v)]); e.target.blur(); }}>
+      <select key={all.map((s) => called(s.room)).join('|')} value={here ? all.indexOf(here) : ''} onChange={(e) => { const v = e.target.value; if (v.startsWith('c')) onMore?.(Number(v.slice(1))); else onGo(all[Number(v)]); e.target.blur(); }}>
         {!here && <option value="" disabled>no room</option>}
         {b.levels.map((lv, l) => <optgroup key={l} label={lv.name}>{all.map((s, i) => s.level === l && <option key={i} value={i}>{called(s.room)}</option>)}</optgroup>).reverse()}
         {more.length > 0 && <optgroup label="Captures">{more.map((h) => <option key={h.id} value={`c${h.id}`}>{h.name}</option>)}</optgroup>}
