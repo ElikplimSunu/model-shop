@@ -541,7 +541,7 @@ const checks = [
       assert.equal(await press('Paint this room').count(), 0);
       return tidy('no painter in the public copy', '.view');
     }
-    await said.getByText(/^4 pictures, about 4 minutes, on this computer. Nothing is sent anywhere.$/).waitFor();
+    await said.getByText(/^4 pictures, about 3 minutes, on this computer. Nothing is sent anywhere.$/).waitFor();
     assert.equal(await label.count(), 0, 'nothing is called imagined before it is');
     const warmth = async () => { await p.waitForTimeout(500); const png = (await view.screenshot()).toString('base64'); return p.evaluate(async (d) => { const i = new Image(); i.src = `data:image/png;base64,${d}`; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); const a = g.getImageData(0, 0, c.width, c.height).data; let s = 0; for (let k = 0; k < a.length; k += 4) s += a[k] - a[k + 2]; return s / (a.length / 4); }, png); };
     const plain = await warmth();
