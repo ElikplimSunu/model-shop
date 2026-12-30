@@ -339,7 +339,7 @@ export default function BuildingViewer({ ref, tour = false, onTour, real, b, roo
     const here = roomAt(inside!.all, way.current.spot), all = here ? seats(here) : [], w = way.current;
     if (all.length) go(w, all[(all.findIndex((x) => Math.hypot(x.at[0] - w.spot.at[0], x.at[1] - w.spot.at[1]) < 0.05 && Math.cos(x.look - w.look) > 0.99) + 1) % all.length]);
   };
-  const better = useEffectEvent(() => { // who still stands where the room was entered goes to where its first picture was taken: it looks best from there
+  const better = useEffectEvent(() => { // who still stands where the room was entered goes to where its first picture was taken: nearly all of it is seen from there
     const w = way.current, here = inside && roomAt(inside.all, w.spot), to = here && Math.hypot(here.at[0] - w.spot.at[0], here.at[1] - w.spot.at[1]) < 0.01 && seats(here)[0];
     if (to) go(w, to);
   });
@@ -413,9 +413,9 @@ export default function BuildingViewer({ ref, tour = false, onTour, real, b, roo
         {walk && <hemisphereLight args={['#ffffff', '#d8d2c8', 1.15]} />}{/* a roof keeps the sun out: some light of its own, as from lamps */}
         <Sun key={sun.reach} e={e} />{/* new light per size: three sets a directional shadow's area only when its shadow map is first made */}
         {land.map((g, i) => <Ground key={i} g={g} earth={under > 0} dark={dark} />)}
-        <Grid infiniteGrid cellSize={1} sectionSize={5} cellThickness={0.6} sectionThickness={1}
+        {!(walk && look.shown && look.flip) && <Grid infiniteGrid cellSize={1} sectionSize={5} cellThickness={0.6} sectionThickness={1}
           cellColor={dark ? '#2b2d2d' : '#cfd3d1'} sectionColor={dark ? '#454847' : '#a9aeab'}
-          fadeDistance={90} fadeStrength={1.5} position={[0, low - 0.01, 0]} userData={{ aid: true }} />{/* on the lowest ground, so it never floats over a sunken yard */}
+          fadeDistance={90} fadeStrength={1.5} position={[0, low - 0.01, 0]} userData={{ aid: true }} />}{/* on the lowest ground, so it never floats over a sunken yard. Not outside the windows of a painted room */}
         <group onClick={tape ? (ev) => { if (ev.delta > 4) return; ev.stopPropagation(); mark3D(ev.point, 0); } : reading && !walk ? (ev) => { // a drag that turns the building is not a click
           if (ev.delta > 4) return;
           ev.stopPropagation();

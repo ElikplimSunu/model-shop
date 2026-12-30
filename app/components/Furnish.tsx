@@ -14,7 +14,7 @@ import Metres from './Metres';
 import { useObjects, type Run } from '../workshop';
 import { bringIn, missing, modelOf } from './Models';
 import { bringRun, calledOf, heightless } from './objects';
-import type { Mats } from './Solids';
+import { bodiesOf, type Mats } from './Solids';
 import type { Way } from './Walk';
 
 // Putting furniture into the building (lib/furnish.ts has the rules): what is carried goes where one looks or points, and is put down with a click.
@@ -107,8 +107,10 @@ export type Use = (at: Point | null, finger: boolean) => boolean;
 
 /** One thing as a body, in its own frame. */
 function Body({ f, mats }: { f: Fixture; mats: Mats }) {
-  const own = useMemo(() => (f.kind === 'model' ? modelOf(f) : null), [f]);
+  const own = useMemo(() => (f.kind === 'model' ? modelOf(f) : null), [f]), shape = useMemo(() => bodiesOf(f), [f]);
+  useEffect(() => () => shape?.forEach((x) => x.geo.dispose()), [shape]);
   if (own) return <primitive object={own} dispose={null} />;
+  if (shape) return shape.map(({ mat, geo }) => <mesh key={mat} geometry={geo} material={mats[mat]} />);
   return partsOf(f).map(([x0, x1, y0, y1, z0, z1, mat], i) => <mesh key={i} material={mats[mat]} position={[(x0 + x1) / 2, (z0 + z1) / 2, -(y0 + y1) / 2]}><boxGeometry args={[x1 - x0, z1 - z0, y1 - y0]} /></mesh>);
 }
 

@@ -60,10 +60,22 @@ test('one that came out a little too large is pulled straight, and then it is go
   const v = said(large);
   expect(v.kept).toBeGreaterThan(0.94); expect(v.good).toBe(true);
   expect(v.rgba).not.toBe(large);
+  const clear = [...Array(PX * PX).keys()].filter((i) => !v.rgba[i * 4 + 3]).map((i) => { const x = i % PX, y = (i - x) / PX; return Math.min(x, y, PX - 1 - x, PX - 1 - y); }); // how far from the edge
+  expect(clear.length).toBeGreaterThan(PX); expect(Math.max(...clear)).toBeLessThan(30); // what is at the edge of ours was past the edge of the painted one
 });
-test('one of another room is refused', () => {
-  expect(said(painted((x, y) => [PX - 1 - x, y])).good).toBe(false); // seen in a mirror
-  expect(said(painted((x, y) => [x, y * 0.8 + 20])).good).toBe(false); // a lower room
+test('one of another room is refused, all of it', () => {
+  for (const v of [said(painted((x, y) => [PX - 1 - x, y])), /* seen in a mirror */ said(painted((x, y) => [x, y * 0.8 + 20])) /* a lower room */]) { expect(v.good).toBe(false); expect(v.right).toBeLessThan(0.3); }
+});
+test('one that is wrong in one place is right elsewhere', () => {
+  const at = (v: ReturnType<typeof said>, x: number, y: number) => v.bad![y * PX + x], covers = (x: number, y: number) => ours[(y * PX + x) * 4] === 250;
+  const made = said(painted(undefined, (x, y) => (x > 60 && x < 100 && y > 130 && y < 290 ? 110 : undefined))), lost = said(painted(undefined, (x, y) => (covers(x, y) ? 192 : undefined)));
+  expect(made.good).toBe(false); expect(made.right).toBeGreaterThan(0.5); expect(made.right).toBeLessThan(0.9);
+  for (const [x, y] of [[62, 200], [80, 200], [98, 200]]) expect(at(made, x, y), `the door that was made up, at ${x}`).toBe(1);
+  expect(at(made, 300, 340)).toBe(0); // the floor on the other side
+  expect(lost.good).toBe(false); expect(lost.gone).toBe(1); expect(lost.right).toBeGreaterThan(0.5);
+  const window = [...Array(PX * PX).keys()].filter((i) => covers(i % PX, Math.floor(i / PX)));
+  expect(window.length).toBeGreaterThan(500); expect(window.every((i) => lost.bad![i])).toBe(true); expect(at(lost, 300, 340)).toBe(0);
+  expect(said(painted()).bad).toBeNull(); expect(said(painted()).right).toBe(1);
 });
 test('a door that was made up on a bare wall is found, and the picture is refused', () => {
   const door = (x: number, y: number) => (x > 60 && x < 100 && y > 130 && y < 290 ? 110 : undefined), p = painted(undefined, door), v = said(p);

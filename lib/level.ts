@@ -25,7 +25,7 @@ export function level({ w, h, seen }: Coarse, most = Infinity): Float32Array | n
   steps(right, 1, (i) => i % w < w - 1); steps(down, w, (i) => i < n - w);
   return solve(w, h, mean, sure.map((v) => (v ? HOLD : 0)), right, down);
 }
-const HOLD = 0.004; // how much a cell is held to the colour it had: enough to keep the wall as light as it was, too little to keep a step
+const HOLD = 0.0004; // how much a cell is held to the colour it had: enough to keep the wall as light as it was, too little to keep a step
 
 function solve(w: number, h: number, mean: Float32Array, hold: Float32Array, right: Float32Array, down: Float32Array): Float32Array {
   const n = w * h, out = new Float32Array(n * 3);

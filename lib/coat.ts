@@ -10,101 +10,126 @@ import type { Room } from './rooms.ts';
 import type { Face } from './unfold.ts';
 
 export const ROUND = 0.35; // metres past the faces of the walls that still belong to a room: its window frames, and the sides of its doorways
-export const SIZE = 1024; // points across: the sheet that a room is unfolded on
-export const STEP = 2; // points of the sheet: how far apart it is looked at where only its light is wanted
-const CELL = 8; // points of the sheet: a cell in which the light is one
+export const SIZE = 1024; // points across: the sheet that a room is unfolded on, as it is worked out here. What is put on the walls may be finer
+export const STEP = 2; // points of the sheet: how far apart our own pictures are looked at, of which only the light is wanted
+export const CELL = 4; // points of the sheet: a cell in which the light is one
 const ENOUGH = 0.3; // square metres of a stuff that must be seen before what is made of it takes its colour
-const STEEP = { wall: 0.06, thing: 0.2 }; // by what share the light may change from one cell to the next: slowly on a wall, faster round the leg of a desk
-const THIN = { wall: 0.25, thing: 0.12 }; // metres: what is narrower than that is mostly edge in a picture, so it takes the colour of the rest that is made of the same, or the light of the walls
+const THIN = { wall: 0.25, thing: 0.04 }; // metres: what is narrower than that is mostly edge in a picture, so it takes the colour of the rest that is made of the same, or the light of the walls
+const LIGHT = Math.log(2) - 0.01; // how much lighter the plain room can be made by multiplying it: twice, as the graphics card does it
+const FADE = 0.88; // of its difference from the rest of the face, what a cell passes on to the next one where nothing was painted: a patch of sun does not go on for metres
+const NEXT = 2.5; // cells: how far past what was painted its colour still covers the plain face
 
 /** One painted picture: where it was taken from, what our own picture showed there and what was painted over it, both `px` points across. */
 export type Seen = { from: From; shape: Shape; own: Uint8ClampedArray; painted: Uint8ClampedArray };
-/** Of every point of a picture: how far off it is and how far to be trusted, and whether it is left out of the picture as well. */
-export type Told = { far: Float32Array; hide: Uint8Array };
-/** How a face is to be drawn: `light` makes the plain room lighter, darker, redder or bluer, by twice what the sheet says; `solid` goes over it; null leaves it plain. */
-export type How = 'light' | 'solid' | null;
+/** Of every point of a picture: how far off it is, 0 where it says nothing, and how far to be trusted. */
+export type Told = { far: Float32Array };
+/** How a face is to be drawn: `light` only makes the plain face lighter, darker, redder or bluer; `solid` covers it with what was painted; `both` does the second where it was painted, and the first where it was not; null leaves it plain. */
+export type How = 'light' | 'solid' | 'both' | null;
 
 function told(b: Building, at: number, room: Room, px: number, { from, shape: all, own, painted }: Seen): Told {
-  const shape = roomOnly(all, px, b, at, room, from, ROUND), { mask } = strange(shape, lightOf(painted), lightOf(own), px, HALF), trust = trustOf(shape, px, mask), far = new Float32Array(px * px * 2);
+  const wrong = (i: number) => painted[i * 4 + 3] < 250; // where the painter did not keep to the building, the picture was made transparent (Look.tsx)
+  for (let i = 0; i < px * px; i++) if (wrong(i)) for (let c = 0; c < 3; c++) painted[i * 4 + c] = own[i * 4 + c];
+  const shape = roomOnly(all, px, b, at, room, from, ROUND), { mask } = strange(shape, lightOf(painted), lightOf(own), px, HALF), trust = trustOf(shape, px, mask.map((m, i) => (wrong(i) ? 1 : m))), far = new Float32Array(px * px * 2);
   // a plant is drawn as a few green boxes and painted with leaves: those that hang past the boxes are its own, and the wall that is seen between them is not the colour of a leaf
   const leaf = (i: number) => shape[i * 4 + 3] < 0.5 && shape[i * 4 + 2] > 0 && leafy(own, i), plant = nearTo(px, Math.round(HANG * px), leaf);
   for (let i = 0; i < trust.length; i++) if (leaf(i) && !leafy(painted, i)) trust[i] = 0;
-  for (let i = 0; i < trust.length; i++) { far[i * 2] = Math.min(shape[i * 4 + 2] || 1000, 1000); far[i * 2 + 1] = trust[i]; }
-  return { far, hide: mask.map((m, i) => ((m === THING && !plant[i]) || shape[i * 4 + 3] === OUT ? 1 : 0)) }; // what was put before a window is not shown in the picture either, nor what was painted past the room
+  for (let i = 0; i < trust.length; i++) { far[i * 2] = wrong(i) || shape[i * 4 + 3] === OUT || (mask[i] === THING && !plant[i]) ? 0 : Math.min(shape[i * 4 + 2] || 1000, 1000); far[i * 2 + 1] = trust[i]; }
+  return { far };
 }
 
 /** `painted`: what each picture says of every point of the sheet, colour and trust; `plain`: the same of our own pictures, every other point. */
 export type Mix = { faces: Face[]; fine: number; painted: Uint8Array[]; plain: Uint8Array[] };
-export type Mixed = { rgba: Uint8Array<ArrayBuffer>; how: How[] };
+/** All a cell of the sheet to a point, red, green and blue as logarithms and in half floats. `base`: the colour of every face without its grain, and how far it covers the face where nothing was painted, 0 to 1; `lift`: how many times lighter than the plain room it is; `gain`: by how much each picture is to be made lighter to agree with the others. */
+export type Mixed = { base: Uint16Array<ArrayBuffer>; lift: Uint16Array<ArrayBuffer>; gain: Uint16Array<ArrayBuffer>[]; how: How[] };
 
-type Cell = { /** Colour and trust, four numbers a cell. */ seen: Float32Array[]; w: number; h: number };
-/** Every point of a face that is looked at, for where only the light is wanted: where it is on the face, and in `from`, which may be finer. */
-function every(f: Face, from: Uint8Array, see: (x: number, y: number, i: number) => void) {
-  const S = Math.sqrt(from.length / 4), k = (S * STEP) / SIZE;
-  for (let y = Math.ceil(f.y / STEP); y * STEP < f.y + f.h; y++) for (let x = Math.ceil(f.x / STEP); x * STEP < f.x + f.w; x++) see(x * STEP - f.x, y * STEP - f.y, (y * k * S + x * k) * 4);
-}
-/** What a face looks like in one picture, put together cell by cell. */
+type Cells = { /** Colour as a logarithm, and trust, four numbers a cell. */ seen: Float32Array[]; w: number; h: number };
+/** What a face looks like in one picture, put together cell by cell. `step`: how far apart the points of that picture's sheet are, in points of this one. */
 function coarse(f: Face, w: number, h: number, from: Uint8Array): Float32Array {
-  const out = new Float32Array(w * h * 4);
-  every(f, from, (x, y, i) => {
-    const k = from[i + 3], o = (Math.floor(y / CELL) * w + Math.floor(x / CELL)) * 4;
+  const S = Math.sqrt(from.length / 4), step = SIZE / S, out = new Float32Array(w * h * 4);
+  for (let y = Math.ceil(f.y / step); y * step < f.y + f.h; y++) for (let x = Math.ceil(f.x / step); x * step < f.x + f.w; x++) {
+    const i = (y * S + x) * 4, k = from[i + 3], o = (Math.floor((y * step - f.y) / CELL) * w + Math.floor((x * step - f.x) / CELL)) * 4;
     if (k) { for (let c = 0; c < 3; c++) out[o + c] += k * from[i + c]; out[o + 3] += k; }
-  });
-  for (let o = 0; o < out.length; o += 4) if (out[o + 3]) for (let c = 0; c < 3; c++) out[o + c] /= out[o + 3];
+  }
+  for (let o = 0; o < out.length; o += 4) if (out[o + 3]) for (let c = 0; c < 3; c++) out[o + c] = Math.log((out[o + c] / out[o + 3] + 2) / 257);
   return out;
 }
 /** Square metres of a face that a picture shows, `fine` points to a metre. */
-const shownOf = (f: Face, fine: number, from: Uint8Array) => { let n = 0; every(f, from, (x, y, i) => { if (from[i + 3]) n++; }); return n * (STEP / fine) ** 2; };
-/** One of the numbers of the cells round a point of the face, in between: `n` numbers a cell. */
-const between = (g: Float32Array, n: number, w: number, h: number, x: number, y: number, c: number) => {
-  const u = Math.max(0, Math.min(w - 1, x / CELL - 0.5)), v = Math.max(0, Math.min(h - 1, y / CELL - 0.5)), i = Math.min(Math.max(0, w - 2), Math.floor(u)), j = Math.min(Math.max(0, h - 2), Math.floor(v)), [p, q] = [u - i, v - j], a = (j * w + i) * n + c, b = w > 1 ? n : 0, e = h > 1 ? w * n : 0;
-  return (g[a] * (1 - p) + g[a + b] * p) * (1 - q) + (g[a + e] * (1 - p) + g[a + e + b] * p) * q;
-};
+const shownOf = (f: Face, fine: number, from: Uint8Array) => { let n = 0; for (let y = f.y; y < f.y + f.h; y += 2) for (let x = f.x; x < f.x + f.w; x += 2) if (from[(y * SIZE + x) * 4 + 3]) n++; return n * (2 / fine) ** 2; };
+/** Carries what is known on into the cells where nothing is, ring by ring. `known`: 1 where it is. `to`: what it comes to further off. `each` is told of every cell how many rings out it is. */
+function spread(v: Float32Array, known: Uint8Array, w: number, h: number, to?: number[], each?: (i: number, ring: number) => void) {
+  let edge: number[] = [], ring = 0;
+  const next = (i: number) => { const x = i % w; return [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w < w * h ? i + w : -1].filter((j) => j >= 0); };
+  for (let i = 0; i < w * h; i++) if (!known[i] && next(i).some((j) => known[j])) edge.push(i);
+  while (edge.length) {
+    const got = edge.map((i) => { const from = next(i).filter((j) => known[j]); return [0, 1, 2].map((c) => from.reduce((s, j) => s + v[j * 3 + c], 0) / from.length); }), more = new Set<number>();
+    ring++;
+    edge.forEach((i, k) => { v.set(to ? got[k].map((x, c) => to[c] + (x - to[c]) * FADE) : got[k], i * 3); known[i] = 1; each?.(i, ring); });
+    for (const i of edge) for (const j of next(i)) if (!known[j]) more.add(j);
+    edge = [...more];
+  }
+}
+/** A number as the graphics card keeps it in 16 bits. Good for what is needed here: from -60000 to 60000, and 0 for what is smaller than a ten-thousandth. */
+const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
+export const half = (v: number) => { f32[0] = v; const b = u32[0], e = ((b >> 23) & 255) - 112; return e <= 0 ? 0 : ((b >> 16) & 0x8000) | (Math.min(e, 30) << 10) | ((b >> 13) & 1023); };
 
 /**
- * The sheet, and how each face on it is to be drawn. A wall keeps its surface and takes the light. A thing takes the colour, and the grain of
- * its wood from the one picture that saw it best. The frames of the windows, thinner than a brush, all get one colour, and so do the panes.
+ * How each face on the sheet is to be drawn. A face that was painted wears what was painted, at the lightness that all its pictures agree on
+ * (lib/level.ts), so that there is no step from one to the next. Past where the last one ends it is the plain room again, joints and shades and all,
+ * in the light and the colour that the painted part has next to it, and what no picture shows at all, in those of what is made of the same and looks
+ * the same way. The frames of the windows, thinner than a brush, all get one colour, and so do the panes.
  */
 function mixed({ faces, fine, painted, plain }: Mix): Mixed {
-  const rgba = new Uint8Array(SIZE * SIZE * 4);
-  const logs = ({ seen, w, h }: Cell, over?: Cell) => seen.map((p, k) => { const s = new Float32Array(w * h * 4), o = over?.seen[k]; for (let i = 0; i < s.length; i += 4) if (p[i + 3] && (!o || o[i + 3])) { for (let c = 0; c < 3; c++) s[i + c] = Math.log((p[i + c] + 2) / (o ? o[i + c] + 2 : 257)); s[i + 3] = p[i + 3]; } return s; });
+  const N = SIZE / CELL, base = new Uint16Array(N * N * 4), lift = new Uint16Array(N * N * 4), gain = painted.map(() => new Uint16Array(N * N * 4)), one = half(1);
+  const ratio = (p: Cells, o: Cells) => p.seen.map((s, k) => { const r = new Float32Array(s.length), t = o.seen[k]; for (let i = 0; i < s.length; i += 4) if (s[i + 3] && t[i + 3]) { for (let c = 0; c < 3; c++) r[i + c] = s[i + c] - t[i + c]; r[i + 3] = s[i + 3]; } return r; });
   const sums = new Map<string, number[]>(), add = (key: string, cells: Float32Array[]) => { const m = sums.get(key) ?? [0, 0, 0, 0]; for (const s of cells) for (let i = 0; i < s.length; i += 4) { for (let c = 0; c < 3; c++) m[c] += s[i + c] * s[i + 3]; m[3] += s[i + 3]; } sums.set(key, m); };
   // a corner of one chair at the edge of a picture is easily painted away, and says nothing of what the other chairs look like
-  const shown = faces.map((f) => (f.how === 'thing' ? Math.max(...painted.map((x) => shownOf(f, fine, x))) : 0)), all = new Map<string, number>();
+  const shown = faces.map((f) => (f.how === 'thing' ? Math.max(0, ...painted.map((x) => shownOf(f, fine, x))) : 0)), all = new Map<string, number>();
   faces.forEach((f, i) => all.set(f.stuff, (all.get(f.stuff) ?? 0) + shown[i]));
   const known = faces.map((f) => {
-    const w = Math.ceil(f.w / CELL), h = Math.ceil(f.h / CELL), p: Cell = { w, h, seen: painted.map((x) => coarse(f, w, h, x)) }, o: Cell = { w, h, seen: plain.map((x) => coarse(f, w, h, x)) }, ratio = logs(p, o), own = logs(p);
-    const frame = f.how === 'frame' || f.how === 'glass', thin = !frame && f.thin < THIN[f.how === 'thing' ? 'thing' : 'wall'], of = thin ? `${f.stuff} thin` : f.stuff;
-    add(`${of} light`, ratio); add(`${of} solid`, own);
-    if (f.how === 'wall' && !thin && f.upright) add('walls light', ratio);
-    if (frame || (thin && f.how === 'thing')) return { w, h, p, field: null, solid: !frame };
-    if (thin) return { w, h, p, field: null, solid: false };
-    let solid = f.how === 'thing', field = level({ w, h, seen: solid ? own : ratio }, STEEP[solid ? 'thing' : 'wall']);
-    if (field && !solid) { let over = 0; for (const v of field) if (v > 0.68) over++; if (over > field.length * 0.03) { solid = true; field = level({ w, h, seen: own }, STEEP.wall); } } // more than twice as light: that takes another colour
-    return { w, h, p, field, solid };
+    const w = Math.ceil(f.w / CELL), h = Math.ceil(f.h / CELL), p: Cells = { w, h, seen: painted.map((x) => coarse(f, w, h, x)) }, own = plain.map((x) => coarse(f, w, h, x)), light = ratio(p, { w, h, seen: own });
+    const frame = f.how === 'frame' || f.how === 'glass', thin = !frame && (f.small || f.thin < THIN[f.how === 'thing' ? 'thing' : 'wall']), of = thin ? `${f.stuff} thin` : f.stuff;
+    add(`${of} light`, light); add(`${of} solid`, p.seen); add(`${of} ${f.way} solid`, p.seen);
+    if (f.how === 'wall' && !thin && f.way === 'side') { add('walls light', light); add('walls solid', p.seen); }
+    return { w, h, p, own, field: frame || thin ? null : level({ w, h, seen: p.seen }), only: frame || thin };
   });
-  let r = 7;
   const how = faces.map((f, n): How => {
-    const { w, h, p, field, solid } = known[n], kind = solid ? 'solid' : 'light', m = [f.how === 'wall' && f.thin < THIN.wall ? 'walls' : f.stuff, f.stuff, `${f.stuff} thin`].map((k) => sums.get(`${k} ${kind}`)).find((x) => x?.[3]);
-    if (!field && !m) return null; // nothing is known of it, nor of anything that is made of the same
+    const { w, h, p, own, field, only } = known[n], wall = f.how === 'wall' && only, mean = (kind: 'light' | 'solid') => [wall ? 'walls' : `${f.stuff}${only ? ' thin' : ''} ${f.way}`, `${f.stuff}${only ? ' thin' : ''}`, f.stuff, `${f.stuff} thin`].map((k) => sums.get(`${k} ${kind}`)).find((x) => x?.[3])?.map((v, _, a) => v / a[3]).slice(0, 3);
     if (f.how === 'thing' && all.get(f.stuff)! < ENOUGH && shown[n] < (f.w * f.h) / fine ** 2 / 2) return null;
-    const most = f.how === 'frame' ? 0.2 : 0.69, g = field ?? Float32Array.from({ length: w * h * 3 }, (_, i) => Math.min(most, m![i % 3] / m![3]));
-    // its grain: from the picture that saw the most of it
-    const saw = p.seen.map((s) => { let all = 0; for (let i = 3; i < s.length; i += 4) all += s[i]; return all; }), best = saw.indexOf(Math.max(...saw)), grain = f.how === 'thing' && field && saw[best] > 0 ? painted[best] : null, low = grain && level({ w, h, seen: [p.seen[best]] });
-    for (let y = -1; y <= f.h; y++) for (let x = -1; x <= f.w; x++) {
-      const i = ((f.y + y) * SIZE + f.x + x) * 4, k = grain && low ? Math.min(1, grain[i + 3] / 60) : 0, dust = (r = (r * 16807) % 2147483647) / 2147483647; // a little noise, or the steps from one level to the next would show
-      for (let c = 0; c < 3; c++) rgba[i + c] = Math.min(255, Math.floor(Math.exp(between(g, 3, w, h, x, y, c)) * (solid ? 257 : 127.5) * (k ? 1 + k * ((grain![i + c] + 2) / (between(low!, 3, w, h, x, y, c) + 2) - 1) : 1) + dust));
-      rgba[i + 3] = 255;
+    let by = mean('light');
+    if (!by) return null; // nothing is known of it, nor of anything that is made of the same
+    if (f.how === 'frame') by = by.map((v) => Math.min(0.2, v));
+    const X = f.x / CELL, Y = f.y / CELL, put = (to: Uint16Array, v: (i: number, c: number) => number, more: (i: number) => number) => { for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = ((Y + y) * N + X + x) * 4, i = y * w + x; for (let c = 0; c < 3; c++) to[o + c] = half(v(i, c)); to[o + 3] = half(more(i)); } };
+    const lit = new Float32Array(w * h * 3), here = new Uint8Array(w * h), close = new Float32Array(w * h);
+    if (field) {
+      const mid = [0, 0, 0, 0]; // of this face, if enough of it was seen
+      for (let i = 0; i < w * h; i++) {
+        let k = 0; const o = [0, 0, 0];
+        own.forEach((s, j) => { const t = s[i * 4 + 3] && p.seen[j][i * 4 + 3]; if (t) { k += t; for (let c = 0; c < 3; c++) o[c] += t * s[i * 4 + c]; } });
+        if (k) { here[i] = close[i] = 1; mid[3]++; for (let c = 0; c < 3; c++) mid[c] += lit[i * 3 + c] = field[i * 3 + c] - o[c] / k; }
+      }
+      if (mid[3] > 0.1 * w * h) by = mid.slice(0, 3).map((v) => v / mid[3]);
+      if (mid[3]) spread(lit, here, w, h, by, (i, ring) => { close[i] = Math.exp(-((ring / NEXT) ** 2)); });
     }
-    return solid ? 'solid' : 'light';
+    if (!here[0]) for (let i = 0; i < w * h; i++) lit.set(by, i * 3);
+    const over = f.how !== 'glass' && Math.max(...by) > LIGHT, m = over ? mean('solid')! : by; // more than twice as light: that takes another colour
+    put(lift, (i, c) => Math.min(LIGHT, lit[i * 3 + c]), () => 1);
+    if (field || over) put(base, (i, c) => Math.min(0, field ? field[i * 3 + c] : m[c]), (i) => (over ? 1 : close[i]));
+    if (field) p.seen.forEach((s, k) => {
+      const g = new Float32Array(w * h * 3), has = new Uint8Array(w * h);
+      for (let i = 0; i < w * h; i++) if (s[i * 4 + 3]) { has[i] = 1; for (let c = 0; c < 3; c++) g[i * 3 + c] = field[i * 3 + c] - s[i * 4 + c]; }
+      if (!has.includes(1)) return;
+      spread(g, has, w, h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = ((Y + y) * N + X + x) * 4; for (let c = 0; c < 3; c++) gain[k][o + c] = half(g[(y * w + x) * 3 + c]); gain[k][o + 3] = one; }
+    });
+    return over ? 'solid' : field ? 'both' : 'light';
   });
-  return { rgba, how };
+  return { base, lift, gain, how };
 }
 
 export type Work = { trust: { b: Building; level: number; room: Room; px: number; sheets: Seen[] } } | { mix: Mix };
 /** One piece of the work, and what of the answer may be handed over instead of being copied. */
 export function work(w: Work): { answer: Told[] | Mixed; hand: Transferable[] } {
-  if ('mix' in w) { const answer = mixed(w.mix); return { answer, hand: [answer.rgba.buffer] }; }
+  if ('mix' in w) { const answer = mixed(w.mix); return { answer, hand: [answer.base.buffer, answer.lift.buffer, ...answer.gain.map((g) => g.buffer)] }; }
   const answer = w.trust.sheets.map((s) => told(w.trust.b, w.trust.level, w.trust.room, w.trust.px, s));
-  return { answer, hand: answer.flatMap((a) => [a.far.buffer as ArrayBuffer, a.hide.buffer as ArrayBuffer]) };
+  return { answer, hand: answer.map((a) => a.far.buffer as ArrayBuffer) };
 }

@@ -3,6 +3,7 @@
 import { HALF } from './imagine.ts';
 import { apart, nearTo, type Shape } from './look.ts';
 
+const SAME = 0.15; // metres: two points of furniture no further apart than that are of one thing
 const SOFT = 0.14, EDGE = 0.004, ROUND = 0.02; // of the width: over how much a picture fades out towards the edge of what it shows; what lies so close to an edge that the brush may have slipped; and so close to furniture that a painter who drew it a little wider is on the wall behind
 /**
  * How far each point of a picture is to be trusted, 0 to 1: fully in the middle of a face, less and less towards where the picture stops showing
@@ -11,7 +12,7 @@ const SOFT = 0.14, EDGE = 0.004, ROUND = 0.02; // of the width: over how much a 
  */
 export function trustOf(shape: Shape, px: number, strange: Uint8Array): Float32Array {
   const far = (i: number) => shape[i * 4 + 2], part = (i: number) => shape[i * 4 + 3], out = new Float32Array(px * px), reach = Math.round(ROUND * px);
-  const step = (i: number, j: number) => apart(shape, i, j, px, HALF);
+  const step = (i: number, j: number) => apart(shape, i, j, px, HALF) && !(part(i) < 0.5 && part(j) < 0.5 && far(i) > 0 && far(j) > 0 && Math.abs(far(i) - far(j)) < SAME); // the seam of a cushion, or one leaf before the next, is no edge that paint could slip over
   const thing = nearTo(px, reach, (i) => part(i) < 0.5 && far(i) > 0), odd = nearTo(px, Math.round(EDGE * 2 * px), (i) => strange[i] > 0);
   for (let y = 0; y < px; y++) for (let x = 0; x < px; x++) {
     const i = y * px + x;

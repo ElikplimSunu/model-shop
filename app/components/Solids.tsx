@@ -3,8 +3,9 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Building, Piece, Point } from '@/lib/building';
+import type { Building, Fixture, Piece, Point } from '@/lib/building';
 import { LEAF } from '@/lib/look';
+import { doorOf, shapeOf as madeOf, type Shape } from '@/lib/shapes';
 
 // The pieces of a building as bodies with a surface: one by one, as the crew puts them up, or as few bodies as will do for someone who walks inside.
 
@@ -48,12 +49,22 @@ const matOf = (p: Piece): keyof Mats => p.kind === 'slab' ? 'slab' : p.kind === 
 /** For the pictures an image model paints over (plates.ts): 1 for the building, 2 for the frames of its windows and 2.5 for the glass in them, 0 for what stands in it. */
 const partOf = (m: keyof Mats) => (m === 'glass' ? 2.5 : m === 'frame' ? 2 : m === 'outside' || m === 'inside' || m === 'slab' || m === 'roof' ? 1 : 0);
 
+type Drawn = { mat: keyof Mats; geo: THREE.BufferGeometry; position: [number, number, number]; rotation: [number, number, number] };
+/** A thing in its own shape, a body for each of its materials. Of which side of which part each corner is goes with it, for the paint of a room (coat.ts). */
+export const bodiesOf = (f: Fixture) => { const all = madeOf(f); return all && bodies(all); };
+const bodies = (all: Shape[]) => all.map((s) => ({ mat: s.mat, geo: new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(s.position, 3)).setAttribute('normal', new THREE.Float32BufferAttribute(s.normal, 3)).setAttribute('side', new THREE.Float32BufferAttribute(s.side, 4)) }));
+/** What is drawn for a piece. Nothing for the second and later boxes of a thing that has a shape of its own: it comes with the first. */
+function drawn(p: Piece): Drawn[] {
+  if (p.kind === 'thing' && p.made) return p.made === true ? [] : bodiesOf(p.made.f)!.map((x) => ({ ...x, position: (p.made as { at: [number, number, number] }).at, rotation: [0, p.rotY, 0] }));
+  if (p.kind === 'thing' && p.leaf) return bodies(doorOf(...p.size)).map((x) => ({ ...x, ...placeIn(p) }));
+  return [{ mat: matOf(p), geo: shapeOf(p), ...placeIn(p) }];
+}
+
 /** One piece on its own. */
 export function Solid({ p, mats }: { p: Piece; mats: Mats }) {
-  const box = p.kind !== 'slab' && p.kind !== 'solid' && p.size, geo = useMemo(() => (box ? null : shapeOf(p)), [p, box]);
-  useEffect(() => () => geo?.dispose(), [geo]);
-  const rest = { material: mats[matOf(p)], ...placeIn(p), castShadow: p.kind !== 'glass', receiveShadow: true };
-  return box ? <mesh {...rest}><boxGeometry args={box} /></mesh> : <mesh {...rest} geometry={geo!} />;
+  const all = useMemo(() => drawn(p), [p]);
+  useEffect(() => () => all.forEach((x) => x.geo.dispose()), [all]);
+  return all.map(({ mat, geo, position, rotation }) => <mesh key={mat} geometry={geo} material={mats[mat]} position={position} rotation={rotation} castShadow={mat !== 'glass'} receiveShadow />);
 }
 
 /** For each wall piece, the parts of its two ends (at its far end, and at its near one) that another piece does not stand against, as heights. A face that is hidden so, seen from its edge, would show as a hair of light down the wall. */
@@ -79,17 +90,24 @@ const TILE = 20, HIGH = 3.5; // metres: what is of one material within a tile is
 /** The whole building as few bodies as will do. A browser spends its time on how many things it draws, a headset doubly so: it draws everything once for each eye. */
 export function Whole({ parts, mats }: { parts: Piece[]; mats: Mats }) {
   const bodies = useMemo(() => {
-    const by = new Map<string, Piece[]>();
-    for (const p of parts) {
-      const [x, y, z] = p.kind === 'slab' ? [p.outline[0][0], p.y, p.outline[0][1]] : p.kind === 'solid' ? p.points[0] : p.center, k = [matOf(p) + (p.kind === 'thing' && p.leaf ? '|leaf' : ''), Math.floor(x / TILE), Math.floor(y / HIGH), Math.floor(z / TILE)].join('|');
-      const l = by.get(k); if (l) l.push(p); else by.set(k, [p]);
+    const by = new Map<string, { p: Piece; d: Drawn }[]>();
+    for (const p of parts) for (const d of drawn(p)) {
+      const [x, y, z] = p.kind === 'slab' ? [p.outline[0][0], p.y, p.outline[0][1]] : p.kind === 'solid' ? p.points[0] : p.center, k = [d.mat + (p.kind === 'thing' && p.leaf ? '|leaf' : ''), Math.floor(x / TILE), Math.floor(y / HIGH), Math.floor(z / TILE)].join('|');
+      const l = by.get(k), it = { p, d }; if (l) l.push(it); else by.set(k, [it]);
     }
     const m = new THREE.Matrix4(), turn = new THREE.Euler(), ends = endsOf(parts);
     return [...by].map(([k, ps]) => {
-      const all = ps.map((p) => {
-        const own = shapeOf(p), { position, rotation } = placeIn(p);
+      let ids = 0;
+      const all = ps.map(({ p, d: { geo: own, position, rotation } }) => {
         let g = own.index ? own.toNonIndexed() : own;
         g.deleteAttribute('uv');
+        if (p.kind === 'thing') { // the sides of all things in one body are told apart
+          const s = g.attributes.side?.array ?? new Float32Array(g.attributes.position.count * 4), [c, n] = [Math.cos(rotation[1]), Math.sin(rotation[1])];
+          let most = 0;
+          for (let i = 0; i < s.length; i += 4) if (s[i + 3] > 0) { most = Math.max(most, s[i + 3]); s[i + 3] += ids; const [x, z] = [s[i], s[i + 2]]; s[i] = x * c + z * n; s[i + 2] = z * c - x * n; }
+          ids += most;
+          g.setAttribute('side', new THREE.BufferAttribute(s as Float32Array, 4));
+        }
         const seen = p.kind === 'wall' && ends.get(p); // a box starts with its two ends, of six corners each
         if (seen) {
           const { position: at, normal } = g.attributes, pts = [...at.array.slice(36)], ns = [...normal.array.slice(36)], [mid, half] = [position[1], (p.kind === 'wall' ? p.size[1] : 0) / 2];
@@ -109,8 +127,8 @@ export function Whole({ parts, mats }: { parts: Piece[]; mats: Mats }) {
 export function objectOf(parts: Piece[], mats: Mats, name: string) {
   const all = new THREE.Group();
   all.name = name;
-  for (const p of parts) {
-    const { position, rotation } = placeIn(p), mesh = new THREE.Mesh(shapeOf(p), mats[matOf(p)]);
+  for (const p of parts) for (const { mat, geo, position, rotation } of drawn(p)) {
+    const mesh = new THREE.Mesh(geo.deleteAttribute('side'), mats[mat]);
     mesh.position.set(...position); mesh.rotation.set(...rotation); all.add(mesh);
   }
   return all;
