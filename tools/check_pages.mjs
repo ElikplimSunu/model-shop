@@ -150,8 +150,13 @@ const at = await app();
 // Without a graphics card Chrome draws in 3D by a program of its own, SwiftShader. On Linux it takes Mesa's here, as the other two do: that is five to twenty times as fast. Where Mesa is not installed Chrome goes back to its own
 const DRAW = process.platform === 'linux' ? ['--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] : ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'];
 const open = () => playwright[BROWSER].launch({ chromium: { args: DRAW }, firefox: { headless: false, firefoxUserPrefs: { 'webgl.force-enabled': true } } }[BROWSER]); // Firefox draws in 3D only in a window; with no screen, start this with xvfb-run
-/** Where the lengths of two of the clinic's walls are written in the view, which shows from where the building is seen. */
-const seen = async (p) => { await p.waitForTimeout(1500); const v = await p.locator('.view canvas').boundingBox(); return Promise.all(['18.25 m', '8.25 m'].map(async (t) => { const r = await p.locator('.dim-label', { hasText: new RegExp(`^${t}$`) }).boundingBox(); return [Math.round(r.x - v.x), Math.round(r.y - v.y)]; })); };
+/** Where the lengths of two of the clinic's walls are written in the view, which shows from where the building is seen. Read once the same is so in ten frames, however long a computer takes over one. */
+const seen = (p) => p.evaluate(async () => {
+  const at = () => { const v = document.querySelector('.view canvas').getBoundingClientRect(); return JSON.stringify(['18.25 m', '8.25 m'].map((t) => { const r = [...document.querySelectorAll('.dim-label')].find((e) => e.textContent.trim() === t)?.getBoundingClientRect(); return r && [Math.round(r.x - v.x), Math.round(r.y - v.y)]; })); };
+  await new Promise((done) => { setTimeout(done, 500); });
+  for (let was = '', same = 0, k = 0; k < 600; k++) { await new Promise(requestAnimationFrame); const now = at(); same = now === was && !now.includes('null') ? same + 1 : 0; was = now; if (same === 10) return JSON.parse(now); }
+  throw Error('the lengths on the walls do not come to rest');
+});
 const SIZES = { desktop: [1440, 900], laptop: [1100, 800], phone: [390, 844] };
 let failed = 0;
 const gone = new Set(); // drawings one check deleted: another, open on the same list, may still have been asking for their pictures
