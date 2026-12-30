@@ -486,6 +486,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .look .words::after { content: none; }
 .stage > .imagined { position: absolute; margin: 0; inset: 12px 12px auto auto; max-width: min(38ch, calc(100% - 24px)); padding: 7px 11px; border-radius: var(--r); background: var(--mark); color: var(--on-mark); font-size: 13px; line-height: 1.45; pointer-events: none; }
 .imagined b { font-weight: 600; }
+@media (min-width: 900px) { .stage[data-full] > .imagined { inset: auto auto 192px 12px; } } /* there the bar is at the top, right across */
 @media (max-width: 899px) { .stage > .imagined { inset: auto auto 196px 12px; } .imagined span { display: none; } } /* above the small plan, where nothing else is */
 @media (max-width: 600px) { .stage > .imagined { bottom: 136px; } }
 .viewbar.finishes > * { order: 0; }

@@ -572,6 +572,8 @@ const checks = [
     const pair = p.locator('.stage').getByRole('group', { name: 'How the rooms look' });
     await pair.getByRole('button', { name: 'Imagined', pressed: true }).waitFor();
     await tidy('a painted room on the whole screen', '.stage');
+    const [says, bar, map] = await Promise.all([label, p.locator('.stage > .hud').first(), p.locator('.stage .map')].map((l) => l.boundingBox())), over = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    assert.ok(!over(says, bar) && !over(says, map), `that it is imagined can be read on the whole screen too: ${JSON.stringify([says, bar, map])}`);
     await pair.getByRole('button', { name: 'Plain' }).click(); await label.waitFor({ state: 'detached' }); await pair.getByRole('button', { name: 'Imagined' }).click(); await label.waitFor(); await p.locator('.view canvas[data-painted="1"]').waitFor();
     // round the places where the pictures were taken, and back at the first
     const stand = async () => `${await view.getAttribute('data-spot')} ${await view.getAttribute('data-look')}`, spots = [];
