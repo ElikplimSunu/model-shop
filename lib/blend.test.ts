@@ -11,7 +11,7 @@ const pointAt = ({ at, up, look }: From, u: number, v: number, far: number): P3 
 // A bare room of 5 by 4 m and 2.6 m high with a box in the middle, looked at from a corner.
 const PX = 128, ROOM = [5, 4, 2.6], BOX = [[2.2, 2.8], [1.7, 2.3], [0, 1]];
 const EYE: From = { at: [0.4, 0.4], up: 1.4, look: Math.PI / 4 };
-function take(from: From) {
+function take(from: From, box = 0) {
   const shape = new Float32Array(PX * PX * 4), eye = [...from.at, from.up], [c, s] = [Math.cos(from.look), Math.sin(from.look)];
   for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) {
     const p = pointAt(from, (x + 0.5) / PX, (y + 0.5) / PX, 1), d = p.map((v, i) => v - eye[i]);
@@ -19,19 +19,21 @@ function take(from: From) {
     d.forEach((v, i) => { const q = ((v > 0 ? ROOM[i] : 0) - eye[i]) / v; if (q > 0 && q < t) [t, axis] = [q, i]; });
     let [near, far, side] = [0, Infinity, 0];
     d.forEach((v, i) => { const [a, b] = [(BOX[i][0] - eye[i]) / v, (BOX[i][1] - eye[i]) / v].sort((m, n) => m - n); if (a > near) [near, side] = [a, i]; far = Math.min(far, b); });
-    if (near < far && near < t) [t, axis, own] = [near, side, 0];
+    if (near < far && near < t) [t, axis, own] = [near, side, box];
     const n = [0, 0, 0], i = (y * PX + x) * 4; n[axis] = d[axis] > 0 ? -1 : 1;
     shape.set([n[0] * s - n[1] * c, n[2], t, own], i);
   }
   return { shape, trust: trustOf(shape, PX, new Uint8Array(PX * PX)) };
 }
 
-test('a picture is trusted in the middle of a wall, not at an edge, and not right behind a piece of furniture', () => {
+test('a picture is trusted in the middle of a wall, not at an edge, and says nothing right behind a piece of furniture or an open door', () => {
   const { shape, trust } = take(EYE), at = (p: P3) => { const [u, v] = seenAt(EYE, p), i = Math.floor(v * PX) * PX + Math.floor(u * PX); return { t: trust[i], own: shape[i * 4 + 3], far: shape[i * 4 + 2] }; };
   expect(at([5, 1.6, 1.6]).t).toBeGreaterThan(0.5);
   expect(at([4.99, 3.99, 1.4]).t).toBe(0); // the corner opposite
   const i = Array.from({ length: PX }, (_, x) => Math.floor(PX * 0.65) * PX + x).find((k) => shape[(k + 1) * 4 + 3] === 0 && shape[k * 4 + 3] === 1)!; // the last point of the wall before the box begins
-  expect(trust[i]).toBe(0); expect(trust[i - 1]).toBe(0);
+  expect([trust[i], trust[i - 1]]).toEqual([-1, -1]); // it says nothing at all
+  for (const k of [i + 1, i + 2, i + 3]) expect(trust[k]).toBeGreaterThanOrEqual(0); // the box keeps what was painted on it
+  const leaf = take(EYE, 1).trust; expect([leaf[i], leaf[i - 1]]).toEqual([-1, -1]); // and so it is behind what belongs to the building: the open leaf of a door
 });
 test('what was made up is not trusted, nor what is right beside it', () => {
   const { shape } = take(EYE), odd = new Uint8Array(PX * PX), k = 40 * PX + 30; odd[k] = 1;

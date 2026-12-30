@@ -33,7 +33,7 @@ function told(b: Building, at: number, room: Room, px: number, { from, shape: al
   // a plant is drawn as a few green boxes and painted with leaves: those that hang past the boxes are its own, and the wall that is seen between them is not the colour of a leaf
   const leaf = (i: number) => shape[i * 4 + 3] < 0.5 && shape[i * 4 + 2] > 0 && leafy(own, i), plant = nearTo(px, Math.round(HANG * px), leaf);
   for (let i = 0; i < trust.length; i++) if (leaf(i) && !leafy(painted, i)) trust[i] = 0;
-  for (let i = 0; i < trust.length; i++) { far[i * 2] = wrong(i) || shape[i * 4 + 3] === OUT || (mask[i] === THING && !plant[i]) ? 0 : Math.min(shape[i * 4 + 2] || 1000, 1000); far[i * 2 + 1] = trust[i]; }
+  for (let i = 0; i < trust.length; i++) { far[i * 2] = wrong(i) || trust[i] < 0 || shape[i * 4 + 3] === OUT || (mask[i] === THING && !plant[i]) ? 0 : Math.min(shape[i * 4 + 2] || 1000, 1000); far[i * 2 + 1] = Math.max(0, trust[i]); }
   return { far };
 }
 
