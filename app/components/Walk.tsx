@@ -206,7 +206,7 @@ export function Rooms({ b, all, wayRef, onGo, more = [], onMore }: { b: Building
   const here = useHere(wayRef, (s) => roomAt(all, s));
   return (
     <label className="field">Stand in
-      <select value={here ? all.indexOf(here) : ''} onChange={(e) => { const v = e.target.value; if (v.startsWith('c')) onMore?.(Number(v.slice(1))); else onGo(all[Number(v)]); e.target.blur(); }}>
+      <select key={all.map((s) => called(s.room)).join('|')} value={here ? all.indexOf(here) : ''} onChange={(e) => { const v = e.target.value; if (v.startsWith('c')) onMore?.(Number(v.slice(1))); else onGo(all[Number(v)]); e.target.blur(); }}>
         {!here && <option value="" disabled>no room</option>}
         {b.levels.map((lv, l) => <optgroup key={l} label={lv.name}>{all.map((s, i) => s.level === l && <option key={i} value={i}>{called(s.room)}</option>)}</optgroup>).reverse()}
         {more.length > 0 && <optgroup label="Captures">{more.map((h) => <option key={h.id} value={`c${h.id}`}>{h.name}</option>)}</optgroup>}

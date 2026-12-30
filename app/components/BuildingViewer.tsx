@@ -398,6 +398,8 @@ export default function BuildingViewer({ ref, tour = false, onTour, real, b, roo
   const furnishing = (!walk || inside!.all.length > 0) && <button type="button" aria-pressed={doing === 'furnish'} title="Put furniture and fittings into the building, move them, or take them out." onClick={() => setDoing(doing === 'furnish' ? null : 'furnish')}>Furnish</button>;
   const find = inside && inside.all.length > 0 && <Find b={b} place={inside.place} all={inside.all} wayRef={way} trip={trip} onAsk={ask} onGo={(s) => go(way.current, s)} />;
 
+  const floors = b.levels.map((lv) => lv.name).join('|'); // other floors, a new list: Firefox keeps a list as wide as its first words were
+
   return (
     <section className="view" aria-label={plan === null ? '3D view of the building' : 'Floor plan'}>
       <div className="stage" ref={stage} data-full={full || undefined}>
@@ -503,7 +505,7 @@ export default function BuildingViewer({ ref, tour = false, onTour, real, b, roo
         </span>
         {plan !== null && b.levels.length > 1 && (
           <label className="field">Floor
-            <select value={plan} onChange={(ev) => setPlan(Number(ev.target.value))}>
+            <select key={floors} value={plan} onChange={(ev) => setPlan(Number(ev.target.value))}>
               {b.levels.map((lv, i) => <option key={i} value={i}>{lv.name}</option>).reverse()}
             </select>
           </label>
@@ -520,7 +522,7 @@ export default function BuildingViewer({ ref, tour = false, onTour, real, b, roo
         {headset && plan === null && can3D && <button type="button" title="Walk through the building at its true size, in the headset that is here." onClick={wear}>Enter VR</button>}
         {plan === null && can3D && !walk && b.levels.length > 1 && (
           <label className="field">Show
-            <select value={shownLevels} onChange={(ev) => setHidden(b.levels.length - Number(ev.target.value))}>
+            <select key={floors} value={shownLevels} onChange={(ev) => setHidden(b.levels.length - Number(ev.target.value))}>
               <option value={b.levels.length}>All {b.levels.length} floors</option>
               {b.levels.slice(0, -1).map((lv, i) => <option key={i} value={i + 1}>{i ? `Up to ${lv.name}` : `${lv.name} only`}</option>).reverse()}
             </select>
