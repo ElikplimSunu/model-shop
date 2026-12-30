@@ -150,6 +150,8 @@ const at = await app();
 // Without a graphics card Chrome draws in 3D by a program of its own, SwiftShader. On Linux it takes Mesa's here, as the other two do: that is five to twenty times as fast. Where Mesa is not installed Chrome goes back to its own
 const DRAW = process.platform === 'linux' ? ['--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] : ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'];
 const open = () => playwright[BROWSER].launch({ chromium: { args: DRAW }, firefox: { headless: false, firefoxUserPrefs: { 'webgl.force-enabled': true } } }[BROWSER]); // Firefox draws in 3D only in a window; with no screen, start this with xvfb-run
+/** Where the lengths of two of the clinic's walls are written in the view, which shows from where the building is seen. */
+const seen = async (p) => { await p.waitForTimeout(1500); const v = await p.locator('.view canvas').boundingBox(); return Promise.all(['18.25 m', '8.25 m'].map(async (t) => { const r = await p.locator('.dim-label', { hasText: new RegExp(`^${t}$`) }).boundingBox(); return [Math.round(r.x - v.x), Math.round(r.y - v.y)]; })); };
 const SIZES = { desktop: [1440, 900], laptop: [1100, 800], phone: [390, 844] };
 let failed = 0;
 const gone = new Set(); // drawings one check deleted: another, open on the same list, may still have been asking for their pictures
@@ -640,6 +642,14 @@ const checks = [
     // a link leads straight into it
     await p.goto(`${at}/how-it-works/`); await p.goto(`${at}/buildings/#clinic`);
     await label.waitFor();
+    if (size === 'phone') return;
+    // and out of it again, also for who comes for the first time: the building is seen as by who never went in
+    const first = await p.context().browser().newContext({ viewport: p.viewportSize() }), q = await first.newPage();
+    await q.goto(`${at}/buildings/#clinic`); await q.locator('.view canvas[data-spot]').waitFor();
+    await q.getByRole('button', { name: '3D', exact: true }).click();
+    const out = await seen(q); await first.close();
+    await p.goto(`${at}/objects/`); await p.goto(`${at}/buildings/`); await p.getByRole('tab', { name: 'Numbers' }).click(); await numbers(p).fill(String(read('public/samples/clinic.json')));
+    for (const [k, at] of (await seen(p)).entries()) assert.ok(Math.hypot(at[0] - out[k][0], at[1] - out[k][1]) < 1.5, `the building from outside: ${out[k]} after a walk, ${at} without one`);
   }, { size, still: false })),
   ...(STATIC ? [] : [() => check('a painted room is seen plain and imagined with a controller, and with a headset on', async (p, { button }) => {
     await p.route('**/clinic-look/index.json', (r) => r.fulfill({ json: { rooms: [] } }));
@@ -1018,7 +1028,7 @@ const checks = [
       if (slow) { await p.waitForTimeout(500); await p.evaluate(() => { window.stopped = true; }); await p.setViewportSize({ width: 1440, height: 860 }); await p.waitForTimeout(500); }
       await view.evaluate((e) => e.scrollIntoView({ block: 'center' }));
       const r = await view.boundingBox(), [x, y] = [r.x + r.width / 2, r.y + r.height * 0.7];
-      if (phone) { await p.touchscreen.tap(x, y); await panel.getByRole('button', { name: 'Put it here' }).click(); } else { await p.mouse.move(x, y); await p.waitForTimeout(500); if (slow) { await p.mouse.down(); await p.mouse.move(x + 2, y + 1); await p.mouse.up(); await p.evaluate(() => { window.stopped = false; }); } else await p.mouse.click(x, y); } // a hand is never quite still
+      if (phone) { await p.touchscreen.tap(x, y); await panel.getByRole('button', { name: 'Put it here' }).click(); } else { await p.mouse.move(x, y); await p.waitForTimeout(500); if (slow) { await p.mouse.down(); await p.mouse.move(x + 2, y + 1); await p.mouse.up(); await p.evaluate(() => { window.stopped = false; }); await p.setViewportSize({ width: 1440, height: 900 }); } else await p.mouse.click(x, y); } // a hand is never quite still
       await panel.getByRole('button', { name: 'Take out' }).waitFor();
     };
     // somebody walks in the clinic and leaves for an object
@@ -1026,6 +1036,8 @@ const checks = [
     const clinic = JSON.parse(read('public/samples/clinic.json')), had = clinic.levels[1].fixtures.length;
     await p.getByRole('tab', { name: 'Numbers' }).click();
     await numbers(p).fill(JSON.stringify(clinic));
+    const outside = await seen(p);
+    const leave = async () => { await button('3D').click(); for (const [k, at] of (await seen(p)).entries()) assert.ok(Math.hypot(at[0] - outside[k][0], at[1] - outside[k][1]) < 1.5, `whoever comes out sees the building as before: ${at} for ${outside[k]}`); };
     await button('Walk').click();
     await p.locator('.view canvas[data-spot]').waitFor();
     const spot = () => view.getAttribute('data-spot'), door = await spot();
@@ -1052,6 +1064,7 @@ const checks = [
     const { fixtures } = (await shows()).levels[1], lamp = fixtures.at(-1);
     assert.equal(fixtures.length, had + 1);
     assert.deepEqual([lamp.kind, lamp.name, lamp.h], ['model', 'desk lamp', 0.48]);
+    await leave(); // the page was opened inside
 
     // the same one again from the list, and one that has no size: Furnish asks for it, and Objects then knows it too
     await go('Objects');
@@ -1072,6 +1085,7 @@ const checks = [
     await put();
     assert.deepEqual((await shows()).levels[1].fixtures.slice(had).map((f) => [f.name, f.h]), [['desk lamp', 0.48], ['stool', 0.45], ['desk lamp', 0.48]]);
     assert.ok((await download('3D .glb')).data.toString('latin1').includes('"stool"'), 'they are in the .glb');
+    await leave();
 
     // the next visit: the objects are still there, with their sizes, and can be removed for good
     await p.goto(`${at}/objects/`);

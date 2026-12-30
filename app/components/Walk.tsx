@@ -1,7 +1,7 @@
 'use client';
 
 import { useFrame, useThree } from '@react-three/fiber';
-import { ComponentRef, ReactNode, RefObject, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ComponentRef, ReactNode, RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import type { OrbitControls } from '@react-three/drei';
 import type { Building, Point } from '@/lib/building';
@@ -86,7 +86,7 @@ export function tell(w: Way, told: RefObject<Spot | null>, view: HTMLElement) {
 export function Walker({ wayRef, place, still, busy, use, onRoom, onOut, onFull, onLook, onNext }: { wayRef: RefObject<Way>; place: Place; still: boolean; busy: boolean; use?: RefObject<((at: Point | null, finger: boolean) => boolean) | null>; onRoom: (by: number) => void; onOut: () => void; onFull: () => void; onLook?: () => void; /** To where the next picture of the room was taken. */ onNext?: () => void }) {
   const get = useThree((s) => s.get), eye = useRef<number | null>(null), told = useRef<Spot | null>(null), down = useRef(new Set<number>());
 
-  useEffect(() => {
+  useLayoutEffect(() => { // before the first picture from inside, or that is what would be put back
     const { camera, gl } = get(), cam = camera as THREE.PerspectiveCamera;
     const was = { at: cam.position.clone(), turn: cam.quaternion.clone(), fov: cam.fov, near: cam.near, far: cam.far };
     return () => {
