@@ -165,8 +165,9 @@ function Crew({ run, name, late, onDone, children }: { run: string; name: string
   </>;
 }
 
-/** Frames the whole building once per size, and saves that view for Reset. */
-function Fit({ b, also, own }: { b: Building; also: Held[]; own: boolean }) {
+/** Frames the whole building once per size, and saves that view for Reset. `inside`: somebody walks in it, whose eyes are not to be moved; if the size has changed meanwhile, it is framed anew when they come out. */
+function Fit({ b, also, own, inside }: { b: Building; also: Held[]; own: boolean; inside: boolean }) {
+  const framed = useRef('');
   const size = useThree((s) => s.size);
   const get = useThree((s) => s.get);
   const e = extents(b);
@@ -178,6 +179,8 @@ function Fit({ b, also, own }: { b: Building; also: Held[]; own: boolean }) {
   }
   const key = `${e.width.toFixed(1)}|${e.depth.toFixed(1)}|${e.height.toFixed(1)}|${e.below.toFixed(1)}|${size.width}x${size.height}`;
   useEffect(() => {
+    if (inside || framed.current === key) return;
+    framed.current = key;
     const { camera, controls } = get(); // OrbitControls registers itself as the default (makeDefault)
     const cam = camera as THREE.PerspectiveCamera, c = controls as Controls | null;
 
@@ -190,7 +193,7 @@ function Fit({ b, also, own }: { b: Building; also: Held[]; own: boolean }) {
     cam.near = dist / 100; cam.far = dist * 20; cam.updateProjectionMatrix();
     cam.lookAt(center);
     if (c) { c.target.copy(center); c.update(); c.saveState(); }
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps -- refit only when the size changes, not on every edit
+  }, [key, inside]); // eslint-disable-line react-hooks/exhaustive-deps -- refit only when the size changes, not on every edit
   return null;
 }
 
@@ -433,7 +436,7 @@ export default function BuildingViewer({ ref, tour = false, onTour, real, b, roo
         {part && part.level < shownLevels && <Picked3D b={b} part={part} />}
         {!walk && parts.length > 0 && <Sizes labels={labels} edge={edge} top={Math.min(e.height, shown.roof?.eaves ?? Infinity)} />}
         <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={Math.PI / 2 - 0.02} />
-        <Fit b={b} also={captured} own={model} />{/* after the controls: its effect needs them registered (effects run in tree order) */}
+        <Fit b={b} also={captured} own={model} inside={walk && !!inside} />{/* after the controls: its effect needs them registered (effects run in tree order) */}
         <AtRest />
       </Canvas>
       </In3D>

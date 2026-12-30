@@ -87,15 +87,21 @@ export function Walker({ wayRef, place, still, busy, use, onRoom, onOut, onFull,
   const get = useThree((s) => s.get), eye = useRef<number | null>(null), told = useRef<Spot | null>(null), down = useRef(new Set<number>());
 
   useEffect(() => {
-    const { camera, controls, gl } = get(), cam = camera as THREE.PerspectiveCamera, orbit = controls as ComponentRef<typeof OrbitControls> | null;
+    const { camera, gl } = get(), cam = camera as THREE.PerspectiveCamera;
     const was = { at: cam.position.clone(), turn: cam.quaternion.clone(), fov: cam.fov, near: cam.near, far: cam.far };
-    if (orbit) orbit.enabled = false;
     return () => {
       cam.position.copy(was.at); cam.quaternion.copy(was.turn); cam.fov = was.fov; cam.near = was.near; cam.far = was.far; cam.updateProjectionMatrix();
-      if (orbit) orbit.enabled = true;
       if (document.pointerLockElement === gl.domElement) document.exitPointerLock();
     };
   }, [get]);
+  // The mouse turns the head now, not the building. Who comes back to a walk is in it before these are ready
+  const orbits = useThree((s) => s.controls);
+  useEffect(() => {
+    const orbit = get().controls as ComponentRef<typeof OrbitControls> | null;
+    if (!orbit) return;
+    orbit.enabled = false;
+    return () => { orbit.enabled = true; };
+  }, [get, orbits]);
 
   useEffect(() => {
     const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || !!t.closest('input, textarea, select, [role="tab"], dialog'));

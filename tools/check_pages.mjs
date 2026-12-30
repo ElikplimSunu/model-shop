@@ -1012,11 +1012,13 @@ const checks = [
   ...['desktop', 'phone'].map((size) => () => check(`an object made here goes into the building, which waits as it was left, ${size}`, async (p, { button, tidy, download }) => {
     const phone = size === 'phone', view = p.locator('.view canvas'), panel = p.getByRole('group', { name: 'Furnish' }), go = async (n) => { await p.locator('nav').getByRole('link', { name: n, exact: true }).click(); await p.locator('nav [aria-current="page"]', { hasText: n }).waitFor(); };
     const text = () => numbers(p).inputValue(), shows = async () => { await p.getByRole('tab', { name: 'Numbers' }).click(); return JSON.parse(await text()); }, tall = p.getByRole('textbox', { name: 'Height', exact: true });
-    const put = async () => {
+    await p.addInitScript(() => { const next = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (draw) => next(function wait(t) { if (window.stopped) next(wait); else draw(t); }); });
+    const put = async (slow) => { // `slow`: the view is not drawn again between a change of its size and the click, as on a slow computer
       await panel.getByText('Put it here').waitFor();
+      if (slow) { await p.waitForTimeout(500); await p.evaluate(() => { window.stopped = true; }); await p.setViewportSize({ width: 1440, height: 860 }); await p.waitForTimeout(500); }
       await view.evaluate((e) => e.scrollIntoView({ block: 'center' }));
       const r = await view.boundingBox(), [x, y] = [r.x + r.width / 2, r.y + r.height * 0.7];
-      if (phone) { await p.touchscreen.tap(x, y); await panel.getByRole('button', { name: 'Put it here' }).click(); } else { await p.mouse.move(x, y); await p.waitForTimeout(500); await p.mouse.click(x, y); }
+      if (phone) { await p.touchscreen.tap(x, y); await panel.getByRole('button', { name: 'Put it here' }).click(); } else { await p.mouse.move(x, y); await p.waitForTimeout(500); if (slow) { await p.mouse.down(); await p.mouse.move(x + 2, y + 1); await p.mouse.up(); await p.evaluate(() => { window.stopped = false; }); } else await p.mouse.click(x, y); } // a hand is never quite still
       await panel.getByRole('button', { name: 'Take out' }).waitFor();
     };
     // somebody walks in the clinic and leaves for an object
@@ -1065,7 +1067,7 @@ const checks = [
     await ask.fill('high'); await ask.press('Enter');
     await tidy('an object that is asked its size', '.view');
     await ask.fill('45'); await ask.press('Enter');
-    await put();
+    await put(!phone);
     await list.selectOption({ label: 'desk lamp' });
     await put();
     assert.deepEqual((await shows()).levels[1].fixtures.slice(had).map((f) => [f.name, f.h]), [['desk lamp', 0.48], ['stool', 0.45], ['desk lamp', 0.48]]);
