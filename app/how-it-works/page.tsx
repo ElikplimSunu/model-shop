@@ -103,7 +103,7 @@ export default function HowItWorks() {
         <p>
           The walk shows what the drawing says and nothing else. If you like, an image model paints a room over it, on your
           own computer. It may paint, but it may not build: the app knows where every corner, door and window is in each
-          picture, measures the painted one against that, and leaves out any in which a wall moved, a window is missing or something was made up.
+          picture, measures the painted one against that, and leaves out what is wrong: a wall that moved, a window that is missing, a chair that nobody drew.
           What is left is laid on the walls, the floor and the furniture point by point, so it stays where it is while you walk about.{' '}
           <a href={`${BASE}/buildings/#clinic`}>Walk through the finished clinic</a>.
         </p>
