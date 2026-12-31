@@ -13,13 +13,14 @@ const painter = () => {
   if (!url) return null;
   let host = '';
   try { host = new URL(url).hostname; } catch { return null; }
-  return { url, here: /^(localhost|127\.0\.0\.1|\[::1\])$/.test(host) }; // here: nothing leaves this computer, and nothing is paid
+  const here = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(host), own = Math.round(Number(process.env.LOOK_SIZE) / 16) * 16;
+  return { url, here, px: !here ? 1024 : own ? Math.max(256, Math.min(1024, own)) : 512 }; // here: nothing leaves this computer, and nothing is paid
 };
 
 /** GET /api/look -> whether there is a painter, whether it is this computer, how large its pictures are, and what one costs at most. */
 export const GET = own(async () => {
   const p = painter();
-  return NextResponse.json(p ? { ready: true, here: p.here, px: p.here ? 512 : 1024, dollars: p.here ? 0 : JOB.look } : { ready: false }, { headers: { 'Cache-Control': 'no-store' } });
+  return NextResponse.json(p ? { ready: true, here: p.here, px: p.px, dollars: p.here ? 0 : JOB.look } : { ready: false }, { headers: { 'Cache-Control': 'no-store' } });
 });
 
 /** POST /api/look { image: base64 png, prompt, seed } -> { image: base64 } */
@@ -30,7 +31,7 @@ export const POST = own(async (request: NextRequest, me) => {
   if (typeof image !== 'string' || typeof prompt !== 'string' || !/^[A-Za-z0-9+/=]+$/.test(image) || image.length > 12_000_000 || prompt.length > 3000 || !Number.isInteger(seed)) return fail(400, 'It needs a picture and what to paint.');
   const wrong = p.here ? null : job(me, 'look');
   if (wrong) return fail(402, wrong);
-  const size = p.here ? 512 : 1024, form = new FormData();
+  const size = p.px, form = new FormData();
   form.set('image', new Blob([Buffer.from(image, 'base64')], { type: 'image/png' }), 'room.png');
   for (const [k, v] of Object.entries({ prompt, size: `${size}x${size}`, seed: String(seed), n: '1' })) form.set(k, v);
   try {

@@ -60,10 +60,22 @@ test('one that came out a little too large is pulled straight, and then it is go
   const v = said(large);
   expect(v.kept).toBeGreaterThan(0.94); expect(v.good).toBe(true);
   expect(v.rgba).not.toBe(large);
+  const clear = [...Array(PX * PX).keys()].filter((i) => !v.rgba[i * 4 + 3]).map((i) => { const x = i % PX, y = (i - x) / PX; return Math.min(x, y, PX - 1 - x, PX - 1 - y); }); // how far from the edge
+  expect(clear.length).toBeGreaterThan(PX); expect(Math.max(...clear)).toBeLessThan(30); // what is at the edge of ours was past the edge of the painted one
 });
-test('one of another room is refused', () => {
-  expect(said(painted((x, y) => [PX - 1 - x, y])).good).toBe(false); // seen in a mirror
-  expect(said(painted((x, y) => [x, y * 0.8 + 20])).good).toBe(false); // a lower room
+test('one of another room is refused, all of it', () => {
+  for (const v of [said(painted((x, y) => [PX - 1 - x, y])), /* seen in a mirror */ said(painted((x, y) => [x, y * 0.8 + 20])) /* a lower room */]) { expect(v.good).toBe(false); expect(v.right).toBeLessThan(0.3); }
+});
+test('one that is wrong in one place is right elsewhere', () => {
+  const at = (v: ReturnType<typeof said>, x: number, y: number) => v.bad![y * PX + x], covers = (x: number, y: number) => ours[(y * PX + x) * 4] === 250;
+  const made = said(painted(undefined, (x, y) => (x > 60 && x < 100 && y > 130 && y < 290 ? 110 : undefined))), lost = said(painted(undefined, (x, y) => (covers(x, y) ? 192 : undefined)));
+  expect(made.good).toBe(false); expect(made.right).toBeGreaterThan(0.5); expect(made.right).toBeLessThan(0.9);
+  for (const [x, y] of [[62, 200], [80, 200], [98, 200]]) expect(at(made, x, y), `the door that was made up, at ${x}`).toBe(1);
+  expect(at(made, 300, 340)).toBe(0); // the floor on the other side
+  expect(lost.good).toBe(false); expect(lost.gone).toBe(1); expect(lost.right).toBeGreaterThan(0.5);
+  const window = [...Array(PX * PX).keys()].filter((i) => covers(i % PX, Math.floor(i / PX)));
+  expect(window.length).toBeGreaterThan(500); expect(window.every((i) => lost.bad![i])).toBe(true); expect(at(lost, 300, 340)).toBe(0);
+  expect(said(painted()).bad).toBeNull(); expect(said(painted()).right).toBe(1);
 });
 test('a door that was made up on a bare wall is found, and the picture is refused', () => {
   const door = (x: number, y: number) => (x > 60 && x < 100 && y > 130 && y < 290 ? 110 : undefined), p = painted(undefined, door), v = said(p);
@@ -94,10 +106,19 @@ test('a wooden door that stands open behind a doorway and was painted as a plain
   expect(said([145, 145, 147], [])).toBe(0);
   const narrow = with_([200, 175, 140]); // as bright as the wall, and a third of it is wall
   for (let y = 131; y < 260; y++) for (let x = 61; x < 74; x++) narrow.set([176, 176, 177, 255], (y * PX + x) * 4);
-  expect(turned(door, lightOf(narrow), PX, HALF, { theirs: tintOf(narrow), ours: tintOf(own), at: [[80 / PX, 200 / PX]] })).toBe(1);
-  const lit = (light: (x: number) => number) => { const p = with_([170, 130, 85]); for (let y = 131; y < 260; y++) for (let x = 61; x < 100; x++) p.set([170, 130, 85].map((v) => v * light(x)), (y * PX + x) * 4); return turned(door, lightOf(p), PX, HALF, { theirs: tintOf(p), ours: tintOf(own), at: [[80 / PX, 200 / PX]] }); };
+  expect(turned(door, lightOf(narrow), PX, HALF, undefined, { theirs: tintOf(narrow), ours: tintOf(own), at: [[80 / PX, 200 / PX]] })).toBe(1);
+  const lit = (light: (x: number) => number) => { const p = with_([170, 130, 85]); for (let y = 131; y < 260; y++) for (let x = 61; x < 100; x++) p.set([170, 130, 85].map((v) => v * light(x)), (y * PX + x) * 4); return turned(door, lightOf(p), PX, HALF, undefined, { theirs: tintOf(p), ours: tintOf(own), at: [[80 / PX, 200 / PX]] }); };
   expect(lit((x) => 0.6 + (x - 61) / 45)).toBe(0); // from shade into light, and wood all over
   expect(lit((x) => (x < 74 ? 0.2 : 1))).toBe(1); // a third of it is a dark opening
+});
+test('a door that was painted narrower, with a second one of the same wood beside it, is found by the line between them', () => {
+  const door = shape.slice(), on = (x: number, y: number) => x > 40 && x < 110 && y > 110 && y < 280 && shape[(y * PX + x) * 4 + 1] === 0;
+  for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) if (on(x, y)) door[(y * PX + x) * 4 + 3] = LEAF;
+  const as = (tone: (x: number, y: number) => number) => lightOf(painted(undefined, (x, y) => (on(x, y) ? tone(x, y) : undefined))), two = as((x) => (x < 70 ? 128 : 150));
+  expect(turned(door, two, PX, HALF, plain)).toBe(1);
+  expect(turned(door, two, PX, HALF, two)).toBe(0); // the drawing has that line too
+  expect(turned(door, as((x, y) => (x < 70 && y > 200 ? 128 : 150)), PX, HALF, plain)).toBe(0); // a shade on half of it
+  expect(turned(door, as((x) => (x < 44 ? 128 : 150)), PX, HALF, plain)).toBe(0); // its own edge, with the hinges
 });
 test('what is small or lies on the slant is no door: a picture on the wall, a patch of sun', () => {
   expect(madeUp(shape, lightOf(painted(undefined, (x, y) => (x > 60 && x < 90 && y > 150 && y < 180 ? 110 : undefined))), plain, PX, HALF)).toEqual([]);

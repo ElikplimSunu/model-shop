@@ -103,11 +103,12 @@ function skin(b: Building, level: number, { outline, holes }: Room): { p: P3; n:
 const CLEAR = 0.25; // metres round where a picture is taken, to what stands about
 const places = new WeakMap<Building, Place>(), placeIn = (b: Building) => { const had = places.get(b) ?? placeOf(b); places.set(b, had); return had; };
 const FINE = 0.03; // how well a point is seen that counts as well enough: from 4 m, on the slant
+const SEEN = 0.4; // what it is worth that a point is seen at all: who walks about sees every corner, and one that no picture shows has only its colour
 /**
  * Where to take the pictures of a room from: as few as show all of it well. A room is best taken from its corners, as photographers of houses
  * do: from one of them nearly everything is in one picture, and the opposite one shows the rest and the other side of the furniture.
  */
-export function viewsOf(b: Building, level: number, room: Room, most = 6, sights: Sight[] = sightsOf(b)): { views: From[]; shown: number } {
+export function viewsOf(b: Building, level: number, room: Room, most = 9, sights: Sight[] = sightsOf(b)): { views: From[]; shown: number } {
   const all = skin(b, level, room), floor = floorsOf(b)[level], up = floor + Math.min(EYE, b.levels[level].height * 0.6), near = sights.filter((s) => s.level === level), ring = room.outline, own = { outline: ring, holes: room.holes };
   const stands: Point[] = [];
   const wide = Math.sqrt(room.area), off = Math.min(0.45, wide * 0.2);
@@ -117,7 +118,7 @@ export function viewsOf(b: Building, level: number, room: Room, most = 6, sights
     if (lz > 5) for (const k of [1, -1]) stands.push([(p[0] + z[0]) / 2 - uz[1] * off * k, (p[1] + z[1]) / 2 + uz[0] * off * k]);
   });
   stands.push(room.at);
-  // a person has to be able to stand there afterwards, to see the room just as it was painted: not in the leaf of an open door either
+  // a person has to be able to stand there afterwards, to look round from there: not in the leaf of an open door either
   const open = stands.filter((at) => holds(own, at) && free(placeIn(b), { at, feet: floor })).filter((p) => !near.some((s) => up > s.low - 0.1 && up < s.top + 0.1 && Math.abs((p[0] - s.c[0]) * s.u[0] + (p[1] - s.c[1]) * s.u[1]) < s.half[0] + CLEAR && Math.abs((p[1] - s.c[1]) * s.u[0] - (p[0] - s.c[0]) * s.u[1]) < s.half[1] + CLEAR));
   // how well each point is seen from each stand, whichever way one looks
   const looks = open.flatMap((at) => {
@@ -125,7 +126,7 @@ export function viewsOf(b: Building, level: number, room: Room, most = 6, sights
       const d: P3 = [p[0] - at[0], p[1] - at[1], p[2] - up], far = Math.hypot(...d), slant = -(d[0] * n[0] + d[1] * n[1] + d[2] * n[2]) / far;
       if (slant < 0.05) return 0;
       const u = d.map((v) => v / far) as P3;
-      return near.some((s) => { const t = meets(s, at, up, u); return t !== null && t < far - 0.07; }) ? 0 : Math.min(1, slant / Math.max(far, 1) ** 2 / FINE);
+      return near.some((s) => { const t = meets(s, at, up, u); return t !== null && t < far - 0.07; }) ? 0 : SEEN + (1 - SEEN) * Math.min(1, slant / Math.max(far, 1) ** 2 / FINE);
     });
     return Array.from({ length: 16 }, (_, k) => {
       const look = (k * Math.PI) / 8, [c, s] = [Math.cos(look), Math.sin(look)];
@@ -137,7 +138,7 @@ export function viewsOf(b: Building, level: number, room: Room, most = 6, sights
   while (views.length < most && looks.length) {
     let gain = 0, pick = looks[0];
     for (const l of looks) { let g = 0; for (let i = 0; i < best.length; i++) if (l.sees[i] > best[i]) g += l.sees[i] - best[i]; if (g > gain) { gain = g; pick = l; } }
-    if (gain < 0.035 * whole) break;
+    if (gain < 0.02 * whole) break;
     views.push(pick.from); pick.sees.forEach((v, i) => { best[i] = Math.max(best[i], v); });
   }
   return { views, shown: whole ? sum() / whole : 0 };
@@ -157,7 +158,7 @@ const WOODEN = /desk|table|shel|cupboard|wardrobe|counter|worktop|bed|cabinet/, 
 /** What the image model is asked for one picture. `words` are somebody's own, on top of the style. */
 export function promptFor(b: Building, level: number, room: Room, from: From, style: Style, words = '', seen = inView(b, from)): string {
   const looks = finishOf(b, b.levels[level], room), is = (side: keyof Finish) => looks[side].is ?? '', { wood, soft, frame, light } = STYLES[style];
-  const made = (name: string) => (WOODEN.test(name) ? `${wood} ${name}` : name === 'chair' ? `${soft} office chair` : SOFT.test(name) ? `${soft} ${name}` : name);
+  const made = (name: string) => (WOODEN.test(name) ? `${wood} ${name}` : name === 'chair' ? `${soft} four-legged chair` : SOFT.test(name) ? `${soft} ${name}` : name);
   const pit = seen.well && !seen.well.all && (seen.things.find((t) => t.name === 'stairs')?.n ?? 2); // the stairs in it, named with it: named on their own, there is a second flight beside it
   const parts = [
     seen.windows ? `${count(seen.windows, 'window')} with ${frame} frames and daylight behind` : '', seen.doors ? count(seen.doors, 'plain open doorway') : '',

@@ -9,12 +9,12 @@ import { free, placeOf } from './walk';
 const clinic = JSON.parse(readFileSync('public/samples/clinic.json', 'utf8')) as Building, UP = clinic.levels.length - 1;
 const room = (level: number, number: string) => roomsOf(clinic, clinic.levels[level]).find((r) => r.number === number)!;
 
-test('every room of the clinic can be shown well in six pictures at most, all taken from where a person can stand in it', () => {
+test('every room of the clinic can be shown well in nine pictures at most, all taken from where a person can stand in it', () => {
   const place = placeOf(clinic);
   clinic.levels.forEach((lv, level) => { for (const r of roomsOf(clinic, lv)) {
     const { views, shown } = viewsOf(clinic, level, r);
-    expect(views.length, `room ${r.number}`).toBeGreaterThan(1); expect(views.length).toBeLessThanOrEqual(6);
-    expect(shown, `${r.number} ${r.name}`).toBeGreaterThan(0.8);
+    expect(views.length, `room ${r.number}`).toBeGreaterThan(1); expect(views.length).toBeLessThanOrEqual(9);
+    expect(shown, `${r.number} ${r.name}`).toBeGreaterThan(0.9);
     for (const v of views) { expect(holds(r, v.at), `room ${r.number} at ${v.at}`).toBe(true); expect(free(place, { at: v.at, feet: floorsOf(clinic)[level] })).toBe(true); expect(v.up - floorsOf(clinic)[level]).toBeGreaterThan(1); }
   } });
 }, 30_000); // eighteen rooms, on a computer that may be busy
@@ -26,7 +26,7 @@ test('what is in view is counted: the meeting room from its corners has its tabl
 }, 30_000);
 test('the painter is told what there is and that there is nothing else', () => {
   const r = room(UP, '204'), from = viewsOf(clinic, UP, r).views[0], said = promptFor(clinic, UP, r, from, 'plain', 'soft colours.', { doors: 1, leaves: [{ n: 1, where: 'on the left' }], behind: [], boards: [], windows: 0, things: [{ name: 'chair', n: 6 }, { name: 'table', n: 1 }, { name: 'stairs', n: 2 }], well: null });
-  for (const s of ['one plain open doorway', 'one flat light oak door with a handle on the left', 'two flights of stairs', 'six black office chairs', 'one light oak table', 'plain white painted walls', 'grey carpet tiles', 'white mineral tiles', 'There is no window, no other door and no other furniture', 'this style: soft colours.']) expect(said).toContain(s);
+  for (const s of ['one plain open doorway', 'one flat light oak door with a handle on the left', 'two flights of stairs', 'six black four-legged chairs', 'one light oak table', 'plain white painted walls', 'grey carpet tiles', 'white mineral tiles', 'There is no window, no other door and no other furniture', 'this style: soft colours.']) expect(said).toContain(s);
   expect(said).not.toContain('..');
   expect(promptFor(clinic, UP, r, from, 'warm', '', { doors: 0, leaves: [], behind: [], boards: [], windows: 2, things: [], well: null })).toMatch(/two windows with dark bronze frames.*no other window, no door and no furniture/);
   expect(viewsOf(clinic, UP, r).views.map((v) => inView(clinic, v).leaves.map((l) => l.n))).toContainEqual([1]); // the door of the meeting room stands open into it
@@ -35,14 +35,14 @@ test('the painter is told what there is and that there is nothing else', () => {
 test('the painter is told where the chair stands that the edge of a picture cuts, or it paints a whole one beside it, and that there is a row far away, or it leaves that out', () => {
   const chair = clinic.levels[0].fixtures!.find((f) => f.kind === 'chair' && holds(room(0, 'G02'), f.at))!, said = (look: number, more = 0) => promptFor(alone(more), 0, room(0, 'G02'), { at: [chair.at[0], chair.at[1] - 1.2], up: floorsOf(clinic)[0] + 1.6, look }, 'plain');
   const alone = (more: number) => { const b = structuredClone(clinic); b.levels[0].fixtures = [chair, ...Array.from({ length: more }, (_, i) => ({ ...chair, at: [chair.at[0] + 0.7 * (i + 1), chair.at[1] + 0.3] as [number, number] }))]; return b; };
-  expect(said(Math.PI / 2)).toContain('one black office chair close to the camera at the bottom, plain white painted walls');
-  expect(said(Math.PI / 2 - 0.6)).toContain('one black office chair close to the camera at the lower left, ');
-  expect(said(Math.PI / 2 + 0.6)).toContain('one black office chair close to the camera at the lower right, ');
-  expect(said(Math.PI / 2 - 0.3, 1)).toMatch(/one black office chair close to the camera at the (bottom|lower left), one more black office chair further away/);
+  expect(said(Math.PI / 2)).toContain('one black four-legged chair close to the camera at the bottom, plain white painted walls');
+  expect(said(Math.PI / 2 - 0.6)).toContain('one black four-legged chair close to the camera at the lower left, ');
+  expect(said(Math.PI / 2 + 0.6)).toContain('one black four-legged chair close to the camera at the lower right, ');
+  expect(said(Math.PI / 2 - 0.3, 1)).toMatch(/one black four-legged chair close to the camera at the (bottom|lower left), one more black four-legged chair further away/);
   const waiting = room(0, 'G01'), all = viewsOf(clinic, 0, waiting).views.map((v) => promptFor(clinic, 0, waiting, v, 'plain'));
-  expect(all.filter((p) => p.includes('five black office chairs in a row on the left')).length).toBe(1); // the sixth is nearly all outside of the picture
+  expect(all.filter((p) => p.includes('five black four-legged chairs in a row on the left')).length).toBe(1); // the sixth is nearly all outside of the picture
   expect(all[0]).toContain('one plain open doorway, two flat light oak doors with handles in the middle,');
-  expect(all.filter((p) => p.includes('one black office chair close to the camera on the left, five more black office chairs in a row at the far end on the left')).length).toBe(1);
+  expect(all.filter((p) => p.includes('one black four-legged chair close to the camera on the left, five more black four-legged chairs in a row at the far end on the left')).length).toBe(1);
   const wc = room(0, 'G09'), in_ = viewsOf(clinic, 0, wc).views.map((v) => promptFor(clinic, 0, wc, v, 'plain'));
   expect(in_[1]).toMatch(/There is no window, no door and no furniture/); // the corner of a cistern is in it, and for that a whole toilet was painted
   expect(in_[2]).toContain('one toilet close to the camera at the bottom');
@@ -55,7 +55,8 @@ test('a door that stands open into the next room is named too, and no other door
 });
 test('the painter is told where the floor is open for the stairs, or it lays a floor there', () => {
   const r = room(UP, '206'), told = viewsOf(clinic, UP, r).views.map((v) => promptFor(clinic, UP, r, v, 'plain'));
-  expect(told.filter((p) => /an open stairwell instead of a floor: .* at the walls and the window of the storey below/.test(p) && !p.includes('concrete floor')).length).toBe(2);
+  expect(told.filter((p) => /an open stairwell instead of a floor: .* at the walls and the window of the storey below/.test(p) && !p.includes('concrete floor')).length).toBe(1);
+  expect(told.every((p) => p.includes('an open stairwell'))).toBe(true);
   expect(told.filter((p) => p.includes('an open stairwell in the floor on the left, with straight edges and no railing, in which one flight of concrete stairs goes down') && !p.includes('flight of stairs') && p.includes('a polished concrete floor')).length).toBe(1);
   const below = room(0, 'G06'); // where they start, nothing is open
   expect(viewsOf(clinic, 0, below).views.map((v) => inView(clinic, v).well)).toEqual(expect.not.arrayContaining([expect.anything()]));
