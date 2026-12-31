@@ -28,9 +28,9 @@ const PHOTO = [
 ];
 
 /* data-cs says how the cursors draw a part: "media" in one piece, "none" not at all but what is in it; data-cs-ignore is there at once. */
-const Steps = ({ of }: { of: string[][] }) => (
+const Steps = ({ of, H = 'h3' }: { of: string[][]; H?: 'h2' | 'h3' }) => (
   <ol className="steps" data-cs="none">
-    {of.map(([name, text], i) => <li key={name} data-cs="none"><div className="n">{i + 1}</div><h3>{name}</h3><p>{text}</p></li>)}
+    {of.map(([name, text], i) => <li key={name} data-cs="none"><div className="n">{i + 1}</div><H>{name}</H><p>{text}</p></li>)}
   </ol>
 );
 
@@ -47,7 +47,7 @@ export default function HowItWorks() {
         </p>
       </header>
 
-      <Steps of={DRAWING} />
+      <Steps of={DRAWING} H="h2" />
 
       <section className="cols" data-cs="none">
         <figure data-cs="none">

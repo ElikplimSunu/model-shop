@@ -12,7 +12,7 @@ import type { Scan } from './components/ScanCheck';
 export type Shown = { pick: number; view: string; text: string; good: Building; roof: boolean; hidden: number };
 /** What the Buildings page has open. */
 export type Open = Shown & {
-  rule: Rule; side: 'rooms' | 'check' | 'changes' | 'numbers'; past: { text: string; good: Building }[];
+  rule: Rule; side: 'rooms' | 'check' | 'changes' | 'files' | 'numbers'; past: { text: string; good: Building }[];
   saved: string; mayKeep: boolean; old: Older | null; without: Extra[]; schema: Kind; other: Other | null; scan: Scan | null; held: Held[]; model: boolean; here: Record<string, Here>;
 };
 

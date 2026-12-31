@@ -28,6 +28,7 @@ import { extents, facesOf, grounds, outlineOf, pointOn, wallsOf, type Building, 
 import { accept, ends, exists, floorsOf, heightOf, loose, markOf, nameOf, partAt, remove, setBow, setOpening, setThickness, why, type Part } from '@/lib/edit';
 import Metres from './Metres';
 import { Crops } from './Sheet';
+import { File, Menu, Tool as Pick } from './Tools';
 import { energyOf, toGbXml } from '@/lib/gbxml';
 import { doubtOf } from '@/lib/outlines';
 import { tablesOf } from '@/lib/quantities';
@@ -254,14 +255,14 @@ const TOOLS = { wall: 'Drag from one end of the wall to the other. It jumps to w
 export type Real = { all: Held[]; model: boolean; tape: Tape | null; setTape: Dispatch<SetStateAction<Tape | null>> };
 export type Hands = { walkIn: (capture: number) => unknown; walkTo: (name: string) => { ok: boolean; reason?: string; to?: string; floor?: string; metres?: number }; /** Go in, and show the rooms as they could look, or plain. */ imagine: (on: boolean) => Promise<{ ok: boolean; reason?: string; [k: string]: unknown }> };
 
-export default function BuildingViewer({ ref, tour = false, onTour, real, b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, comparing, onChange, undo = null, without = [], schema = 'IFC2X3', codes = null, stays = false }: { ref?: Ref<Hands>; /** Go in at once, and show the rooms as they could look. */ tour?: boolean; onTour?: () => void; real: Real; b: Building; /** Its drawing must not leave this computer. */ stays?: boolean; without?: Extra[]; schema?: Kind; codes?: Codes | null;  reading: Reading | null; comparing?: { changes: Change[]; on?: Change; dots?: Point[]; level?: number } | null; onChange: (b: Building) => void; undo?: (() => void) | null } & Look & Above) {
+export default function BuildingViewer({ ref, tour = false, onTour, real, b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, comparing, onChange, onFiles, undo = null, without = [], schema = 'IFC2X3', codes = null, stays = false }: { ref?: Ref<Hands>; /** Go in at once, and show the rooms as they could look. */ tour?: boolean; onTour?: () => void; real: Real; b: Building; /** Its drawing must not leave this computer. */ stays?: boolean; without?: Extra[]; schema?: Kind; codes?: Codes | null;  reading: Reading | null; comparing?: { changes: Change[]; on?: Change; dots?: Point[]; level?: number } | null; onChange: (b: Building) => void; /** Show what can be set about the files. */ onFiles?: () => void; undo?: (() => void) | null } & Look & Above) {
   const [tool, setTool] = useState<Tool>(null);
   const part = reading && exists(b, reading.part) ? reading.part : null, sheet = reading && plan !== null ? b.levels[plan].sheet : undefined;
   const onSheet = !!sheet && reading!.onSheet, anySheet = !!reading && b.levels.some((lv) => lv.sheet);
   const here = part && (plan === null || part.level === plan) ? part : null, mark = here && markOf(b.levels[here.level], here), size = here && ends(b.levels[here.level], here);
   const outer = here?.kind === 'wall' && here.i < b.levels[here.level].outline.length;
   const settle = (next: Building) => { reading!.onEdit(next); reading!.setPart(nextAfter(b, next, here!)); };
-  const [zoom, setZoom] = useState(1), [alike, setAlike] = useState(false), [doing, setDoing] = useState<'surfaces' | 'furnish' | 'look' | 'film' | null>(null); // alike: a surface is chosen for all rooms of a kind; doing: what is changed while walking or on the plan
+  const [zoom, setZoom] = useState(1), [alike, setAlike] = useState(false), [doing, setDoing] = useState<'surfaces' | 'furnish' | 'look' | 'film' | 'north' | null>(null); // alike: a surface is chosen for all rooms of a kind; doing: what is changed while walking or on the plan
   const room = plan === null || !picked ? undefined : roomsOf(b, b.levels[plan], rule).find((r) => keyOf(r) === picked.at);
   const doubt = room && doubtOf(b, b.levels[plan!], room);
   const dark = useDark(), can3D = useCan3D();
@@ -396,13 +397,69 @@ export default function BuildingViewer({ ref, tour = false, onTour, real, b, roo
   const rooms = inside && <Rooms b={b} all={inside.all} wayRef={way} onGo={enterRoom} more={captured} onMore={walkIn} />;
   const surfaces = (at: { level: number; room: Room } | null | undefined) => at && <Finishes b={b} level={at.level} room={at.room} all={alike} setAll={setAlike} onChange={onChange} />;
   const things = <Furnish furnish={furnish} walk={walk} keys={mouse} finger={finger} low={full} undo={undo} />;
-  const furnishing = (!walk || inside!.all.length > 0) && <button type="button" aria-pressed={doing === 'furnish'} title="Put furniture and fittings into the building, move them, or take them out." onClick={() => setDoing(doing === 'furnish' ? null : 'furnish')}>Furnish</button>;
+  const hold = (t: NonNullable<typeof doing>) => ({ on: doing === t, onClick: () => setDoing(doing === t ? null : t) }), PUT = 'Put furniture and fittings into the building, move them, or take them out.';
   const find = inside && inside.all.length > 0 && <Find b={b} place={inside.place} all={inside.all} wayRef={way} trip={trip} onAsk={ask} onGo={(s) => go(way.current, s)} />;
 
   const floors = b.levels.map((lv) => lv.name).join('|'); // other floors, a new list: Firefox keeps a list as wide as its first words were
 
   return (
     <section className="view" aria-label={plan === null ? '3D view of the building' : 'Floor plan'}>
+      <div className="viewbar top">
+        <span className="pair" role="group" aria-label="How to show the building">
+          <button type="button" aria-pressed={plan === null && !walk} onClick={() => { setTool(null); setWalking(false); setPlan(null); }}>3D</button>
+          <button type="button" aria-pressed={walk} disabled={!can3D} title="Stand inside at eye height and walk about" onClick={() => { if (!walk) enter(); }}>Walk</button>
+          <button type="button" aria-pressed={plan !== null && !onSheet} onClick={() => { setTool(null); setWalking(false); reading?.setOnSheet(false); if (plan === null) setPlan(part?.level ?? 0); }}>Plan</button>
+          {anySheet && <button type="button" aria-pressed={onSheet} onClick={() => { setWalking(false); reading!.setOnSheet(true); const to = plan ?? part?.level ?? 0; setPlan(b.levels[to].sheet ? to : b.levels.findIndex((lv) => lv.sheet)); }}>Drawing</button>}
+        </span>
+        {plan !== null && b.levels.length > 1 && (
+          <label className="field">Floor
+            <select key={floors} value={plan} onChange={(ev) => setPlan(Number(ev.target.value))}>
+              {b.levels.map((lv, i) => <option key={i} value={i}>{lv.name}</option>).reverse()}
+            </select>
+          </label>
+        )}
+        {plan === null && can3D && !walk && b.levels.length > 1 && (
+          <label className="field">Show
+            <select key={floors} value={shownLevels} onChange={(ev) => setHidden(b.levels.length - Number(ev.target.value))}>
+              <option value={b.levels.length}>All {b.levels.length} floors</option>
+              {b.levels.slice(0, -1).map((lv, i) => <option key={i} value={i + 1}>{i ? `Up to ${lv.name}` : `${lv.name} only`}</option>).reverse()}
+            </select>
+          </label>
+        )}
+        {walk && inside && !full && <>{rooms}{find}</>}
+        <Menu name={ifc === 'busy' ? 'Making .ifc…' : 'Download'}>
+          <ul>
+            {!STATIC && /* the IFC is written by the server; the static copy has none */
+              <File of="Revit" kind=".ifc" off={ifc === 'busy'} onClick={downloadIfc} what="For Revit and other building programs: storeys, walls with their thickness, doors, windows, floors, roof, rooms and grid lines." />}
+            <File of="Revit add-in" kind=".json" onClick={() => save(JSON.stringify(b, null, 1), 'json')} what="The numbers themselves. The Model Shop add-in builds them in your own Revit project as native walls, doors, windows, floors and rooms." />
+            <File of="Excel" kind=".xlsx" onClick={() => save([workbook(tablesOf(b))], 'xlsx')} what="Quantities: floors, rooms, walls by type, doors and windows, each with its measuring rule and where it was drawn." />
+            <File of="Energy" kind=".gbxml" onClick={() => { save(toGbXml(b), 'gbxml'); const { doubts } = energyOf(b); setIfc(doubts.length ? `Check in the .gbxml file. ${doubts.join('. ')}.` : null); }} what="Closed rooms, their walls, floors, roofs, doors and windows. No materials: a drawing does not give them." />
+            <File of="3D" kind=".glb" off={!can3D} onClick={saveScene} what="The building as it looks here, for Blender, PowerPoint and other programs that open 3D models." />
+          </ul>
+          {onFiles && <button type="button" className="linkish" onClick={onFiles}>What goes into them, room outlines and handover</button>}
+        </Menu>
+      </div>
+
+      <div className="desk">
+      <div className="tools" role="group" aria-label="Tools">
+        {plan === null && can3D && <Pick icon="measure" on={!!tape} title="The distance between two points that you click on" onClick={() => setTape(tape ? null : { ends: [], on: [] })}>Measure</Pick>}
+        {plan === null && can3D && !walk && <>
+          <Pick icon="roof" on={!roof} title="Look into the top floor from above" onClick={() => setRoof(!roof)}>Lift roof</Pick>
+          <Pick icon="home" title="The whole building again, as it was first seen" onClick={() => controls.current?.reset()}>Reset view</Pick>
+        </>}
+        {walk && inside && inside.all.length > 0 && <>
+          <Pick icon="chair" {...hold('furnish')} title={PUT}>Furnish</Pick>
+          <Pick icon="surface" {...hold('surfaces')} title="Choose the floor, the walls and the ceiling of the room you are in.">Surfaces</Pick>
+          <Pick icon="picture" {...hold('look')} title="See the rooms as they might look when they are finished, painted by an image model over what the drawing says.">Imagined look</Pick>
+          <Pick icon="film" {...hold('film')} title="Save a walk through the building as a video file, for somebody who will not open this page.">Film</Pick>
+        </>}
+        {walk && inside && <Pick icon="full" title="The view over the whole screen. The F key does the same." onClick={() => fill(true)}>Full screen</Pick>}
+        {headset && plan === null && can3D && <Pick icon="headset" title="Walk through the building at its true size, in the headset that is here." onClick={wear}>Enter VR</Pick>}
+        {plan !== null && !onSheet && <><Pick icon="chair" {...hold('furnish')} title={PUT}>Furnish</Pick><Pick icon="north" {...hold('north')} title="Say which way north is on this plan">North</Pick></>}
+        {onSheet && (['wall', 'door', 'window'] as const).map((t) => <Pick key={t} icon={t} on={tool === t} onClick={() => { reading!.setPart(null); setTool(tool === t ? null : t); }}>{t === 'wall' ? 'Draw a wall' : t === 'door' ? 'Add a door' : 'Add a window'}</Pick>)}
+        {!walk && (here || onSheet) && <Pick icon="undo" off={!reading!.undo} onClick={() => reading!.undo?.()}>Undo</Pick>}
+        {plan !== null && <><Pick icon="more" name="Larger" off={zoom > 7} onClick={() => setZoom(zoom * 1.5)}>Larger</Pick><Pick icon="less" name="Smaller" off={zoom <= 1} onClick={() => setZoom(Math.max(1, zoom / 1.5))}>Smaller</Pick></>}
+      </div>
       <div className="stage" ref={stage} data-full={full || undefined}>
       {onSheet ? <SheetView key={plan} b={b} level={plan!} src={reading!.src(sheet.picture)} zoom={zoom} part={part} setPart={reading!.setPart} tool={tool} setTool={setTool} onEdit={reading!.onEdit} />
         : plan !== null && <FloorPlan b={b} level={plan} rule={rule} picked={picked} onPick={setPicked} zoom={zoom} furnish={doing === 'furnish' ? furnish : undefined} part={part} onPart={reading?.setPart} changes={comparing?.changes} change={comparing?.on} dots={comparing?.level === plan ? comparing?.dots : undefined} />}
@@ -452,10 +509,32 @@ export default function BuildingViewer({ ref, tour = false, onTour, real, b, roo
       {full && inside && (
         <div className="viewbar hud">
           {where}
-          {filming ? <button type="button" onClick={films.stop}>Stop filming and save</button> : !mouse && <>{!trip && rooms}{find}{furnishing}<LookSwitch look={look} onNext={look.shown ? nextPicture : undefined} /><button type="button" onClick={() => fill(false)}>Leave full screen</button></>}
+          {filming ? <button type="button" onClick={films.stop}>Stop filming and save</button> : !mouse && <>{!trip && rooms}{find}{inside.all.length > 0 && <button type="button" aria-pressed={doing === 'furnish'} title={PUT} onClick={hold('furnish').onClick}>Furnish</button>}<LookSwitch look={look} onNext={look.shown ? nextPicture : undefined} /><button type="button" onClick={() => fill(false)}>Leave full screen</button></>}
         </div>
       )}
       {full && inside && doing === 'furnish' && things}
+      </div>
+      </div>
+
+      <div className="settings">{/* of the tool in the hand, or of the part that is picked */}
+        {doing === 'furnish' && !onSheet && !full && (walk ? inside : plan !== null) && things}
+        {walk && inside && doing === 'surfaces' && !full && <InRoom all={inside.all} wayRef={way}>{(s) => surfaces(s) ?? <p className="viewbar">Go into a room to choose its floor, walls and ceiling.</p>}</InRoom>}
+        {walk && inside && inside.all.length > 0 && !full && (doing === 'film' || filming) && <FilmPanel b={b} films={films} place={inside.place} all={inside.all} wayRef={way} look={look} still={still} />}
+        {walk && inside && doing === 'look' && !full && <LookPanel b={bare} look={look} all={inside.all} wayRef={way} onNext={nextPicture} />}
+        {!walk && !onSheet && !here && room && doing !== 'furnish' && surfaces({ level: plan!, room })}
+        {!walk && here && (
+          <div className="viewbar fixbar" role="group" aria-label="The part that is picked">
+            {(here.kind === 'maybe' || !mark?.checked) && <button type="button" onClick={() => settle(accept(b, here))}>{here.kind !== 'maybe' ? 'It is right' : loose(b.levels[here.level], here) ? 'Put it in' : 'It is a wall'}</button>}
+            {!outer && <button type="button" onClick={() => settle(remove(b, here))}>Delete</button>}
+            {here.kind === 'opening' && <Metres label="Width" value={b.levels[here.level].openings![here.i].width} onSet={(width) => reading!.onEdit(setOpening(b, here, { width }))} />}
+            {here.kind === 'opening' && <Metres label="Height" value={b.levels[here.level].openings![here.i].height} onSet={(height) => reading!.onEdit(setOpening(b, here, { height }))} />}
+            {here.kind === 'opening' && b.levels[here.level].openings![here.i].sill !== undefined && <Metres label="Sill" least={0} value={b.levels[here.level].openings![here.i].sill!} onSet={(sill) => reading!.onEdit(setOpening(b, here, { sill }))} />}
+            {here.kind === 'wall' && <Metres label="Thickness" value={wallsOf(b.levels[here.level])[here.i].thickness ?? b.wallThickness} onSet={(t) => reading!.onEdit(setThickness(b, here, t))} />}
+            {here.kind === 'wall' && <Metres label="Curve" least={-50} title="How far its middle stands off the straight line between its two ends. 0 is a straight wall; a minus sign bends it the other way." value={wallsOf(b.levels[here.level])[here.i].bow ?? 0} onSet={(v) => reading!.onEdit(setBow(b, here, v))} />}
+            {!onSheet && anySheet && b.levels[here.level].sheet && <button type="button" onClick={() => { setPlan(here.level); reading!.setOnSheet(true); }}>See it on the drawing</button>}
+          </div>
+        )}
+        {plan !== null && !onSheet && doing === 'north' && <div className="viewbar" role="group" aria-label="North"><North value={b.north ?? 0} onSet={(north) => onChange({ ...b, north })} /><p>Degrees clockwise from straight up the plan. The files for Revit and for energy programs carry it.</p></div>}
       </div>
 
       {tape && plan === null ? (
@@ -470,90 +549,8 @@ export default function BuildingViewer({ ref, tour = false, onTour, real, b, roo
         <p className="sizes" role="status"><b>{titleOf(room)}, <span className="num">{room.area.toFixed(1)} m²</span></b> on {b.levels[plan!].name}{doubt && <>. <mark>To check</mark> {doubt}</>}</p>
       ) : plan !== null ? (
         <p className="sizes"><b>{b.levels[plan].name}</b>{comparing?.dots ? comparing.level === plan ? <>, with the scan on it. <span className="key"><i data-kind="dots" />scan <i data-kind="was" />drawn <i data-kind="now" />as it stands</span></> : ', to scale. The scan is of another floor.' : comparing ? <>, and what changed. <span className="key"><i data-kind="was" />before <i data-kind="now" />now</span></> : ', to scale. Pick a room here or in the list.'}</p>
-      ) : <p className="sizes"><b className="num">{e.width.toFixed(2)} × {e.depth.toFixed(2)} m</b> outside, <b className="num">{(e.height - e.ground).toFixed(2)} m</b> from ground to roof top{under > 0 && `, lowest floor ${under.toFixed(2)} m below ground`}</p>}
-
-      {doing === 'furnish' && !onSheet && !full && (walk ? inside : plan !== null) && things}
-      {walk && inside && doing === 'surfaces' && !full && <InRoom all={inside.all} wayRef={way}>{(s) => surfaces(s) ?? <p className="viewbar">Go into a room to choose its floor, walls and ceiling.</p>}</InRoom>}
-      {walk && inside && inside.all.length > 0 && !full && (doing === 'film' || filming) && <FilmPanel b={b} films={films} place={inside.place} all={inside.all} wayRef={way} look={look} still={still} />}
-      {walk && inside && doing === 'look' && !full && <LookPanel b={bare} look={look} all={inside.all} wayRef={way} onNext={nextPicture} />}
-      {!walk && !onSheet && !here && room && doing !== 'furnish' && surfaces({ level: plan!, room })}
-
-      {!walk && (here || onSheet) && (
-        <div className="viewbar fixbar">
-          {here ? <>
-            {(here.kind === 'maybe' || !mark?.checked) && <button type="button" onClick={() => settle(accept(b, here))}>{here.kind !== 'maybe' ? 'It is right' : loose(b.levels[here.level], here) ? 'Put it in' : 'It is a wall'}</button>}
-            {!outer && <button type="button" onClick={() => settle(remove(b, here))}>Delete</button>}
-            {here.kind === 'opening' && <Metres label="Width" value={b.levels[here.level].openings![here.i].width} onSet={(width) => reading!.onEdit(setOpening(b, here, { width }))} />}
-            {here.kind === 'opening' && <Metres label="Height" value={b.levels[here.level].openings![here.i].height} onSet={(height) => reading!.onEdit(setOpening(b, here, { height }))} />}
-            {here.kind === 'opening' && b.levels[here.level].openings![here.i].sill !== undefined && <Metres label="Sill" least={0} value={b.levels[here.level].openings![here.i].sill!} onSet={(sill) => reading!.onEdit(setOpening(b, here, { sill }))} />}
-            {here.kind === 'wall' && <Metres label="Thickness" value={wallsOf(b.levels[here.level])[here.i].thickness ?? b.wallThickness} onSet={(t) => reading!.onEdit(setThickness(b, here, t))} />}
-            {here.kind === 'wall' && <Metres label="Curve" least={-50} title="How far its middle stands off the straight line between its two ends. 0 is a straight wall; a minus sign bends it the other way." value={wallsOf(b.levels[here.level])[here.i].bow ?? 0} onSet={(v) => reading!.onEdit(setBow(b, here, v))} />}
-            {!onSheet && anySheet && b.levels[here.level].sheet && <button type="button" onClick={() => { setPlan(here.level); reading!.setOnSheet(true); }}>See it on the drawing</button>}
-          </> : (
-            <span className="pair" role="group" aria-label="Draw what is missing">
-              {(['wall', 'door', 'window'] as const).map((t) => <button key={t} type="button" aria-pressed={tool === t} onClick={() => setTool(tool === t ? null : t)}>{t === 'wall' ? 'Draw a wall' : t === 'door' ? 'Add a door' : 'Add a window'}</button>)}
-            </span>
-          )}
-          <button type="button" disabled={!reading!.undo} onClick={() => reading!.undo?.()}>Undo</button>
-        </div>
-      )}
-
-      <div className="viewbar">
-        <span className="pair" role="group" aria-label="How to show the building">
-          <button type="button" aria-pressed={plan === null && !walk} onClick={() => { setTool(null); setWalking(false); setPlan(null); }}>3D</button>
-          <button type="button" aria-pressed={walk} disabled={!can3D} title="Stand inside at eye height and walk about" onClick={() => { if (!walk) enter(); }}>Walk</button>
-          <button type="button" aria-pressed={plan !== null && !onSheet} onClick={() => { setTool(null); setWalking(false); reading?.setOnSheet(false); if (plan === null) setPlan(part?.level ?? 0); }}>Plan</button>
-          {anySheet && <button type="button" aria-pressed={onSheet} onClick={() => { setWalking(false); reading!.setOnSheet(true); const to = plan ?? part?.level ?? 0; setPlan(b.levels[to].sheet ? to : b.levels.findIndex((lv) => lv.sheet)); }}>Drawing</button>}
-        </span>
-        {plan !== null && b.levels.length > 1 && (
-          <label className="field">Floor
-            <select key={floors} value={plan} onChange={(ev) => setPlan(Number(ev.target.value))}>
-              {b.levels.map((lv, i) => <option key={i} value={i}>{lv.name}</option>).reverse()}
-            </select>
-          </label>
-        )}
-        {plan !== null && (
-          <span className="pair" role="group" aria-label={onSheet ? 'Size of the drawing' : 'Size of the plan'}>
-            <button type="button" aria-label="Smaller" disabled={zoom <= 1} onClick={() => setZoom(Math.max(1, zoom / 1.5))}>−</button>
-            <button type="button" aria-label="Larger" disabled={zoom > 7} onClick={() => setZoom(zoom * 1.5)}>+</button>
-          </span>
-        )}
-        {plan !== null && !onSheet && <North value={b.north ?? 0} onSet={(north) => onChange({ ...b, north })} />}
-        {!walk && plan !== null && !onSheet && furnishing}
-        {walk && inside && <>{!full && <>{rooms}{find}{furnishing}</>}{inside.all.length > 0 && <button type="button" aria-pressed={doing === 'surfaces'} title="Choose the floor, the walls and the ceiling of the room you are in." onClick={() => setDoing(doing === 'surfaces' ? null : 'surfaces')}>Surfaces</button>}{inside.all.length > 0 && <button type="button" aria-pressed={doing === 'look'} title="See the rooms as they might look when they are finished, painted by an image model over what the drawing says." onClick={() => setDoing(doing === 'look' ? null : 'look')}>Imagined look</button>}{inside.all.length > 0 && <button type="button" aria-pressed={doing === 'film'} title="Save a walk through the building as a video file, for somebody who will not open this page." onClick={() => setDoing(doing === 'film' ? null : 'film')}>Film</button>}<button type="button" title="The view over the whole screen. The F key does the same." onClick={() => fill(true)}>Full screen</button></>}
-        {headset && plan === null && can3D && <button type="button" title="Walk through the building at its true size, in the headset that is here." onClick={wear}>Enter VR</button>}
-        {plan === null && can3D && !walk && b.levels.length > 1 && (
-          <label className="field">Show
-            <select key={floors} value={shownLevels} onChange={(ev) => setHidden(b.levels.length - Number(ev.target.value))}>
-              <option value={b.levels.length}>All {b.levels.length} floors</option>
-              {b.levels.slice(0, -1).map((lv, i) => <option key={i} value={i + 1}>{i ? `Up to ${lv.name}` : `${lv.name} only`}</option>).reverse()}
-            </select>
-          </label>
-        )}
-        {plan === null && can3D && <button type="button" aria-pressed={!!tape} onClick={() => setTape(tape ? null : { ends: [], on: [] })}>Measure</button>}
-        {plan === null && can3D && !walk && <>
-        <button type="button" aria-pressed={!roof} onClick={() => setRoof(!roof)}>Lift roof</button>
-        <button type="button" onClick={() => controls.current?.reset()}>Reset view</button>
-        <small>Grid: 1 m squares</small>
-        </>}
-        <span className="get" role="group" aria-label="Download">
-          <span aria-hidden="true">Download for</span>
-          {!STATIC && ( /* the IFC is written by the server; the static copy has none */
-            <button type="button" onClick={downloadIfc} disabled={ifc === 'busy'}
-              title="For Revit and other building programs: storeys, walls with their thickness, doors, windows, floors, roof, rooms and grid lines, and what is ticked under What goes into the .ifc file.">
-              {ifc === 'busy' ? 'Making .ifc…' : <>Revit <small>.ifc</small></>}
-            </button>
-          )}
-          <button type="button" onClick={() => save(JSON.stringify(b, null, 1), 'json')}
-            title="The numbers themselves, for the Model Shop add-in: it builds them in your own Revit project as native walls, doors, windows, floors and rooms.">Revit add-in <small>.json</small></button>
-          <button type="button" onClick={() => save([workbook(tablesOf(b))], 'xlsx')}
-            title="Quantities for a spreadsheet: floors, rooms, walls by type, doors and windows, each with its measuring rule and where it was drawn.">Excel <small>.xlsx</small></button>
-          <button type="button" onClick={() => { save(toGbXml(b), 'gbxml'); const { doubts } = energyOf(b); setIfc(doubts.length ? `Check in the .gbxml file. ${doubts.join('. ')}.` : null); }}
-            title="For energy programs: closed rooms, their walls, floors and roofs, doors and windows. No materials: a drawing does not give them.">Energy <small>.gbxml</small></button>
-          <button type="button" onClick={saveScene} disabled={!can3D} title="The building as it looks in 3D, for Blender, PowerPoint and other programs that open 3D models.">3D <small>.glb</small></button>
-        </span>
-        {ifc && ifc !== 'busy' && <p role="alert">{ifc}</p>}
-      </div>
+      ) : <p className="sizes">W <b className="num">{e.width.toFixed(2)}</b> D <b className="num">{e.depth.toFixed(2)}</b> H <b className="num">{(e.height - e.ground).toFixed(2)}</b> m outside, ground to roof top{under > 0 && `, lowest floor ${under.toFixed(2)} m below ground`}. <span>Grid: 1 m squares, a heavier line every 5 m</span></p>}
+      {ifc && ifc !== 'busy' && <p className="sizes" role="alert">{ifc}</p>}
     </section>
   );
 }

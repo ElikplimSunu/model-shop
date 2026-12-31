@@ -8,6 +8,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { length, scaled } from '@/lib/glb';
 import { Crops } from './Sheet';
+import { Tool } from './Tools';
 import { download } from '@/lib/save';
 
 type Stats = { url: string; w: number; d: number; h: number; tris: number; real: boolean };
@@ -195,7 +196,22 @@ export default function ModelViewer({ url, name, bytes, reference, busy, waiting
 
   return (
     <section className="view" aria-label="3D view">
+      {url && can3D && (
+        <div className="viewbar top">
+          <b className="what">{name}</b>
+          <span className="get"><button type="button" disabled={going || !shown} onClick={() => { if (real !== null) return onPlace(); setUnsized(url); sides.current?.querySelector<HTMLInputElement>('label:last-of-type input')?.focus(); }}>{going ? 'Getting it ready…' : 'Put it in the building'}</button>
+              {metres ? <button type="button" disabled={!shown} onClick={save}>Download .glb</button> : <a href={url} download={`${stem(name)}.glb`}>Download .glb</a>}</span>
+        </div>
+      )}
       {url && (
+        <div className="desk">
+        {can3D && (
+          <div className="tools" role="group" aria-label="Tools">
+            <Tool icon="turn" on={spin} off={!shown} onClick={() => setSpin(!spin)}>Turntable</Tool>
+            <Tool icon="wires" on={wire} off={!shown} onClick={() => setWire(!wire)}>Wireframe</Tool>
+            <Tool icon="home" off={!shown} onClick={() => controls.current?.reset()}>Reset view</Tool>
+          </div>
+        )}
         <div className="stage">
         <In3D instead={<><p>The model is made all the same, for another program to open.</p><a className="second" href={url} download={`${stem(name)}.glb`}>Download .glb</a></>}>
         <Canvas events={pointers} dpr={[1, 2]} camera={{ fov: 40, position: [3.3, 2.9, 3.3] }}
@@ -217,10 +233,18 @@ export default function ModelViewer({ url, name, bytes, reference, busy, waiting
         </Canvas>
         </In3D>
         {can3D && <Crops no="02">View · perspective</Crops>}
+        {can3D && !shown && <p className="reading" role="status">Reading model…</p>}
+        {busy && <p className="busy-tag" role="status">Making a new model…</p>}
+        {reference && can3D && (
+          <figure className="ref">
+            {/* eslint-disable-next-line @next/next/no-img-element -- local object URL */}
+            <img src={reference} alt="The source photo" />
+            <figcaption>Source photo</figcaption>
+          </figure>
+        )}
+        </div>
         </div>
       )}
-
-      {busy && url && <p className="busy-tag" role="status">Making a new model…</p>}
 
       {!url && (
         <div className={`empty ${busy ? 'drawing' : ''}`}>
@@ -241,19 +265,8 @@ export default function ModelViewer({ url, name, bytes, reference, busy, waiting
         </div>
       )}
 
-      {url && can3D && !shown && <p className="reading" role="status">Reading model…</p>}
-
-      {reference && url && can3D && (
-        <figure className="ref">
-          {/* eslint-disable-next-line @next/next/no-img-element -- local object URL */}
-          <img src={reference} alt="The source photo" />
-          <figcaption>Source photo</figcaption>
-        </figure>
-      )}
-
       {url && shown && (
         <>
-          <p className="sizes">{real === null && <><b className="num">{f(shown.w)} × {f(shown.d)} × {f(shown.h)}</b> width, depth, height as proportions, </>}<span className="num">{Math.round(shown.tris).toLocaleString('en-US')}</span> triangles{bytes ? `, ${(bytes / 1024 / 1024).toFixed(1)} MB` : ''}</p>
           <div className="truesize" role="group" aria-label="Real size" ref={sides}>
             {([['Width', shown.w], ['Depth', shown.d], ['Height', shown.h]] as const).map(([label, n]) => (
               <Side key={url + label} label={label} metres={real === null ? null : n * real} onSet={(v) => onMetres(v / n)} />
@@ -261,12 +274,7 @@ export default function ModelViewer({ url, name, bytes, reference, busy, waiting
             <span>cm</span>
             <p role={real === null && unsized === url ? 'alert' : undefined}>{real !== null ? 'The .glb is saved at this size.' : unsized === url ? 'How big is it really? Type one measurement, and then it can go into the building.' : 'Type one real measurement and the other two follow.'}</p>
           </div>
-          <div className="viewbar">
-            <button type="button" aria-pressed={spin} onClick={() => setSpin(!spin)}>Turntable</button>
-            <button type="button" aria-pressed={wire} onClick={() => setWire(!wire)}>Wireframe</button>
-            <button type="button" onClick={() => controls.current?.reset()}>Reset view</button>
-            <span className="get"><button type="button" disabled={going} onClick={() => { if (real !== null) return onPlace(); setUnsized(url); sides.current?.querySelector<HTMLInputElement>('label:last-of-type input')?.focus(); }}>{going ? 'Getting it ready…' : 'Put it in the building'}</button>{metres ? <button type="button" onClick={save}>Download .glb</button> : <a href={url} download={`${stem(name)}.glb`}>Download .glb</a>}</span>
-          </div>
+          <p className="sizes">{real === null && <><b className="num">{f(shown.w)} × {f(shown.d)} × {f(shown.h)}</b> width, depth, height as proportions, </>}<span className="num">{Math.round(shown.tris).toLocaleString('en-US')}</span> triangles{bytes ? `, ${(bytes / 1024 / 1024).toFixed(1)} MB` : ''}</p>
         </>
       )}
     </section>
