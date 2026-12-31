@@ -207,3 +207,12 @@ export function around(b: Building, all: Stand[], here: Stand): { s: Stand; seen
   const up = meets(here.level + 1), down = meets(here.level), seen = (s: Stand) => s.level === here.level || (s.level > here.level ? up : down), far = (s: Stand) => Math.hypot(s.at[0] - here.at[0], s.at[1] - here.at[1]) + (s.level === here.level ? 0 : FLIGHT);
   return all.filter((s) => Math.abs(s.level - here.level) < 2).map((s) => ({ s, seen: seen(s), far: far(s) })).sort((x, y) => +y.seen - +x.seen || x.far - y.far);
 }
+
+/** Which room to get ready next, and which are to make place for it. `near`: the rooms, the most wanted first; `has`: what one takes that is there already, and whether it is as it should be; `most`: what all may take together. A room makes place only for one that is wanted more, so none comes and goes in turns. */
+export function nextOf<T>(near: T[], has: (r: T) => { bytes: number; done: boolean } | undefined, most: number): { next?: T; off: T[] } {
+  const at = near.findIndex((r) => !has(r)?.done), off: T[] = [];
+  if (at < 0) return { off };
+  let sum = near.reduce((s, r, i) => s + (i === at ? 0 : has(r)?.bytes ?? 0), 0);
+  for (let i = near.length - 1; i > at && sum > most; i--) { const bytes = has(near[i])?.bytes; if (bytes) { sum -= bytes; off.push(near[i]); } }
+  return sum > most ? { off: [] } : { next: near[at], off };
+}
