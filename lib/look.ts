@@ -30,11 +30,23 @@ export function past(shape: Shape, px: number, eye: [number, number], ray: (x: n
 
 /** Whether two neighbours in a picture lie on different faces: turned another way, or one of them off the plane of the other. How far off they are alone says little, for along a wall that one stands close to, it leaps from point to point. */
 export function apart(shape: Shape, i: number, j: number, px: number, half: number): boolean {
-  const [ax, ay, a] = [shape[i * 4], shape[i * 4 + 1], shape[i * 4 + 2]], [bx, by, b] = [shape[j * 4], shape[j * 4 + 1], shape[j * 4 + 2]];
+  const ax = shape[i * 4], ay = shape[i * 4 + 1], a = shape[i * 4 + 2], bx = shape[j * 4], by = shape[j * 4 + 1], b = shape[j * 4 + 2];
   if (!a || !b) return a !== b; // the sky
   if (Math.hypot(ax - bx, ay - by) > 0.35) return true;
   const az = Math.sqrt(Math.max(0, 1 - ax * ax - ay * ay)), off = (k: number, far: number) => far * (ax * (((k % px) + 0.5) / px * 2 - 1) * half + ay * (1 - (Math.floor(k / px) + 0.5) / px * 2) * half - az);
   return Math.abs(off(i, a) - off(j, b)) > 0.02 + 0.006 * Math.min(a, b);
+}
+/** The flat faces in a picture, as lists of their points: what looks the same way, lies in one plane (`fine` steps to a metre) and is of one kind. `kind` gives a number from 0 to 7, or -1 for what is left out. */
+function facesOf(shape: Shape, px: number, half: number, fine: number, kind: (own: number, far: number) => number): Map<number, number[]> {
+  const faces = new Map<number, number[]>();
+  for (let y = 0, i = 0; y < px; y++) for (let x = 0; x < px; x++, i++) {
+    const nx = shape[i * 4], ny = shape[i * 4 + 1], far = shape[i * 4 + 2], is = kind(shape[i * 4 + 3], far);
+    if (is < 0) continue;
+    const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny)), off = far * (nx * ((x + 0.5) / px * 2 - 1) * half + ny * (1 - (y + 0.5) / px * 2) * half - nz);
+    const k = (((Math.round(off * fine) + 1e6) * 25 + Math.round(nx * 12) + 12) * 25 + Math.round(ny * 12) + 12) * 8 + is, l = faces.get(k);
+    if (l) l.push(i); else faces.set(k, [i]);
+  }
+  return faces;
 }
 
 /** A piece of a line of the building in a picture: where its middle is, which way one crosses it, and the points it runs through. `own`: how far from there our own picture has the line that is found, since a skirting or a door's frame close by may be plainer to see than the corner itself; null where white meets white and nothing is to be seen. */
@@ -212,13 +224,7 @@ export function madeUp(shape: Shape, light: Float32Array, ours: Float32Array, px
  * a thing if it is thick somewhere, as a seat is, and a good part of it is before the furniture. `mask` has 1 for all of them, `metres` is how large they are, in square metres.
  */
 export function before(shape: Shape, painted: Uint8ClampedArray, own: Uint8ClampedArray, px: number, half: number): { mask: Uint8Array; metres: number } {
-  const mask = new Uint8Array(px * px), faces = new Map<string, number[]>(), light = lightOf(painted), ours = lightOf(own), warm = (of: Uint8ClampedArray, i: number) => Math.log((of[i * 4] + 12) / (of[i * 4 + 2] + 12)), mid = (l: number[], v: (i: number) => number) => { const some = l.filter((_, k) => k % Math.ceil(l.length / 9999) === 0).map(v).sort((x, y) => x - y); return some[some.length >> 1]; };
-  for (let y = 0; y < px; y++) for (let x = 0; x < px; x++) {
-    const i = y * px + x, [nx, ny, far, own] = shape.subarray(i * 4, i * 4 + 4);
-    if (own > 1 || !far) continue;
-    const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny)), off = far * (nx * ((x + 0.5) / px * 2 - 1) * half + ny * (1 - (y + 0.5) / px * 2) * half - nz), k = `${Math.round(nx * 12)},${Math.round(ny * 12)},${Math.round(off * 12)},${own < 0.5}`, l = faces.get(k);
-    if (l) l.push(i); else faces.set(k, [i]);
-  }
+  const mask = new Uint8Array(px * px), faces = facesOf(shape, px, half, 12, (own, far) => (own > 1 || !far ? -1 : own < 0.5 ? 0 : 1)), light = lightOf(painted), ours = lightOf(own), warm = (of: Uint8ClampedArray, i: number) => Math.log((of[i * 4] + 12) / (of[i * 4 + 2] + 12)), mid = (l: number[], v: (i: number) => number) => { const some = l.filter((_, k) => k % Math.ceil(l.length / 9999) === 0).map(v).sort((x, y) => x - y); return some[some.length >> 1]; };
   const face = new Int32Array(px * px).fill(-1), seen = new Uint8Array(px * px), odd = new Uint8Array(px * px), size = (i: number) => (shape[i * 4 + 2] * 2 * half) / px; let metres = 0, n = 0;
   for (const l of faces.values()) {
     if (l.length < 0.001 * px * px) continue;
@@ -290,15 +296,9 @@ const SHADE = 0.025; // metres
  */
 export function strange(shape: Shape, light: Float32Array, ours: Float32Array | null, px: number, half: number, colours?: { painted: Uint8ClampedArray; ours: Uint8ClampedArray }, bad?: Uint8Array): { mask: Uint8Array; metres: number; beside: number } {
   const tint = colours && { theirs: tintOf(colours.painted), ours: tintOf(colours.ours) }, green = (i: number, of = colours?.painted) => !!of && leafy(of, i);
-  const mask = new Uint8Array(px * px), plainly = new Uint8Array(px * px), faces = new Map<string, number[]>(), thing = (i: number) => shape[i * 4 + 3] < 0.5 && shape[i * 4 + 2] > 0;
+  const mask = new Uint8Array(px * px), plainly = new Uint8Array(px * px), faces = facesOf(shape, px, half, 8, (own) => (own === 1 ? 0 : own === GLASS ? 1 : -1)), thing = (i: number) => shape[i * 4 + 3] < 0.5 && shape[i * 4 + 2] > 0;
   // close to furniture: on the floor a chair may put its feet out; before a wall no further than its outline may be rounded, 12 cm, or a chair too many at the far end of a table would pass for a part of the table
   const feet = nearTo(px, Math.round(0.05 * px), thing), leaves = nearTo(px, Math.round(HANG * px), (i) => thing(i) && green(i, colours?.ours)), sides = [[0, 1.5, 0.05], [1.5, 3, 0.033], [3, Infinity, 0.017]].map(([from, to, r]) => nearTo(px, Math.round(r * px), (i) => thing(i) && shape[i * 4 + 2] > from && shape[i * 4 + 2] <= to)), close = feet.map((v, i) => ((v && (shape[i * 4 + 1] > 0.7 || sides.some((s) => s[i]))) || (leaves[i] && green(i)) ? 1 : 0)); // and the leaves of a plant that was drawn hang where they like
-  for (let y = 0; y < px; y++) for (let x = 0; x < px; x++) {
-    const i = y * px + x, [nx, ny, far, own] = shape.subarray(i * 4, i * 4 + 4);
-    if (own !== 1 && own !== GLASS) continue;
-    const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny)), off = far * (nx * ((x + 0.5) / px * 2 - 1) * half + ny * (1 - (y + 0.5) / px * 2) * half - nz), k = `${Math.round(nx * 12)},${Math.round(ny * 12)},${Math.round(off * 8)},${own}`, l = faces.get(k);
-    if (l) l.push(i); else faces.set(k, [i]);
-  }
   const face = new Int32Array(px * px).fill(-1);
   [...faces.values()].forEach((l, k) => { for (const i of l) face[i] = k; });
   let metres = 0;
