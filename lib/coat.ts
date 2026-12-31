@@ -17,6 +17,8 @@ const ENOUGH = 0.3; // square metres of a stuff that must be seen before what is
 const THIN = { wall: 0.25, thing: 0.04 }; // metres: what is narrower than that is mostly edge in a picture, so it takes the colour of the rest that is made of the same, or the light of the walls
 const LIGHT = Math.log(2) - 0.01; // how much lighter the plain room can be made by multiplying it: twice, as the graphics card does it
 const FADE = 0.88; // of its difference from the rest of the face, what a cell passes on to the next one where nothing was painted: a patch of sun does not go on for metres
+const SLIP = 3; // points of a picture: how far beside what was left out of it nothing is believed either
+const FAINT = 2; // of 255: a cell in which no point of a face is trusted more than that is all edge
 const NEXT = 2.5; // cells: how far past what was painted its colour still covers the plain face
 
 /** One painted picture: where it was taken from, what our own picture showed there and what was painted over it, both `px` points across. */
@@ -29,11 +31,12 @@ export type How = 'light' | 'solid' | 'both' | null;
 function told(b: Building, at: number, room: Room, px: number, { from, shape: all, own, painted }: Seen): Told {
   const wrong = (i: number) => painted[i * 4 + 3] < 250; // where the painter did not keep to the building, the picture was made transparent (Look.tsx)
   for (let i = 0; i < px * px; i++) if (wrong(i)) for (let c = 0; c < 3; c++) painted[i * 4 + c] = own[i * 4 + c];
+  const beside = nearTo(px, SLIP, wrong); // right beside it the ceiling, or a dark window frame, would be taken for a last strip of the wall that was left out, and all of that wall would get its colour
   const shape = roomOnly(all, px, b, at, room, from, ROUND), { mask } = strange(shape, lightOf(painted), lightOf(own), px, HALF), trust = trustOf(shape, px, mask.map((m, i) => (wrong(i) ? 1 : m))), far = new Float32Array(px * px * 2);
   // a plant is drawn as a few green boxes and painted with leaves: those that hang past the boxes are its own, and the wall that is seen between them is not the colour of a leaf
   const leaf = (i: number) => shape[i * 4 + 3] < 0.5 && shape[i * 4 + 2] > 0 && leafy(own, i), plant = nearTo(px, Math.round(HANG * px), leaf);
   for (let i = 0; i < trust.length; i++) if (leaf(i) && !leafy(painted, i)) trust[i] = 0;
-  for (let i = 0; i < trust.length; i++) { far[i * 2] = wrong(i) || trust[i] < 0 || shape[i * 4 + 3] === OUT || (mask[i] === THING && !plant[i]) ? 0 : Math.min(shape[i * 4 + 2] || 1000, 1000); far[i * 2 + 1] = Math.max(0, trust[i]); }
+  for (let i = 0; i < trust.length; i++) { far[i * 2] = beside[i] || trust[i] < 0 || shape[i * 4 + 3] === OUT || (mask[i] === THING && !plant[i]) ? 0 : Math.min(shape[i * 4 + 2] || 1000, 1000); far[i * 2 + 1] = Math.max(0, trust[i]); }
   return { far };
 }
 
@@ -43,15 +46,22 @@ export type Mix = { faces: Face[]; fine: number; painted: Uint8Array[]; plain: U
 export type Mixed = { base: Uint16Array<ArrayBuffer>; lift: Uint16Array<ArrayBuffer>; gain: Uint16Array<ArrayBuffer>[]; how: How[] };
 
 type Cells = { /** Colour as a logarithm, and trust, four numbers a cell. */ seen: Float32Array[]; w: number; h: number };
-/** What a face looks like in one picture, put together cell by cell. `step`: how far apart the points of that picture's sheet are, in points of this one. */
-function coarse(f: Face, w: number, h: number, from: Uint8Array): Float32Array {
-  const S = Math.sqrt(from.length / 4), step = SIZE / S, out = new Float32Array(w * h * 4);
+/** What a face looks like in one picture, put together cell by cell. `step`: how far apart the points of that picture's sheet are, in points of this one. `faint`: gets a 1 for each cell in which it is hardly to be trusted anywhere. */
+function coarse(f: Face, w: number, h: number, from: Uint8Array, faint?: Uint8Array): Float32Array {
+  const S = Math.sqrt(from.length / 4), step = SIZE / S, out = new Float32Array(w * h * 4), best = faint && new Uint8Array(w * h);
   for (let y = Math.ceil(f.y / step); y * step < f.y + f.h; y++) for (let x = Math.ceil(f.x / step); x * step < f.x + f.w; x++) {
     const i = (y * S + x) * 4, k = from[i + 3], o = (Math.floor((y * step - f.y) / CELL) * w + Math.floor((x * step - f.x) / CELL)) * 4;
-    if (k) { for (let c = 0; c < 3; c++) out[o + c] += k * from[i + c]; out[o + 3] += k; }
+    if (k) { for (let c = 0; c < 3; c++) out[o + c] += k * from[i + c]; out[o + 3] += k; if (best) best[o / 4] = Math.max(best[o / 4], k); }
   }
+  best?.forEach((k, i) => { if (k && k <= FAINT) faint![i] = 1; });
   for (let o = 0; o < out.length; o += 4) if (out[o + 3]) for (let c = 0; c < 3; c++) out[o + c] = Math.log((out[o + c] / out[o + 3] + 2) / 257);
   return out;
+}
+/** What several pictures say of a face, without the cells of which one sees no more than an edge, if better ones are known: a dark line of a window's frame would be taken for the colour of the wall there, and the wall beside it be made as much lighter. */
+function firm(f: Face, w: number, h: number, from: Uint8Array[]): Float32Array[] {
+  const faint = from.map(() => new Uint8Array(w * h)), seen = from.map((x, k) => coarse(f, w, h, x, faint[k]));
+  if (seen.some((s, k) => faint[k].some((v, i) => !v && s[i * 4 + 3] > 0))) seen.forEach((s, k) => faint[k].forEach((v, i) => { if (v) s.fill(0, i * 4, i * 4 + 4); }));
+  return seen;
 }
 /** Square metres of a face that a picture shows, `fine` points to a metre. */
 const shownOf = (f: Face, fine: number, from: Uint8Array) => { let n = 0; for (let y = f.y; y < f.y + f.h; y += 2) for (let x = f.x; x < f.x + f.w; x += 2) if (from[(y * SIZE + x) * 4 + 3]) n++; return n * (2 / fine) ** 2; };
@@ -86,7 +96,7 @@ function mixed({ faces, fine, painted, plain }: Mix): Mixed {
   const shown = faces.map((f) => (f.how === 'thing' ? Math.max(0, ...painted.map((x) => shownOf(f, fine, x))) : 0)), all = new Map<string, number>();
   faces.forEach((f, i) => all.set(f.stuff, (all.get(f.stuff) ?? 0) + shown[i]));
   const known = faces.map((f) => {
-    const w = Math.ceil(f.w / CELL), h = Math.ceil(f.h / CELL), p: Cells = { w, h, seen: painted.map((x) => coarse(f, w, h, x)) }, own = plain.map((x) => coarse(f, w, h, x)), light = ratio(p, { w, h, seen: own });
+    const w = Math.ceil(f.w / CELL), h = Math.ceil(f.h / CELL), p: Cells = { w, h, seen: firm(f, w, h, painted) }, own = plain.map((x) => coarse(f, w, h, x)), light = ratio(p, { w, h, seen: own });
     const frame = f.how === 'frame' || f.how === 'glass', thin = !frame && (f.small || f.thin < THIN[f.how === 'thing' ? 'thing' : 'wall']), of = thin ? `${f.stuff} thin` : f.stuff;
     add(`${of} light`, light); add(`${of} solid`, p.seen); add(`${of} ${f.way} solid`, p.seen);
     if (f.how === 'wall' && !thin && f.way === 'side') { add('walls light', light); add('walls solid', p.seen); }

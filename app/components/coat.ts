@@ -96,7 +96,7 @@ const BAKE = /* glsl */ `
     c /= got; trust /= got;
     if (!many) { gl_FragColor = vec4(c, max(trust, 1.0 / 255.0)); return; }
     vec4 g = texture2D(gain, clamp(on, cells.xy, cells.zw));
-    float w = trust * max(dot(normalize(to), n), 0.0) / (0.3 + dot(to, to));
+    float w = trust * (1.0 - smoothstep(0.4, 0.8, max(g.r, max(g.g, g.b)))) * max(dot(normalize(to), n), 0.0) / (0.3 + dot(to, to)); // in a deep shadow there is little but grain, and made two or three times lighter it would lie there like gravel
     w *= w * 1000.0 * smoothstep(13.0, 32.0, fine);
     gl_FragColor = vec4(c * exp(g.rgb) * w, w);
   }`;

@@ -50,6 +50,14 @@ test('what lies past the room says nothing, and what is in it is trusted in its 
   const holed = grey.slice(); for (let y = 0; y < px; y++) for (let x = 0; x < px / 2; x++) holed.set([0, 0, 0, 0], (y * px + x) * 4);
   const [{ far }] = work({ trust: { b, level: 0, room, px, sheets: [{ from, shape: shape.slice(), own: grey, painted: holed }] } }).answer as Told[], at = (x: number) => (px / 2) * px + x;
   expect(far[at(10) * 2]).toBe(0); expect(far[at(10) * 2 + 1]).toBe(0); expect(far[at(33) * 2 + 1]).toBeLessThan(far[at(42) * 2 + 1]); expect(far[at(42) * 2 + 1]).toBeGreaterThan(0.5);
+  expect(far[at(34) * 2]).toBe(0); expect(far[at(36) * 2]).toBeGreaterThan(0); // nor is what lies right beside such a hole believed
+});
+
+test('a dark edge beside what was left out of a picture does not colour the wall that other pictures show', () => {
+  const wall = face(8, 'wall', 'paint', { w: 192 }), part = (a: number, z: number, c: number): [Face, [number, number, number]] => [{ ...wall, x: wall.x + a, w: z - a }, [c, c, c]];
+  const edge = sheet(SIZE, [part(0, 192, 40)]); for (let i = 3; i < edge.length; i += 4) edge[i] = edge[i] && 1; // seen, and hardly to be trusted anywhere
+  const { base, lift } = work({ mix: { faces: [wall], fine: 100, painted: [edge, sheet(SIZE, [part(0, 96, 200)])], plain: [sheet(SIZE / STEP, [part(0, 192, 180)]), sheet(SIZE / STEP, [part(0, 192, 180)])] } }).answer as Mixed;
+  near(cellOf(base, wall, 0.25), [200, 200, 200]); near(cellOf(lift, wall, 0.95), [1, 1, 1].map(() => (202 / 182) * 257 - 2), 12);
 });
 
 test('the leaves that were painted past the boxes of a plant are looked at, a thing that nobody drew is not, and the wall between the leaves does not colour the plant', () => {
