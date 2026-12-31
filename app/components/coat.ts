@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { outlineOf, type Building, type Point } from '@/lib/building';
 import { floorsOf } from '@/lib/edit';
 import { HALF, type From } from '@/lib/imagine';
+import { LEAF } from '@/lib/look';
 import { roomsOf, type Room } from '@/lib/rooms';
 import { CELL, ROUND, SIZE, STEP, work, type Mixed, type Told, type Work } from '@/lib/coat';
 import { unfold, type Tri } from '@/lib/unfold';
@@ -57,7 +58,7 @@ function trisIn(scene: THREE.Object3D, box: THREE.Box3): Tri[] {
     for (let i = 0; i < n; i += 3) {
       v.forEach((q, j) => q.fromBufferAttribute(p, k ? k.getX(i + j) : i + j).applyMatrix4(o.matrixWorld));
       if (!one.makeEmpty().expandByPoint(v[0]).expandByPoint(v[1]).expandByPoint(v[2]).intersectsBox(box)) continue;
-      out.push({ p: v.map((q) => q.toArray()) as Tri['p'], stuff, how: part === 2.5 ? 'glass' : part === 2 ? 'frame' : part >= 1 ? 'wall' : 'thing', ...sideOf(side, k ? k.getX(i) : i, o) });
+      out.push({ p: v.map((q) => q.toArray()) as Tri['p'], stuff, how: part === 2.5 ? 'glass' : part === 2 ? 'frame' : part >= 1 ? 'wall' : part === LEAF ? 'board' : 'thing', ...sideOf(side, k ? k.getX(i) : i, o) });
     }
   });
   return out;
@@ -65,7 +66,7 @@ function trisIn(scene: THREE.Object3D, box: THREE.Box3): Tri[] {
 
 /** What one picture says of every point of the sheet: its colour, and how far that is to be trusted. With `many`, all pictures are added up, each as light as `gain` says, and by how well it saw that point: from near, and not from the side. */
 const BAKE = /* glsl */ `
-  uniform sampler2D paint, depth, plan, gain;
+  uniform sampler2D paint, depth, plan, gain, base;
   uniform mat4 eye; uniform mat3 turn; uniform vec3 stand;
   uniform int px; uniform float half_; uniform bool many;
   uniform vec4 where; // the corner and the size of the plan
@@ -96,9 +97,10 @@ const BAKE = /* glsl */ `
     c /= got; trust /= got;
     if (!many) { gl_FragColor = vec4(c, max(trust, 1.0 / 255.0)); return; }
     vec4 g = texture2D(gain, clamp(on, cells.xy, cells.zw));
-    float w = trust * max(dot(normalize(to), n), 0.0) / (0.3 + dot(to, to));
+    float w = trust * (1.0 - smoothstep(0.4, 0.8, max(g.r, max(g.g, g.b)))) * max(dot(normalize(to), n), 0.0) / (0.3 + dot(to, to)); // in a deep shadow there is little but grain, and made two or three times lighter it would lie there like gravel
     w *= w * 1000.0 * smoothstep(13.0, 32.0, fine);
-    gl_FragColor = vec4(c * exp(g.rgb) * w, w);
+    c *= exp(g.rgb); if (g.a > 0.0) c = mix(exp(texture2D(base, clamp(on, cells.xy, cells.zw)).rgb), c, g.a); // its grain, no coarser than what is beside it
+    gl_FragColor = vec4(c * w, w);
   }`;
 /** All of it together: what was painted, and close by, the colour that carries on from there. How far it covers the plain room is kept with it. */
 const DONE = /* glsl */ `
@@ -121,7 +123,7 @@ export type Coat = { coat: THREE.Object3D; /** Kept, but not seen, while somebod
 /** What reads the pictures on to the sheet, one at a time, and what puts them together. Kept from room to room: making them ready for the graphics card takes as long as using them. */
 let tools: Record<'bake' | 'add' | 'done', THREE.ShaderMaterial> | null = null;
 const toolsOf = () => (tools ??= (() => {
-  const flat = { side: THREE.DoubleSide, depthTest: false, depthWrite: false, vertexShader: SHEET }, of = (names: string[]) => Object.fromEntries(names.map((k) => [k, { value: null }])), eyes = () => ({ half_: { value: HALF }, ...of(['plan', 'where', 'paint', 'depth', 'eye', 'turn', 'stand', 'px', 'many', 'gain']) });
+  const flat = { side: THREE.DoubleSide, depthTest: false, depthWrite: false, vertexShader: SHEET }, of = (names: string[]) => Object.fromEntries(names.map((k) => [k, { value: null }])), eyes = () => ({ half_: { value: HALF }, ...of(['plan', 'where', 'paint', 'depth', 'eye', 'turn', 'stand', 'px', 'many', 'gain', 'base']) });
   return {
     bake: new THREE.ShaderMaterial({ ...flat, blending: THREE.NoBlending, uniforms: eyes(), fragmentShader: BAKE }),
     add: new THREE.ShaderMaterial({ ...flat, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, uniforms: eyes(), fragmentShader: BAKE }),
@@ -205,15 +207,15 @@ async function putTogether({ gl, scene, help, b, level, room, sheets, px, most, 
 
   // and now as fine as it is to be seen
   const sum = new THREE.WebGLRenderTarget(size, size, { depthBuffer: false, type: THREE.HalfFloatType, minFilter: THREE.LinearMipmapNearestFilter, generateMipmaps: true }), whole = new THREE.WebGLRenderTarget(size, size, { depthBuffer: false, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 8 });
+  const base = halves(mix.base);
   for (let k = 0; k < sheets.length && go(); k++) {
     const depth = depthOf(k), paint = pictureAs(painted[k]), gain = halves(mix.gain[k]);
-    once.material = add; put(add, { ...from(k), paint, depth, gain, many: true });
+    once.material = add; put(add, { ...from(k), paint, depth, gain, base, many: true });
     sum.texture.generateMipmaps = k === sheets.length - 1;
     draw(() => { gl.setRenderTarget(sum); if (!k) gl.clear(); gl.render(stage, nobody); });
     for (const t of [depth, paint, gain]) t.dispose();
     await turn();
   }
-  const base = halves(mix.base);
   if (go()) { once.material = done; put(done, { sum: sum.texture, base }); draw(() => { gl.setRenderTarget(whole); gl.clear(); gl.render(stage, nobody); }); }
   sum.dispose(); base.dispose();
   for (const m of [bake, add, done]) for (const u of Object.keys(m.uniforms)) if (u !== 'half_') m.uniforms[u].value = null;

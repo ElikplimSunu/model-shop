@@ -30,11 +30,23 @@ export function past(shape: Shape, px: number, eye: [number, number], ray: (x: n
 
 /** Whether two neighbours in a picture lie on different faces: turned another way, or one of them off the plane of the other. How far off they are alone says little, for along a wall that one stands close to, it leaps from point to point. */
 export function apart(shape: Shape, i: number, j: number, px: number, half: number): boolean {
-  const [ax, ay, a] = [shape[i * 4], shape[i * 4 + 1], shape[i * 4 + 2]], [bx, by, b] = [shape[j * 4], shape[j * 4 + 1], shape[j * 4 + 2]];
+  const ax = shape[i * 4], ay = shape[i * 4 + 1], a = shape[i * 4 + 2], bx = shape[j * 4], by = shape[j * 4 + 1], b = shape[j * 4 + 2];
   if (!a || !b) return a !== b; // the sky
   if (Math.hypot(ax - bx, ay - by) > 0.35) return true;
   const az = Math.sqrt(Math.max(0, 1 - ax * ax - ay * ay)), off = (k: number, far: number) => far * (ax * (((k % px) + 0.5) / px * 2 - 1) * half + ay * (1 - (Math.floor(k / px) + 0.5) / px * 2) * half - az);
   return Math.abs(off(i, a) - off(j, b)) > 0.02 + 0.006 * Math.min(a, b);
+}
+/** The flat faces in a picture, as lists of their points: what looks the same way, lies in one plane (`fine` steps to a metre) and is of one kind. `kind` gives a number from 0 to 7, or -1 for what is left out. */
+function facesOf(shape: Shape, px: number, half: number, fine: number, kind: (own: number, far: number) => number): Map<number, number[]> {
+  const faces = new Map<number, number[]>();
+  for (let y = 0, i = 0; y < px; y++) for (let x = 0; x < px; x++, i++) {
+    const nx = shape[i * 4], ny = shape[i * 4 + 1], far = shape[i * 4 + 2], is = kind(shape[i * 4 + 3], far);
+    if (is < 0) continue;
+    const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny)), off = far * (nx * ((x + 0.5) / px * 2 - 1) * half + ny * (1 - (y + 0.5) / px * 2) * half - nz);
+    const k = (((Math.round(off * fine) + 1e6) * 25 + Math.round(nx * 12) + 12) * 25 + Math.round(ny * 12) + 12) * 8 + is, l = faces.get(k);
+    if (l) l.push(i); else faces.set(k, [i]);
+  }
+  return faces;
 }
 
 /** A piece of a line of the building in a picture: where its middle is, which way one crosses it, and the points it runs through. `own`: how far from there our own picture has the line that is found, since a skirting or a door's frame close by may be plainer to see than the corner itself; null where white meets white and nothing is to be seen. */
@@ -206,6 +218,76 @@ export function madeUp(shape: Shape, light: Float32Array, ours: Float32Array, px
 }
 
 /**
+ * What was put before a piece of furniture that has nothing before it in the drawing: a dark patch with a hard edge on one flat side of it, of another colour than
+ * the rest of that side, as when a desk gets a chair on its far side too. Laid on the desk, the chair would be a picture of a chair. A shadow keeps the colour of what it
+ * falls on. A chair at the corner of a desk stands before its end, the floor and the wall at once, so what goes on past one side is looked at as a whole too: it is
+ * a thing if it is thick somewhere, as a seat is, and a good part of it is before the furniture. `mask` has 1 for all of them, `metres` is how large they are, in square metres.
+ */
+export function before(shape: Shape, painted: Uint8ClampedArray, own: Uint8ClampedArray, px: number, half: number): { mask: Uint8Array; metres: number } {
+  const mask = new Uint8Array(px * px), faces = facesOf(shape, px, half, 12, (own, far) => (own > 1 || !far ? -1 : own < 0.5 ? 0 : 1)), light = lightOf(painted), ours = lightOf(own), warm = (of: Uint8ClampedArray, i: number) => Math.log((of[i * 4] + 12) / (of[i * 4 + 2] + 12)), mid = (l: number[], v: (i: number) => number) => { const some = l.filter((_, k) => k % Math.ceil(l.length / 9999) === 0).map(v).sort((x, y) => x - y); return some[some.length >> 1]; };
+  const face = new Int32Array(px * px).fill(-1), seen = new Uint8Array(px * px), odd = new Uint8Array(px * px), size = (i: number) => (shape[i * 4 + 2] * 2 * half) / px; let metres = 0, n = 0;
+  for (const l of faces.values()) {
+    if (l.length < 0.001 * px * px) continue;
+    const a = mid(l, (i) => light[i]), b = mid(l, (i) => ours[i]);
+    if (a < 80 || b < 80) continue; // on a black chair nobody sees another
+    const hue = mid(l, (i) => warm(painted, i)), dark = (i: number) => light[i] < a / 2 && ours[i] > b * 0.7 && (light[i] < a / 5 || Math.abs(warm(painted, i) - hue) > 0.15);
+    for (const i of l) if (dark(i)) odd[i] = 1;
+    if (l.length < 0.003 * px * px || shape[l[0] * 4 + 3] >= 0.5) continue; // on walls and floors `strange` finds them
+    for (const i of l) face[i] = n;
+    n++;
+    for (const first of l) {
+      if (seen[first] || !dark(first)) continue;
+      const patch = [first]; let [edge, hard, all, m] = [0, 0, 0, 0]; seen[first] = 1;
+      for (let at = 0; at < patch.length; at++) {
+        const i = patch[at], x = i % px, y = (i - x) / px;
+        m += size(i) ** 2 / Math.max(0.2, Math.sqrt(Math.max(0, 1 - shape[i * 4] ** 2 - shape[i * 4 + 1] ** 2)));
+        if (x < 4 || y < 4 || x > px - 5 || y > px - 5) continue;
+        for (const j of [1, -1, px, -px]) { if (face[i + j] !== face[i]) { all++; continue; } if (dark(i + j)) { if (!seen[i + j]) { seen[i + j] = 1; patch.push(i + j); } continue; } all++; edge++; if (light[i + j * 3] - light[i - j * 3] > a * 0.3) hard++; }
+      }
+      if (m > BEFORE && patch.length > 3 * all && edge > 0.3 * all && hard > 0.5 * edge) { metres += m; for (const i of patch) mask[i] = 1; }
+    }
+  }
+  const thick = (i: number) => { const r = Math.max(1, Math.round(THICK / size(i))), x = i % px, y = (i - x) / px; if (x < r || y < r || x >= px - r || y >= px - r) return false; for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u++) if (u * u + v * v <= r * r && !odd[i + v * px + u]) return false; return true; };
+  for (let first = 0; first < px * px; first++) {
+    if (!odd[first]) continue;
+    const patch = [first]; let [all, core, on] = [0, 0, 0]; odd[first] = 2;
+    for (let at = 0; at < patch.length; at++) { const i = patch[at], x = i % px; for (const j of [x > 0 ? i - 1 : -1, x < px - 1 ? i + 1 : -1, i - px, i + px]) if (j >= 0 && j < px * px && odd[j] === 1) { odd[j] = 2; patch.push(j); } }
+    for (const i of patch) { all += size(i) ** 2; if (shape[i * 4 + 3] < 0.5) on++; if (thick(i)) core += size(i) ** 2; }
+    if (core > 2 * BEFORE && on > 0.4 * patch.length) { if (!patch.some((i) => mask[i])) metres += all; for (const i of patch) mask[i] = 1; }
+    for (const i of patch) odd[i] = 0;
+  }
+  return { mask, metres };
+}
+const THICK = 0.055; // metres: half of what a seat or a back is thick at least as one sees it; a leg, and the gap under a desk or a counter, are thinner than twice that
+const BEFORE = 0.015; // square metres: a handle or a shadow under the edge of a table top is less
+
+/**
+ * The handles, locks and plates that were painted on the leaves of open doors, as a mask. A door has its own handle, with a shape, and the painted one is seldom just
+ * behind it: it would be a dark smudge beside the real one, or a second one at the hinges. They are small, and much darker or less red than the wood round them: a shadow or the grain keeps the colour of the wood. A little
+ * more than that is taken, for the shadow under them.
+ */
+export function handles(shape: Shape, painted: Uint8ClampedArray, px: number, half: number): Uint8Array {
+  const mask = new Uint8Array(px * px), id = new Int32Array(px * px).fill(-1), light = lightOf(painted), leaf = (i: number) => shape[i * 4 + 3] === LEAF, warm = (i: number) => Math.log((painted[i * 4] + 12) / (painted[i * 4 + 2] + 12)), next = (i: number) => [i % px > 0 ? i - 1 : -1, i % px < px - 1 ? i + 1 : -1, i - px, i + px].filter((j) => j >= 0 && j < px * px);
+  let n = 0;
+  for (let first = 0; first < px * px; first++) {
+    if (id[first] >= 0 || !leaf(first)) continue;
+    const door = [first], k = n++; id[first] = k;
+    for (let at = 0; at < door.length; at++) for (const j of next(door[at])) if (id[j] < 0 && leaf(j) && !apart(shape, door[at], j, px, half)) { id[j] = k; door.push(j); }
+    const mid = (v: (i: number) => number) => door.map(v).sort((x, y) => x - y)[door.length >> 1], tone = mid((i) => light[i]), hue = mid(warm), odd = (i: number) => light[i] < tone / 2 || hue - warm(i) > 0.2, seen = new Set<number>();
+    for (const from of door) {
+      if (seen.has(from) || !odd(from)) continue;
+      const patch = [from]; let metres = 0; seen.add(from);
+      for (let at = 0; at < patch.length; at++) { const i = patch[at]; metres += ((shape[i * 4 + 2] * 2 * half) / px) ** 2 / Math.max(0.2, Math.sqrt(Math.max(0, 1 - shape[i * 4] ** 2 - shape[i * 4 + 1] ** 2))); for (const j of next(i)) if (id[j] === k && !seen.has(j) && odd(j)) { seen.add(j); patch.push(j); } }
+      if (metres < HANDLE[0] || metres > HANDLE[1]) continue;
+      for (const i of patch) { const r = Math.round((SHADE * px) / (shape[i * 4 + 2] * 2 * half)), x = i % px, y = (i - x) / px; for (let v = Math.max(0, y - r); v <= Math.min(px - 1, y + r); v++) for (let u = Math.max(0, x - r); u <= Math.min(px - 1, x + r); u++) if (id[v * px + u] === k) mask[v * px + u] = 1; }
+    }
+  }
+  return mask;
+}
+const HANDLE = [0.0002, 0.06]; // square metres: a screw is less than the first, and a long bar with its plate no more than the second
+const SHADE = 0.025; // metres
+
+/**
  * What was put before a wall, on a floor or on a ceiling where the drawing has nothing: points whose brightness is far from that of the rest of
  * the flat face they lie on. `mask` has them all, for the coat of paint to leave out (coat.ts), with THING where they are a thing with an outline, away from the furniture or before a window; `metres` is how large, in square metres, those
  * are that are not close to a piece of furniture, whose shape is the painter's to round off. `beside`: how much of that is before a wall and close to one
@@ -214,15 +296,9 @@ export function madeUp(shape: Shape, light: Float32Array, ours: Float32Array, px
  */
 export function strange(shape: Shape, light: Float32Array, ours: Float32Array | null, px: number, half: number, colours?: { painted: Uint8ClampedArray; ours: Uint8ClampedArray }, bad?: Uint8Array): { mask: Uint8Array; metres: number; beside: number } {
   const tint = colours && { theirs: tintOf(colours.painted), ours: tintOf(colours.ours) }, green = (i: number, of = colours?.painted) => !!of && leafy(of, i);
-  const mask = new Uint8Array(px * px), plainly = new Uint8Array(px * px), faces = new Map<string, number[]>(), thing = (i: number) => shape[i * 4 + 3] < 0.5 && shape[i * 4 + 2] > 0;
+  const mask = new Uint8Array(px * px), plainly = new Uint8Array(px * px), faces = facesOf(shape, px, half, 8, (own) => (own === 1 ? 0 : own === GLASS ? 1 : -1)), thing = (i: number) => shape[i * 4 + 3] < 0.5 && shape[i * 4 + 2] > 0;
   // close to furniture: on the floor a chair may put its feet out; before a wall no further than its outline may be rounded, 12 cm, or a chair too many at the far end of a table would pass for a part of the table
   const feet = nearTo(px, Math.round(0.05 * px), thing), leaves = nearTo(px, Math.round(HANG * px), (i) => thing(i) && green(i, colours?.ours)), sides = [[0, 1.5, 0.05], [1.5, 3, 0.033], [3, Infinity, 0.017]].map(([from, to, r]) => nearTo(px, Math.round(r * px), (i) => thing(i) && shape[i * 4 + 2] > from && shape[i * 4 + 2] <= to)), close = feet.map((v, i) => ((v && (shape[i * 4 + 1] > 0.7 || sides.some((s) => s[i]))) || (leaves[i] && green(i)) ? 1 : 0)); // and the leaves of a plant that was drawn hang where they like
-  for (let y = 0; y < px; y++) for (let x = 0; x < px; x++) {
-    const i = y * px + x, [nx, ny, far, own] = shape.subarray(i * 4, i * 4 + 4);
-    if (own !== 1 && own !== GLASS) continue;
-    const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny)), off = far * (nx * ((x + 0.5) / px * 2 - 1) * half + ny * (1 - (y + 0.5) / px * 2) * half - nz), k = `${Math.round(nx * 12)},${Math.round(ny * 12)},${Math.round(off * 8)},${own}`, l = faces.get(k);
-    if (l) l.push(i); else faces.set(k, [i]);
-  }
   const face = new Int32Array(px * px).fill(-1);
   [...faces.values()].forEach((l, k) => { for (const i of l) face[i] = k; });
   let metres = 0;
@@ -421,7 +497,8 @@ export function judge(shape: Shape, lines: Line[], ours: Float32Array, painted: 
     const straight = pulled(rgba, px, pull), l = lightOf(straight), h = heldBy(lines, l, px);
     if (h.kept > held.kept) [rgba, light, held] = [straight, l, h];
   }
-  const made = madeUp(shape, light, ours, px, half), odd = strange(shape, light, ours, px, half, own && { painted: rgba, ours: own }, bad), things = odd.metres, lost = gone(shape, lines, light, px, half, bad) + missing(shape, ours, light, px, half, own && tintOf(rgba), bad) + turned(shape, light, px, half, ours, own && boards.length ? { theirs: tintOf(rgba), ours: tintOf(own), at: boards } : undefined, bad);
+  const made = madeUp(shape, light, ours, px, half), odd = strange(shape, light, ours, px, half, own && { painted: rgba, ours: own }, bad), front = own && before(shape, rgba, own, px, half), things = odd.metres + (front?.metres ?? 0), lost = gone(shape, lines, light, px, half, bad) + missing(shape, ours, light, px, half, own && tintOf(rgba), bad) + turned(shape, light, px, half, ours, own && boards.length ? { theirs: tintOf(rgba), ours: tintOf(own), at: boards } : undefined, bad);
+  front?.mask.forEach((v, i) => { if (v) bad[i] = 1; });
   const good = !lost && things < THINGS && odd.beside < BESIDE && (!lines.length || (first >= FIRST && held.kept >= GOOD && held.seen >= SEEN)) && !made.length;
   const wrong = good || first < FIRST ? null : unsure(shape, lines, light, made, bad, px, half);
   if (lines.length) { const last = settle(lines, light, px); rgba = pulled(painted, px, pull && rgba !== painted ? (x, y) => pull(...last(x, y)) : last); }

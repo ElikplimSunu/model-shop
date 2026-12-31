@@ -9,7 +9,7 @@ import { ROUND } from '@/lib/coat';
 import { HALF, inView, promptFor, roomOnly, stampOf, STYLES, viewsOf, type From, type Style } from '@/lib/imagine';
 import { judge, lightOf, linesOf, type Verdict } from '@/lib/look';
 import { BASE, STATIC } from '@/lib/site';
-import { roomAt, type Spot, type Stand } from '@/lib/walk';
+import { around, roomAt, roomBy, type Spot, type Stand } from '@/lib/walk';
 import { coatOf, helper, type Coat } from './coat';
 import { takePlates, through, turn, type Plate } from './plates';
 import { all as kept, drop, keep } from './shelf';
@@ -135,13 +135,12 @@ const NEAR = 10; // rooms that have their paint on at once: a graphics card hold
 
 /** In the 3D view, once the whole building stands: takes the pictures, and puts the painted ones on the walls of the rooms round about. `parts` is what the walls are made of, so that they are laid anew when that changes. */
 export function Coats({ b, look, all, wayRef, parts }: { b: Building; look: Looks; all: Stand[]; wayRef: RefObject<Way>; parts: unknown }) {
-  const get = useThree((s) => s.get), { hands, of, shown } = look, here = useHere(wayRef, (s: Spot) => roomAt(all, s));
+  const get = useThree((s) => s.get), { hands, of, shown } = look, here = useHere(wayRef, (s: Spot) => roomBy(all, s)); // in a doorway too, or all the paint would come off there and be laid on anew
   const on = useRef(new Map<string, { of: Painted; parts: unknown } & Coat>());
   const near = useMemo(() => {
     if (!here) return [];
-    const far = (s: Stand) => Math.hypot(s.at[0] - here.at[0], s.at[1] - here.at[1]);
-    return all.flatMap((s) => { const p = s.level === here.level && of(s); return p ? [{ s, p }] : []; }).sort((x, y) => far(x.s) - far(y.s)).slice(0, NEAR);
-  }, [all, of, here]);
+    return around(b, all, here).flatMap((s) => { const p = of(s); return p ? [{ s, p }] : []; }).slice(0, NEAR);
+  }, [b, all, of, here]);
   // What is wanted now, and whether it is seen: who looks at the plain rooms for a moment has the paint back at once. One room is done at a time, the nearest first, and one that is half done is finished when somebody walks on, as long as it is still near.
   const want = useRef({ near, parts, b, shown }), busy = useRef(false), said = useRef(0), wrong = useRef(new WeakSet<Painted>());
   useImperativeHandle(hands, () => ({
@@ -186,7 +185,7 @@ export function Coats({ b, look, all, wayRef, parts }: { b: Building; look: Look
 
 /** What is said on the view while a painted room is seen, so that nobody takes it for a photograph of the building. */
 export function Imagined({ look, all, wayRef }: { look: Looks; all: Stand[]; wayRef: RefObject<Way> }) {
-  const here = useHere(wayRef, (s: Spot) => roomAt(all, s)), p = here && look.shown && look.of(here);
+  const here = useHere(wayRef, (s: Spot) => roomBy(all, s)), p = here && look.shown && look.of(here);
   return p ? <p className="imagined"><b>Imagined look.</b> <span>Walls, doors, windows and the places of the furniture are from the drawing. The rest is made up.</span></p> : null;
 }
 

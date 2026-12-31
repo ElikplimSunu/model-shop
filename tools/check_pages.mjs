@@ -249,6 +249,24 @@ const looks = Object.keys(SIZES).flatMap((size) => ['light', 'dark'].map((colorS
   assert.equal(await p.locator('.dim-label:visible').count(), 0, 'lengths of the 3D view lie on the drawing');
 }, { size, colorScheme })));
 
+/** Walks from point to point as a person does, turning with the mouse. Gives where one stood on the way. */
+async function stroll(p, points) {
+  const view = p.locator('.view canvas'), box = await view.boundingBox(), mid = [box.x + box.width / 2, box.y + box.height / 2], been = [];
+  const spot = async () => { const [x, y, feet] = (await view.getAttribute('data-spot')).split(',').map(Number); return { at: [x, y], feet }; }, look = async () => Number(await view.getAttribute('data-look'));
+  for (const [x, y] of points) {
+    for (let i = 0; ; i++) {
+      const s = await spot(), far = Math.hypot(x - s.at[0], y - s.at[1]);
+      been.push(s);
+      if (far < 0.3) break;
+      assert.ok(i < 60, `stuck at ${s.at}, ${s.feet} up, on the way to ${x}, ${y}`);
+      const turn = Math.atan2(y - s.at[1], x - s.at[0]) - await look(), by = Math.atan2(Math.sin(turn), Math.cos(turn)) * box.height / 2.4;
+      for (let left = by; Math.abs(left) > 4;) { const d = Math.sign(left) * Math.min(Math.abs(left), 300); await p.mouse.move(...mid); await p.mouse.down(); await p.mouse.move(mid[0] + d, mid[1]); await p.mouse.up(); left -= d; }
+      await p.keyboard.down('ArrowUp'); await p.waitForTimeout(Math.min(1500, far / 1.6 * 700)); await p.keyboard.up('ArrowUp'); await p.waitForTimeout(250);
+    }
+  }
+  return been;
+}
+
 const checks = [
   // the route: from the waiting room by the corridor and the stairs to the office above
   () => check('a walk through the clinic with the keys, in by a door and up the stairs, crosses no wall', async (p, { button, tidy }) => {
@@ -258,21 +276,7 @@ const checks = [
     await button('Walk').click();
     await p.getByText('Walk with the arrow keys').waitFor(); await p.locator('.view canvas[data-spot]').waitFor();
     await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: 'G01 Waiting room' });
-    const view = p.locator('.view canvas'), box = await view.boundingBox(), mid = [box.x + box.width / 2, box.y + box.height / 2];
-    const spot = async () => { const [x, y, feet] = (await view.getAttribute('data-spot')).split(',').map(Number); return { at: [x, y], feet }; };
-    const look = async () => Number(await view.getAttribute('data-look'));
-    const been = [];
-    for (const [x, y] of [[5, 5.2], [7.5, 5.2], [7.5, 6.75], [6.9, 7.1], [6.9, 11], [8.15, 11], [8.15, 7.1], [7.5, 6.8], [7.5, 5.2], [5, 5.2]]) {
-      for (let i = 0; ; i++) {
-        const s = await spot(), far = Math.hypot(x - s.at[0], y - s.at[1]);
-        been.push(s);
-        if (far < 0.3) break;
-        assert.ok(i < 60, `stuck at ${s.at}, ${s.feet} up, on the way to ${x}, ${y}`);
-        const turn = Math.atan2(y - s.at[1], x - s.at[0]) - await look(), by = Math.atan2(Math.sin(turn), Math.cos(turn)) * box.height / 2.4;
-        for (let left = by; Math.abs(left) > 4;) { const d = Math.sign(left) * Math.min(Math.abs(left), 300); await p.mouse.move(...mid); await p.mouse.down(); await p.mouse.move(mid[0] + d, mid[1]); await p.mouse.up(); left -= d; }
-        await p.keyboard.down('ArrowUp'); await p.waitForTimeout(Math.min(1500, far / 1.6 * 700)); await p.keyboard.up('ArrowUp'); await p.waitForTimeout(250);
-      }
-    }
+    const been = await stroll(p, [[5, 5.2], [7.5, 5.2], [7.5, 6.75], [6.9, 7.1], [6.9, 11], [8.15, 11], [8.15, 7.1], [7.5, 6.8], [7.5, 5.2], [5, 5.2]]);
     assert.ok(Math.abs(been.at(-1).feet - 3.2) < 0.01, `the walk ended ${been.at(-1).feet} m up`);
     await p.getByRole('status').filter({ hasText: '201 Open office, First floor' }).waitFor();
     const clinic = placeOf(JSON.parse(read('public/samples/clinic.json')));
@@ -633,7 +637,7 @@ const checks = [
     await button('Walk').click(); await button('Imagined look').click();
     const panel = p.getByRole('group', { name: 'Imagined look' }), view = p.locator('.view canvas'), press = (n) => panel.getByRole('button', { name: n, exact: true });
     await panel.getByRole('textbox', { name: 'In your words' }).fill('walls and floor of squared paper'); await press('Paint this room').click();
-    await press('Paint this room again').waitFor(); await p.locator('.view canvas[data-painted="1"]').waitFor();
+    await press('Paint this room again').waitFor({ timeout: 240_000 }); await p.locator('.view canvas[data-painted="1"]').waitFor(); // six pictures, each tried three times: a minute here, and more on a slow computer
     /** How much of the view is covered with small red squares: of all pairs of points six apart, how many differ in red alone. */
     const squares = async () => { await p.waitForTimeout(500); const png = (await view.screenshot()).toString('base64'); return p.evaluate(async (d) => { const i = new Image(); i.src = `data:image/png;base64,${d}`; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); const a = g.getImageData(0, 0, c.width, c.height).data; let n = 0, all = 0; for (let k = 0; k + 24 < a.length; k += 12, all++) if (Math.abs(a[k] - a[k + 24] - a[k + 1] + a[k + 25]) > 7) n++; return n / all; }, png); };
     const spot = async () => (await view.getAttribute('data-spot')).split(',').map(Number), first = await spot(), there = await squares();
@@ -647,6 +651,19 @@ const checks = [
     const plain = await squares();
     assert.ok(here > there / 3 && here > plain * 4, `what was painted goes along: ${there} where the picture was taken, ${here} after ${gone.toFixed(1)} m, ${plain} in the plain room`);
   }, { still: false })]),
+  () => check('painted rooms keep their paint when one walks through a door', async (p) => {
+    const view = p.locator('.view canvas'), label = p.locator('.imagined');
+    await p.goto(`${at}/buildings/#clinic`); await label.waitFor();
+    const had = await (await p.waitForFunction(() => { const n = Number(document.querySelector('.view canvas').dataset.painted); return n >= 2 && n; })).jsonValue();
+    await view.evaluate((v) => { window.least = Infinity; new MutationObserver(() => { if (v.dataset.painted) window.least = Math.min(window.least, Number(v.dataset.painted)); }).observe(v, { attributeFilter: ['data-painted'] }); });
+    await stroll(p, [[3, 5], [1.5, 6], [-0.2, 6]]); // into the front door: there, as in every doorway, one is in no room
+    await p.getByRole('status').filter({ hasText: 'Between rooms' }).waitFor();
+    await label.waitFor(); await p.waitForTimeout(1000);
+    await stroll(p, [[1.5, 6]]); await p.waitForTimeout(1000);
+    const least = await p.evaluate(() => window.least);
+    assert.ok(least >= had, `${had} rooms had their paint on, and then ${least}`);
+  }, { still: false }),
+
   ...['desktop', 'phone'].map((size) => () => check(`the finished clinic is walked through, painted beforehand, and the assistant shows it plain or imagined, ${size}`, async (p, { button, tidy }) => {
     const { rooms } = JSON.parse(read('public/samples/clinic-look/index.json')), asked = [], label = p.locator('.imagined'), view = p.locator('.view canvas');
     p.on('request', (q) => { if (q.url().includes('/clinic-look/')) asked.push(q.url().split('/').at(-1)); });

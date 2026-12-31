@@ -2,8 +2,8 @@
 // Walks the demo clinic: every room on both floors is reached from the waiting room, by the doors and the stairs, and no wall is crossed.
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { SAMPLES, wallsOf, type Building, type Point } from './building';
-import { floorAt, follow, free, openPieces, placeOf, roomAt, stands, walk, wells, type Place, type Spot } from './walk';
+import { pointOn, SAMPLES, wallsOf, type Building, type Point } from './building';
+import { around, floorAt, follow, free, openPieces, placeOf, roomAt, roomBy, stands, walk, wells, type Place, type Spot, type Stand } from './walk';
 
 const clinic = JSON.parse(readFileSync('public/samples/clinic.json', 'utf8')) as Building;
 const name = (s: ReturnType<typeof roomAt>) => (s ? `${s.level} ${s.room.name}` : 'outside');
@@ -85,4 +85,28 @@ test('real steps with a headset on: they count where one can stand, a wall is no
   const over = follow(place, by1, desk.at, 1.6);
   expect(over.blind).toBe(false);
   expect(free(place, over.spot)).toBe(true);
+});
+
+test('on the stairs the rooms of the next floor count as near too, and nowhere else', () => {
+  const b = clinic, all = stands(b, placeOf(b)), at = (name: string, level = 0) => all.find((s) => s.level === level && s.room.name?.includes(name))!, floors = (s: Stand) => [...new Set(around(b, all, s).map((x) => x.level))].sort();
+  expect(floors(at('Stair'))).toEqual([0, 1]); expect(floors(at('Stair', 1))).toEqual([0, 1]);
+  expect(floors(at('Waiting'))).toEqual([0]); expect(floors(at('Meeting', 1))).toEqual([1]);
+  for (const s of all) expect(around(b, all, s)[0]).toBe(s);
+});
+
+test('in a doorway one is in no room, and yet beside one of the two that it joins', () => {
+  const all = stands(clinic, placeOf(clinic));
+  for (const s of all) expect(roomBy(all, s)).toBe(s);
+  let doors = 0;
+  clinic.levels.forEach((lv, level) => {
+    const walls = wallsOf(lv), feet = level * 3.2;
+    for (const o of (lv.openings ?? []).filter((o) => o.kind === 'door')) {
+      const beyond = (d: number) => pointOn(walls[o.wall], o.at + o.width / 2, d), at = beyond(0), beside = [-0.5, 0.5].map((d) => roomAt(all, { at: beyond(d), feet }));
+      expect(roomAt(all, { at, feet })).toBe(null);
+      expect(beside.filter(Boolean)).toContain(roomBy(all, { at, feet }));
+      doors++;
+    }
+  });
+  expect(doors).toBe(18);
+  expect(name(roomBy(all, { at: [-1, 6], feet: 0 }))).toBe('0 Waiting room'); // in front of the building, at its door
 });
