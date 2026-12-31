@@ -30,7 +30,11 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { script: ['build:static', build], browser: [chromium, firefox, webkit] } # the copy for static hosting and the full app, in Chrome and Edge's engine, Firefox's and Safari's
+      matrix: # the copy for static hosting and the full app, in Chrome and Edge's engine, Firefox's and Safari's
+        script: ['build:static', build]
+        browser: [chromium, firefox, webkit]
+        exclude: [{ script: build, browser: firefox }]
+        include: [{ script: build, browser: firefox, part: 1/2 }, { script: build, browser: firefox, part: 2/2 }] # one window at a time there, so its checks are shared out between two machines
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -44,12 +48,12 @@ jobs:
       - if: matrix.browser != 'webkit'
         run: sudo apt-get install -y --no-install-recommends libegl1 libgl1 libgl1-mesa-dri ${{ matrix.browser == 'firefox' && 'xvfb xauth' || '' }} # a graphics driver made of software, and for Firefox a screen
       - run: ${{ matrix.browser == 'firefox' && 'xvfb-run -a' || '' }} node tools/check_pages.mjs ${{ matrix.script == 'build:static' && 'static' || '' }} # each page, used in a real browser
-        env: { BROWSER: '${{ matrix.browser }}' }
+        env: { BROWSER: '${{ matrix.browser }}', PART: '${{ matrix.part }}' }
       - if: matrix.script == 'build' && matrix.browser == 'chromium'
         run: uv run --quiet tools/test_api.py # other programs and agents get what the page gets, and no more than their key allows
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: 'pages-${{ matrix.script == ''build:static'' && ''static'' || ''app'' }}-${{ matrix.browser }}', path: test-results/, if-no-files-found: ignore }
+        with: { name: 'pages-${{ matrix.script == ''build:static'' && ''static'' || ''app'' }}-${{ matrix.browser }}-${{ strategy.job-index }}', path: test-results/, if-no-files-found: ignore }
 
   drawings:
     runs-on: ubuntu-latest

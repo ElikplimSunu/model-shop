@@ -1631,6 +1631,7 @@ if (!STATIC) checks.push(() => check('people sign in, are given a role, and see 
 
 checks.reverse().push(...looks); // the longest first
 // a few at a time: each window draws in 3D without a graphics card, and in Firefox one such window takes all there is
-const line = [...checks];
+const [part, parts] = (process.env.PART || '1/1').split('/').map(Number), line = checks.filter((_, i) => i % parts === part - 1); // PART=2/3: every third check, from the second on
+assert.ok(line.length, `no checks in part ${process.env.PART}`);
 await Promise.all((BROWSER === 'firefox' ? [1] : [1, 2, 3]).map(async () => { while (line.length) await line.shift()(); }));
 process.exit(failed ? 1 : 0);
