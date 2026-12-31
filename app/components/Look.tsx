@@ -10,7 +10,7 @@ import { HALF, inView, promptFor, roomOnly, stampOf, STYLES, viewsOf, type From,
 import { judge, lightOf, linesOf, type Verdict } from '@/lib/look';
 import { BASE, STATIC } from '@/lib/site';
 import { around, nextOf, roomAt, roomBy, type Spot, type Stand } from '@/lib/walk';
-import { coatOf, helper, type Coat, type Helper } from './coat';
+import { coatOf, FINE, helper, type Coat, type Helper } from './coat';
 import { takePlates, through, turn, type Plate } from './plates';
 import { all as kept, drop, keep } from './shelf';
 import { useHere, type Way } from './Walk';
@@ -132,7 +132,8 @@ export function useLook(b: Building, all: Stand[] = NONE, stays = false) {
 }
 
 const NEAR = 20; // rooms that have their paint on at once, at most
-const HOLDS = [400e6, 160e6]; // bytes of paint, and on a phone: a small room takes six million, a hall five times as much and more
+const HOLDS = [400e6, 160e6]; // bytes of paint, and on a phone: a small room takes six million, a hall three times as much and more
+const POINTS = [FINE, 70]; // for a metre of wall. A phone's picture is small, so it hardly shows there, and all the rooms of the clinic have their paint on at once
 const onPhone = () => window.matchMedia('(pointer: coarse)').matches;
 
 /** In the 3D view, once the whole building stands: takes the pictures, and puts the painted ones on the walls of the rooms round about. `parts` is what the walls are made of, so that they are laid anew when that changes. */
@@ -179,7 +180,7 @@ export function Coats({ b, look, all, wayRef, parts }: { b: Building; look: Look
           const pictures = await Promise.all(p.sheets.map((x) => pictureOf(x.picture)));
           await turn();
           help ??= helper();
-          const made = go() ? await coatOf({ gl, scene, help, b, level: s.level, room: s.room, sheets: p.sheets.map((x, i) => ({ from: x.from, picture: pictures[i] })), px: PX, most, without: () => [...had.values()].map((c) => c.coat), go }) : null;
+          const made = go() ? await coatOf({ gl, scene, help, b, level: s.level, room: s.room, sheets: p.sheets.map((x, i) => ({ from: x.from, picture: pictures[i] })), px: PX, points: POINTS[+onPhone()], most, without: () => [...had.values()].map((c) => c.coat), go }) : null;
           if (!made) continue;
           off(p.stamp);
           made.show(want.current.shown && want.current.near.some((r) => r.p === p && r.seen)); scene.add(made.coat); had.set(p.stamp, { of: p, parts, ...made });

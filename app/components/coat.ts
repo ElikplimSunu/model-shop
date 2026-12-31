@@ -14,7 +14,7 @@ import { eyeOf, partOf, read, takePlates, turn } from './plates';
 /** A painted picture on its way to the wall, and where it was taken from. */
 export type Sheet = { from: From; picture: CanvasImageSource };
 
-const FINE = 90; // points for a metre of wall: more than that a painted picture does not hold
+export const FINE = 90; // points for a metre of wall: more than that a painted picture does not hold
 
 /** The plan of a room as a picture, white where the room is and in the thickness of its walls, so that a point can ask whether it is in it. The next room is not: its floor and its side of the wall between have a light of their own. */
 function planOf(b: Building, level: number, { outline, holes, at: middle }: Room) {
@@ -150,9 +150,9 @@ export function helper(): Helper {
 /** Three numbers a point, as the graphics card may mix them. */
 const halves = (from: Uint16Array<ArrayBuffer>) => { const px = Math.sqrt(from.length / 4), t = new THREE.DataTexture(from, px, px, THREE.RGBAFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
 
-type Job = { gl: THREE.WebGLRenderer; scene: THREE.Scene; help: Helper; b: Building; level: number; room: Room; sheets: Sheet[]; /** Points across, of each picture. */ px: number; /** Points across that the sheet may have at most. */ most: number; /** What is not to be seen on the pictures that are taken for it. */ without: () => THREE.Object3D[]; /** Asked after every step whether it is still wanted; if not, nothing comes of it. */ go: () => boolean };
+type Job = { gl: THREE.WebGLRenderer; scene: THREE.Scene; help: Helper; b: Building; level: number; room: Room; sheets: Sheet[]; /** Points across, of each picture. */ px: number; /** Points that a metre of wall gets on the sheet, */ points: number; /** and how many across it may have at most. */ most: number; /** What is not to be seen on the pictures that are taken for it. */ without: () => THREE.Object3D[]; /** Asked after every step whether it is still wanted; if not, nothing comes of it. */ go: () => boolean };
 /** The pictures of a room put together on its faces. Between one step and the next the view goes on. */
-async function putTogether({ gl, scene, help, b, level, room, sheets, px, most, without, go }: Job) {
+async function putTogether({ gl, scene, help, b, level, room, sheets, px, points, most, without, go }: Job) {
   const own: Uint8ClampedArray<ArrayBuffer>[] = [], painted: Uint8ClampedArray<ArrayBuffer>[] = [], shapes: Float32Array<ArrayBuffer>[] = [], one = document.createElement('canvas'), pen = one.getContext('2d', { willReadFrequently: true })!;
   one.width = one.height = px;
   for (const s of sheets) {
@@ -169,7 +169,7 @@ async function putTogether({ gl, scene, help, b, level, room, sheets, px, most, 
   const floor = floorsOf(b)[level], plan = planOf(b, level, room), geo = new THREE.BufferGeometry(), eyes = sheets.map((s) => eyeOf(s.from));
   const box = new THREE.Box3(new THREE.Vector3(plan.at[0] + ROUND, floor - 0.001, -plan.at[1] - plan.size[1] + ROUND), new THREE.Vector3(plan.at[0] + plan.size[0] - ROUND, floor + b.levels[level].height + 0.001, -plan.at[1] - ROUND));
   const flat = unfold(trisIn(scene, box), box.min.toArray(), box.max.toArray(), SIZE, { cell: CELL, inside: plan.inside }), where = { plan: { value: plan.map }, where: { value: new THREE.Vector4(...plan.at, ...plan.size) } };
-  const size = Math.max(SIZE, Math.min(most, Math.ceil((SIZE * FINE) / flat.fine / 64) * 64));
+  const size = Math.max(SIZE, Math.min(most, Math.ceil((SIZE * points) / flat.fine / 64) * 64));
   const cell = new Float32Array(flat.faceOf.length * 12);
   flat.faceOf.forEach((f, i) => { const { x, y, w, h } = flat.faces[f], [a, z] = [CELL / 2, (n: number) => (Math.ceil(n / CELL) - 0.5) * CELL], four = [x + a, y + a, x + z(w), y + z(h)].map((v) => v / SIZE); for (let k = 0; k < 3; k++) cell.set(four, i * 12 + k * 4); });
   geo.setAttribute('position', new THREE.BufferAttribute(flat.position, 3)).setAttribute('normal', new THREE.BufferAttribute(flat.normal, 3)).setAttribute('uv', new THREE.BufferAttribute(flat.uv, 2)).setAttribute('cell', new THREE.BufferAttribute(cell, 4));
