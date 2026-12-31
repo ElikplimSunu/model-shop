@@ -68,7 +68,7 @@ export function useTrip(b: Building, place: Place | null, wayRef: RefObject<Way>
 /** Ask for a room or a door, and how far it still is. */
 export function Find({ b, place, all, wayRef, trip, onAsk, onGo }: { b: Building; place: Place; all: Stand[]; wayRef: RefObject<Way>; trip: Trip | null; onAsk: (g: Goal | null) => void; onGo: (s: Goal['at'][number]) => void }) {
   const goals = useMemo(() => goalsOf(b, place, all), [b, place, all]), list = useId();
-  const [missed, setMissed] = useState('');
+  const [missed, setMissed] = useState(''), later = useRef<ReturnType<typeof setTimeout>>(undefined);
   const left = useHere(wayRef, (s) => { const rest = trip?.way && restOf(trip.way, s, 4); return rest ? Math.round(longOf(rest)) : null; });
   if (!goals.length) return null;
   const ask = (typed: string) => { const g = goalFor(goals, typed); setMissed(g || !typed.trim() ? '' : typed.trim()); if (g) onAsk(g); };
@@ -81,10 +81,10 @@ export function Find({ b, place, all, wayRef, trip, onAsk, onGo }: { b: Building
     </span>
   );
   return (
-    <form className="field find" onSubmit={(e) => { e.preventDefault(); done(e.currentTarget.elements[0] as HTMLInputElement); }}>
+    <form className="field find" onSubmit={(e) => { e.preventDefault(); clearTimeout(later.current); done(e.currentTarget.elements[0] as HTMLInputElement); }}>
       <label className="sr-only" htmlFor={`${list}i`}>Find</label>
       <input id={`${list}i`} list={list} placeholder="Find a room" autoComplete="off" enterKeyHint="go" aria-describedby={missed ? `${list}e` : undefined}
-        onKeyDown={(e) => { const el = e.currentTarget, typed = el.value; if (e.key === 'Enter' && !e.nativeEvent.isComposing) setTimeout(() => { if (el.isConnected && el.value === typed) done(el); }); }}// Safari keeps Enter for its list of suggestions, also when none of them is picked
+        onKeyDown={(e) => { const el = e.currentTarget, typed = el.value; if (e.key === 'Enter' && !e.nativeEvent.isComposing) later.current = setTimeout(() => { if (el.isConnected && el.value === typed) done(el); }); }}// Safari keeps Enter for its list of suggestions, also when none of them is picked, and the form hears nothing; where it does hear, that is the one answer
         onChange={(e) => { setMissed(''); if (goals.some((g) => g.name === e.target.value)) done(e.target); }} />{/* picked from the list, or typed out in full */}
       <datalist id={list}>{goals.map((g) => <option key={g.name} value={g.name}>{g.at.length > 1 && !g.name.startsWith('Door') ? `the nearest of ${g.at.length}` : b.levels[g.at[0].level].name}</option>)}</datalist>
       {missed && <span role="alert" id={`${list}e`}>Nothing here is called {missed}.</span>}
