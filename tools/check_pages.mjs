@@ -367,10 +367,10 @@ const checks = [
     await find.waitFor();
 
     // a click on the map stands you there: the lower left of it is the waiting room
-    const spot = () => view.getAttribute('data-spot'), map = p.getByRole('img', { name: 'Map of Ground floor' }), { width, height } = await map.boundingBox(), there = await spot();
+    const spot = () => view.getAttribute('data-spot'), map = p.getByRole('img', { name: 'Map of Ground floor' }), { width, height } = await map.boundingBox();
     await map.click({ position: { x: width * 0.2, y: height * 0.55 } });
     await p.locator('.sizes').getByText('G01 Waiting room, Ground floor').waitFor();
-    await p.waitForFunction((from) => document.querySelector('.view canvas').dataset.spot !== from, there); // the name comes first, the picture after it
+    await p.waitForFunction(() => Number(document.querySelector('.view canvas').dataset.spot.split(',')[0]) < 6); // the name comes first, the picture after it; and the one from consulting 1, nine metres along, may still be on its way
 
     // up the stairs, with nothing in the way: the assistant asks for the same thing
     const said = await p.evaluate(() => window.ModelShop.page.takeTo('open office'));
