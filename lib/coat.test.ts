@@ -3,6 +3,7 @@ import { CELL, half, SIZE, STEP, work, type Mixed, type Told } from './coat';
 import type { Building } from './building';
 import { viewsOf } from './imagine';
 import { roomsOf } from './rooms';
+import { LEAF } from './look';
 import type { Face } from './unfold';
 
 /** A sheet as it is read back, where these faces are of one colour. The rest of it no picture shows. */
@@ -67,6 +68,15 @@ test('what lies past the room says nothing, and what is in it is trusted in its 
   const [{ far }] = work({ trust: { b, level: 0, room, px, sheets: [{ from, shape: shape.slice(), own: grey, painted: holed }] } }).answer as Told[], at = (x: number) => (px / 2) * px + x;
   expect(far[at(10) * 2]).toBe(0); expect(far[at(10) * 2 + 1]).toBe(0); expect(far[at(33) * 2 + 1]).toBeLessThan(far[at(42) * 2 + 1]); expect(far[at(42) * 2 + 1]).toBeGreaterThan(0.5);
   expect(far[at(34) * 2]).toBe(0); expect(far[at(36) * 2]).toBeGreaterThan(0); // nor is what lies right beside such a hole believed
+});
+
+test('nothing of a handle that was painted on a door is laid on it, since the door has its own', () => {
+  const b: Building = { name: 'a room', wallThickness: 0.2, levels: [{ name: 'Ground', height: 2.7, outline: [[0, 0], [4, 0], [4, 4], [0, 4]], walls: [], rooms: [{ name: 'A', at: [2, 2] }] }] }, px = 64, room = roomsOf(b, b.levels[0])[0];
+  const from = { ...viewsOf(b, 0, room).views[0], at: [2, 2] as [number, number], look: 0, tilt: 0 }, shape = new Float32Array(px * px * 4), wood = new Uint8ClampedArray(px * px * 4), at = (x: number) => (px / 2) * px + x;
+  for (let i = 0; i < px * px; i++) { shape.set([0, 0, 1.5, LEAF], i * 4); wood.set([190, 150, 105, 255], i * 4); }
+  const painted = wood.slice(); for (const y of [32, 33]) for (let x = 30; x < 34; x++) painted.set([150, 150, 152, 255], (y * px + x) * 4);
+  const [{ far }] = work({ trust: { b, level: 0, room, px, sheets: [{ from, shape, own: wood, painted }] } }).answer as Told[];
+  expect(far[at(31) * 2]).toBe(0); expect(far[at(28) * 2]).toBe(0); expect(far[at(20) * 2]).toBeCloseTo(1.5, 5);
 });
 
 test('a dark edge beside what was left out of a picture does not colour the wall that other pictures show', () => {

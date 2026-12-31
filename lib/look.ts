@@ -243,6 +243,32 @@ export function before(shape: Shape, painted: Uint8ClampedArray, own: Uint8Clamp
 const BEFORE = 0.015; // square metres: a handle or a shadow under the edge of a table top is less
 
 /**
+ * The handles, locks and plates that were painted on the leaves of open doors, as a mask. A door has its own handle, with a shape, and the painted one is seldom just
+ * behind it: it would be a dark smudge beside the real one, or a second one at the hinges. They are small, and much darker or less red than the wood round them: a shadow or the grain keeps the colour of the wood. A little
+ * more than that is taken, for the shadow under them.
+ */
+export function handles(shape: Shape, painted: Uint8ClampedArray, px: number, half: number): Uint8Array {
+  const mask = new Uint8Array(px * px), id = new Int32Array(px * px).fill(-1), light = lightOf(painted), leaf = (i: number) => shape[i * 4 + 3] === LEAF, warm = (i: number) => Math.log((painted[i * 4] + 12) / (painted[i * 4 + 2] + 12)), next = (i: number) => [i % px > 0 ? i - 1 : -1, i % px < px - 1 ? i + 1 : -1, i - px, i + px].filter((j) => j >= 0 && j < px * px);
+  let n = 0;
+  for (let first = 0; first < px * px; first++) {
+    if (id[first] >= 0 || !leaf(first)) continue;
+    const door = [first], k = n++; id[first] = k;
+    for (let at = 0; at < door.length; at++) for (const j of next(door[at])) if (id[j] < 0 && leaf(j) && !apart(shape, door[at], j, px, half)) { id[j] = k; door.push(j); }
+    const mid = (v: (i: number) => number) => door.map(v).sort((x, y) => x - y)[door.length >> 1], tone = mid((i) => light[i]), hue = mid(warm), odd = (i: number) => light[i] < tone / 2 || hue - warm(i) > 0.2, seen = new Set<number>();
+    for (const from of door) {
+      if (seen.has(from) || !odd(from)) continue;
+      const patch = [from]; let metres = 0; seen.add(from);
+      for (let at = 0; at < patch.length; at++) { const i = patch[at]; metres += ((shape[i * 4 + 2] * 2 * half) / px) ** 2 / Math.max(0.2, Math.sqrt(Math.max(0, 1 - shape[i * 4] ** 2 - shape[i * 4 + 1] ** 2))); for (const j of next(i)) if (id[j] === k && !seen.has(j) && odd(j)) { seen.add(j); patch.push(j); } }
+      if (metres < HANDLE[0] || metres > HANDLE[1]) continue;
+      for (const i of patch) { const r = Math.round((SHADE * px) / (shape[i * 4 + 2] * 2 * half)), x = i % px, y = (i - x) / px; for (let v = Math.max(0, y - r); v <= Math.min(px - 1, y + r); v++) for (let u = Math.max(0, x - r); u <= Math.min(px - 1, x + r); u++) if (id[v * px + u] === k) mask[v * px + u] = 1; }
+    }
+  }
+  return mask;
+}
+const HANDLE = [0.0002, 0.06]; // square metres: a screw is less than the first, and a long bar with its plate no more than the second
+const SHADE = 0.025; // metres
+
+/**
  * What was put before a wall, on a floor or on a ceiling where the drawing has nothing: points whose brightness is far from that of the rest of
  * the flat face they lie on. `mask` has them all, for the coat of paint to leave out (coat.ts), with THING where they are a thing with an outline, away from the furniture or before a window; `metres` is how large, in square metres, those
  * are that are not close to a piece of furniture, whose shape is the painter's to round off. `beside`: how much of that is before a wall and close to one

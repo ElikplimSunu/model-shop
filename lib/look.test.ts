@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { HALF } from './imagine';
-import { before, heldBy, judge, LEAF, lightOf, linesOf, madeUp, missing, OUT, past, pullOf, RIM, type Shape, strange, tintOf, turned } from './look';
+import { before, handles, heldBy, judge, LEAF, lightOf, linesOf, madeUp, missing, OUT, past, pullOf, RIM, type Shape, strange, tintOf, turned } from './look';
 
 // A room of 6 by 5 m and 2.7 m high, seen from a corner at 1.5 m, worked out ray by ray: the far wall has a window and the right one a doorway.
 const PX = 384, ROOM = { w: 6, d: 5, h: 2.7 }, EYE = [0.5, 0.5, 1.5], LOOK = Math.PI / 4;
@@ -219,4 +219,16 @@ test('a chair that was painted before the bare side of a desk is seen, a shadow 
   expect(see(of(wood), of(oak, [chair, [98, 86, 69]])).metres).toBe(0); // a shadow: darker, and of the same colour
   expect(see(of(wood, [chair, black]), of(oak, [chair, black])).metres).toBe(0); // it is in our own picture too
   expect(see(of(wood), of(oak, [[60, 66, 50, 56], black])).metres).toBe(0); // a handle
+});
+
+test('the handle that was painted on the leaf of a door is found, with the shadow under it, and the grain, a shade and a grey door are left', () => {
+  const px = 192, shape = new Float32Array(px * px * 4), wood = [190, 150, 105], steel = [150, 150, 152], shadow = wood.map((v) => v * 0.8);
+  for (let i = 0; i < px * px; i++) shape.set([0, 0, 1.5, i % px < 100 ? LEAF : 1], i * 4); // a door a metre and a half ahead, and a wall beside it
+  const see = (at: (x: number, y: number) => number[]) => { const p = new Uint8ClampedArray(px * px * 4); for (let i = 0; i < px * px; i++) p.set([...at(i % px, Math.floor(i / px)), 255], i * 4); return handles(shape, p, px, HALF); };
+  const handle = (x: number, y: number) => x >= 70 && x < 84 && y >= 90 && y < 94, under = (x: number, y: number) => x >= 70 && x < 84 && y === 94, at = (m: Uint8Array, x: number, y: number) => m[y * px + x];
+  const found = see((x, y) => (handle(x, y) ? steel : under(x, y) ? shadow : x > 120 && x < 130 && y < 60 ? steel : wood.map((v) => v * (x % 7 < 2 ? 0.9 : 1))));
+  expect(at(found, 75, 92)).toBe(1); expect(at(found, 75, 94)).toBe(1); // it, and its shadow
+  expect(at(found, 75, 80)).toBe(0); expect(at(found, 30, 92)).toBe(0); expect(at(found, 125, 30)).toBe(0); // the wood, and what is on the wall
+  expect(see((x, y) => (y < 40 ? wood.map((v) => v * 0.6) : wood)).some((v) => v)).toBe(false); // the shade of the ceiling
+  expect(see((x, y) => (x < 60 && y < 90 ? steel : wood)).some((v) => v)).toBe(false); // too large: the light of a window on it
 });
