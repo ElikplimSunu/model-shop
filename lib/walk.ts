@@ -201,9 +201,9 @@ export function roomBy(all: Stand[], spot: Spot): Stand | null {
 }
 
 const FLIGHT = 3; // metres: how much further away a room on another floor counts, than one on this floor
-/** The rooms round about, the nearest first: those of this floor, and in a room with stairs also those of the floor that they lead to, so that they are ready when somebody gets there. */
-export function around(b: Building, all: Stand[], here: Stand): Stand[] {
+/** The rooms round about, the nearest first: those of this floor, and in a room with stairs also those of the floor that they lead to. Then the rest of the floors above and below, of which nothing is `seen` from here, so that they are ready when somebody gets there. */
+export function around(b: Building, all: Stand[], here: Stand): { s: Stand; seen: boolean }[] {
   const meets = (level: number) => !!b.levels[level] && wells(b, level).some((w) => inside([w.reduce((s, p) => s + p[0], 0) / w.length, w.reduce((s, p) => s + p[1], 0) / w.length], here.room.outline));
-  const floors = [here.level, ...(meets(here.level + 1) ? [here.level + 1] : []), ...(meets(here.level) ? [here.level - 1] : [])], far = (s: Stand) => Math.hypot(s.at[0] - here.at[0], s.at[1] - here.at[1]) + (s.level === here.level ? 0 : FLIGHT);
-  return all.filter((s) => floors.includes(s.level)).sort((x, y) => far(x) - far(y));
+  const up = meets(here.level + 1), down = meets(here.level), seen = (s: Stand) => s.level === here.level || (s.level > here.level ? up : down), far = (s: Stand) => Math.hypot(s.at[0] - here.at[0], s.at[1] - here.at[1]) + (s.level === here.level ? 0 : FLIGHT);
+  return all.filter((s) => Math.abs(s.level - here.level) < 2).map((s) => ({ s, seen: seen(s), far: far(s) })).sort((x, y) => +y.seen - +x.seen || x.far - y.far);
 }

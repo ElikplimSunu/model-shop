@@ -131,7 +131,8 @@ export function useLook(b: Building, all: Stand[] = NONE, stays = false) {
   return { of, laid, seats, bring, show, flip: any ? flip : undefined, offer, barred, shown, setShown, style, setStyle, words, setWords, job, wrong, paint, stop: () => stopper.current?.abort(), hands };
 }
 
-const NEAR = 10; // rooms that have their paint on at once: a graphics card holds from six to twenty megabytes for each, and at most fifty, for a hall
+const NEAR = [20, 10]; // rooms that have their paint on at once, and on a phone: a graphics card holds from six to twenty megabytes for each, and at most fifty, for a hall
+const onPhone = () => window.matchMedia('(pointer: coarse)').matches;
 
 /** In the 3D view, once the whole building stands: takes the pictures, and puts the painted ones on the walls of the rooms round about. `parts` is what the walls are made of, so that they are laid anew when that changes. */
 export function Coats({ b, look, all, wayRef, parts }: { b: Building; look: Looks; all: Stand[]; wayRef: RefObject<Way>; parts: unknown }) {
@@ -139,9 +140,9 @@ export function Coats({ b, look, all, wayRef, parts }: { b: Building; look: Look
   const on = useRef(new Map<string, { of: Painted; parts: unknown } & Coat>());
   const near = useMemo(() => {
     if (!here) return [];
-    return around(b, all, here).flatMap((s) => { const p = of(s); return p ? [{ s, p }] : []; }).slice(0, NEAR);
+    return around(b, all, here).flatMap(({ s, seen }) => { const p = of(s); return p ? [{ s, p, seen }] : []; }).slice(0, NEAR[+onPhone()]);
   }, [b, all, of, here]);
-  // What is wanted now, and whether it is seen: who looks at the plain rooms for a moment has the paint back at once. One room is done at a time, the nearest first, and one that is half done is finished when somebody walks on, as long as it is still near.
+  // What is wanted now, and whether it is seen: who looks at the plain rooms for a moment has the paint back at once. One room is done at a time, the nearest first, then those of the next floors, which are not seen before one is on the stairs; and one that is half done is finished when somebody walks on, as long as it is still near.
   const want = useRef({ near, parts, b, shown }), busy = useRef(false), said = useRef(0), wrong = useRef(new WeakSet<Painted>());
   useImperativeHandle(hands, () => ({
     take: (from, px, bare) => takePlates(get().gl, get().scene, from, px, !bare ? [] : [...on.current.values()].map((c) => c.coat)),
@@ -151,7 +152,7 @@ export function Coats({ b, look, all, wayRef, parts }: { b: Building; look: Look
     const { scene, gl, invalidate } = get(), had = on.current;
     want.current = { near, parts, b, shown };
     const off = (k: string) => { const c = had.get(k); if (c) { scene.remove(c.coat); c.dispose(); had.delete(k); } };
-    for (const [k, c] of had) if (c.parts !== parts || !near.some((r) => r.p.stamp === k)) off(k); else c.show(shown);
+    for (const [k, c] of had) { const r = near.find((r) => r.p.stamp === k); if (c.parts !== parts || !r) off(k); else c.show(shown && r.seen); }
     const say = async () => { // how many rooms have their paint on, once the view was drawn with it: without a graphics card that takes a while
       const mine = ++said.current, { near, shown } = want.current, n = String(shown ? near.filter((r) => had.get(r.p.stamp)?.of === r.p).length : 0);
       delete gl.domElement.dataset.painted; invalidate();
@@ -161,7 +162,7 @@ export function Coats({ b, look, all, wayRef, parts }: { b: Building; look: Look
     say();
     if (busy.current || !shown || near.every((r) => had.get(r.p.stamp)?.of === r.p)) return;
     busy.current = true;
-    const most = Math.min(gl.capabilities.maxTextureSize, window.matchMedia('(pointer: coarse)').matches ? 2048 : 3072); // points across the sheet of a room: a phone has less room for them
+    const most = Math.min(gl.capabilities.maxTextureSize, onPhone() ? 2048 : 3072); // points across the sheet of a room: a phone has less room for them
     (async () => {
       const help = helper();
       for (let next; want.current.shown && (next = want.current.near.find((r) => had.get(r.p.stamp)?.of !== r.p && !wrong.current.has(r.p)));) {
@@ -172,7 +173,7 @@ export function Coats({ b, look, all, wayRef, parts }: { b: Building; look: Look
           const made = go() ? await coatOf({ gl, scene, help, b, level: s.level, room: s.room, sheets: p.sheets.map((x, i) => ({ from: x.from, picture: pictures[i] })), px: PX, most, without: () => [...had.values()].map((c) => c.coat), go }) : null;
           if (!made) continue;
           off(p.stamp);
-          made.show(want.current.shown); scene.add(made.coat); had.set(p.stamp, { of: p, parts, ...made });
+          made.show(want.current.shown && want.current.near.some((r) => r.p === p && r.seen)); scene.add(made.coat); had.set(p.stamp, { of: p, parts, ...made });
           say();
         } catch { wrong.current.add(p); } // its pictures are gone, or could not be worked out: it stays plain, and the others go on
       }
