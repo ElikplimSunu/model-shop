@@ -52,7 +52,7 @@ const partOf = (m: keyof Mats) => (m === 'glass' ? 2.5 : m === 'frame' ? 2 : m =
 type Drawn = { mat: keyof Mats; geo: THREE.BufferGeometry; position: [number, number, number]; rotation: [number, number, number] };
 /** A thing in its own shape, a body for each of its materials. Of which side of which part each corner is goes with it, for the paint of a room (coat.ts). */
 export const bodiesOf = (f: Fixture) => { const all = madeOf(f); return all && bodies(all); };
-const bodies = (all: Shape[]) => all.map((s) => ({ mat: s.mat, geo: new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(s.position, 3)).setAttribute('normal', new THREE.Float32BufferAttribute(s.normal, 3)).setAttribute('side', new THREE.Float32BufferAttribute(s.side, 4)) }));
+const bodies = (all: Shape[]) => all.map((s) => ({ mat: s.mat, geo: new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(s.position, 3)).setAttribute('normal', new THREE.Float32BufferAttribute(s.normal, 3)).setAttribute('side', new THREE.Float32BufferAttribute(s.side, 4)).setIndex(s.index) }));
 /** What is drawn for a piece. Nothing for the second and later boxes of a thing that has a shape of its own: it comes with the first. */
 function drawn(p: Piece): Drawn[] {
   if (p.kind === 'thing' && p.made) return p.made === true ? [] : bodiesOf(p.made.f)!.map((x) => ({ ...x, position: (p.made as { at: [number, number, number] }).at, rotation: [0, p.rotY, 0] }));
@@ -85,21 +85,21 @@ function endsOf(parts: Piece[]) {
   return out;
 }
 
-const TILE = 20, HIGH = 3.5; // metres: what is of one material within a tile is one body, so that what is far off or behind one's back is still left out of the picture
+const TILE = 20, HIGH = 3.5, NEAR = 5; // metres: what is of one material within a tile is one body, so that what is far off or behind one's back is still left out of the picture. Furniture, with its many small faces, goes by smaller tiles
 
 /** The whole building as few bodies as will do. A browser spends its time on how many things it draws, a headset doubly so: it draws everything once for each eye. */
 export function Whole({ parts, mats }: { parts: Piece[]; mats: Mats }) {
   const bodies = useMemo(() => {
     const by = new Map<string, { p: Piece; d: Drawn }[]>();
     for (const p of parts) for (const d of drawn(p)) {
-      const [x, y, z] = p.kind === 'slab' ? [p.outline[0][0], p.y, p.outline[0][1]] : p.kind === 'solid' ? p.points[0] : p.center, k = [d.mat + (p.kind === 'thing' && p.leaf ? '|leaf' : ''), Math.floor(x / TILE), Math.floor(y / HIGH), Math.floor(z / TILE)].join('|');
+      const [x, y, z] = p.kind === 'slab' ? [p.outline[0][0], p.y, p.outline[0][1]] : p.kind === 'solid' ? p.points[0] : p.center, tile = p.kind === 'thing' ? NEAR : TILE, k = [d.mat + (p.kind === 'thing' && p.leaf ? '|leaf' : ''), Math.floor(x / tile), Math.floor(y / HIGH), Math.floor(z / tile), tile].join('|');
       const l = by.get(k), it = { p, d }; if (l) l.push(it); else by.set(k, [it]);
     }
     const m = new THREE.Matrix4(), turn = new THREE.Euler(), ends = endsOf(parts);
     return [...by].map(([k, ps]) => {
       let ids = 0;
       const all = ps.map(({ p, d: { geo: own, position, rotation } }) => {
-        let g = own.index ? own.toNonIndexed() : own;
+        let g = own.index && p.kind !== 'thing' ? own.toNonIndexed() : own; // things go into bodies of their own, so theirs can share their corners
         g.deleteAttribute('uv');
         if (p.kind === 'thing') { // the sides of all things in one body are told apart
           const s = g.attributes.side?.array ?? new Float32Array(g.attributes.position.count * 4), [c, n] = [Math.cos(rotation[1]), Math.sin(rotation[1])];

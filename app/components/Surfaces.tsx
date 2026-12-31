@@ -178,7 +178,7 @@ function duskOf(b: Building, level: number, room: Room, floor: number) {
 }
 
 const TILE = 20; // metres, as in Solids.tsx
-const DUSK = new THREE.MeshBasicMaterial({ color: '#1a1714', vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+const DUSK = new THREE.MeshBasicMaterial({ color: '#1a1714', vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false });
 /** All surfaces of the floors that are shown, as few bodies as will do. `open`: the top one is looked into from above, so it has no ceiling. `inside`: someone walks there, and sees the corners go dark. */
 export function Surfaces({ b, levels, open, inside }: { b: Building; levels: number; open: boolean; inside: boolean }) {
   const bodies = useMemo(() => {

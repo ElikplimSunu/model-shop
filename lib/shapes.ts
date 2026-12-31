@@ -22,14 +22,15 @@ function body(mat: Mat, rings: Ring[], { round = 3, open = false, small = false 
 }
 const sub = (a: P3, b: P3): P3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], cross = (a: P3, b: P3): P3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], long = (a: P3) => Math.hypot(...a), area = (a: P3, b: P3, c: P3) => long(cross(sub(b, a), sub(c, a)));
 
-/** A box with its edges taken off by `r`, and its upright corners rounded by `corner`. */
-function block(mat: Mat, [x0, x1, y0, y1, z0, z1]: number[], r = 0.004, corner = r, steps = r > 0.012 ? 3 : 1): Part {
+/** A box with its edges taken off by `r`, and its upright corners rounded by `corner`. Edges of 2 mm are left sharp: nobody sees those, and each would have to be drawn. */
+function block(mat: Mat, [x0, x1, y0, y1, z0, z1]: number[], r = 0.004, corner = r, steps = r > 0.045 ? 3 : r > 0.012 ? 2 : 1): Part {
+  if (Math.max(r, corner) <= 0.002) return body(mat, [z0, z1].map((z): Ring => [z, x1 - x0, y1 - y0, 0, (x0 + x1) / 2, (y0 + y1) / 2]), { round: 1 });
   const [w, d, x, y] = [x1 - x0, y1 - y0, (x0 + x1) / 2, (y0 + y1) / 2], c = Math.min(r, (z1 - z0) / 2, w / 2, d / 2), k = Array.from({ length: steps + 1 }, (_, i) => (i / steps) * (Math.PI / 2));
   const at = (z: number, a: number): Ring => { const e = c * (1 - Math.sin(a)); return [z, w - e * 2, d - e * 2, Math.max(0.001, corner - e), x, y]; };
-  return body(mat, [...k.map((a) => at(z0 + c * (1 - Math.cos(a)), a)), ...k.toReversed().map((a) => at(z1 - c * (1 - Math.cos(a)), a))], { round: corner > 0.012 ? 4 : 1 });
+  return body(mat, [...k.map((a) => at(z0 + c * (1 - Math.cos(a)), a)), ...k.toReversed().map((a) => at(z1 - c * (1 - Math.cos(a)), a))], { round: corner > 0.012 ? Math.max(3, steps + 1) : 1 });
 }
 /** A round rod through these points. */
-function rod(mat: Mat, path: P3[], r: number | number[], sides = 8): Part {
+function rod(mat: Mat, path: P3[], r: number | number[], sides = 6): Part {
   const wide = (i: number) => (typeof r === 'number' ? r : r[i]), tris: Tri[] = [], rings = path.map((p, i) => {
     const t = sub(path[Math.min(i + 1, path.length - 1)], path[Math.max(0, i - 1)]), l = long(t), d = t.map((v) => v / l) as P3, u0 = cross(d, Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]), ul = long(u0), u = u0.map((v) => v / ul) as P3, v = cross(d, u);
     return Array.from({ length: sides }, (_, k): P3 => { const a = (k / sides) * 2 * Math.PI, [c, s] = [Math.cos(a) * wide(i), Math.sin(a) * wide(i)]; return [p[0] + u[0] * c + v[0] * s, p[1] + u[1] * c + v[1] * s, p[2] + u[2] * c + v[2] * s]; });
@@ -43,7 +44,7 @@ const lean = (p: Part, a: number, y: number, z: number): Part => ({ ...p, tris: 
 const small = (p: Part): Part => ({ ...p, small: true });
 /** A leaf from its stalk outwards: a blade that bends down, seen from both sides. */
 function leaf(from: P3, way: number, up: number, size: number): Part {
-  const n = 5, tris: Tri[] = [], [c, s] = [Math.cos(way), Math.sin(way)], mid = Array.from({ length: n + 1 }, (_, i): P3 => { const t = i / n, a = up - t * 1.1, on = size * t * (Math.cos(a) * 0.4 + Math.cos(up) * 0.6); return [from[0] + c * on, from[1] + s * on, from[2] + size * (Math.sin(up) * t - 0.5 * t * t)]; });
+  const n = 3, tris: Tri[] = [], [c, s] = [Math.cos(way), Math.sin(way)], mid = Array.from({ length: n + 1 }, (_, i): P3 => { const t = i / n, a = up - t * 1.1, on = size * t * (Math.cos(a) * 0.4 + Math.cos(up) * 0.6); return [from[0] + c * on, from[1] + s * on, from[2] + size * (Math.sin(up) * t - 0.5 * t * t)]; });
   const wide = (i: number) => size * 0.24 * Math.sin(Math.PI * Math.min(1, (i / n) ** 0.8 * 0.94 + 0.03)), edge = (i: number, k: 1 | -1): P3 => [mid[i][0] - s * wide(i) * k, mid[i][1] + c * wide(i) * k, mid[i][2] + wide(i) * 0.3];
   for (let i = 0; i < n; i++) for (const k of [1, -1] as const) { const [a, b, e, f] = [mid[i], mid[i + 1], edge(i, k), edge(i + 1, k)]; for (const [p, q, r] of [[a, b, f], [a, f, e]] as Tri['p'][]) tris.push({ p: [p, q, r] }, { p: [p, r, q] }); }
   return { mat: 'plant', tris, small: true };
@@ -129,12 +130,12 @@ function top(mat: Mat, w: number, d: number, [z, W, D, r, x = 0, y = 0]: Ring, c
 }
 /** The leaf of a door with a handle on both sides, `r` wide, `h` high and `d` thick, round its middle, hung at its left. */
 export const doorOf = (r: number, h: number, d: number): Shape[] => {
-  const z = Math.min(1.05, h * 0.6) - h / 2, x = r / 2 - 0.07, on = (s: number): Part[] => [rod('steel', [[x, (s * d) / 2, z], [x, s * (d / 2 + 0.008), z]], 0.025, 14), rod('steel', [[x, (s * d) / 2, z], [x, s * (d / 2 + 0.045), z], [x - 0.012, s * (d / 2 + 0.05), z], [x - 0.13, s * (d / 2 + 0.05), z]], 0.009)];
+  const z = Math.min(1.05, h * 0.6) - h / 2, x = r / 2 - 0.07, on = (s: number): Part[] => [rod('steel', [[x, (s * d) / 2, z], [x, s * (d / 2 + 0.008), z]], 0.025, 10), rod('steel', [[x, (s * d) / 2, z], [x, s * (d / 2 + 0.045), z], [x - 0.012, s * (d / 2 + 0.05), z], [x - 0.13, s * (d / 2 + 0.05), z]], 0.009)];
   return kept.get(`door ${r} ${h} ${d}`) ?? keep(`door ${r} ${h} ${d}`, finish([block('wood', [-r / 2, r / 2, -d / 2, d / 2, -h / 2, h / 2], 0.002), ...(r > 0.4 ? [...on(1), ...on(-1)] : [])]));
 };
 
-/** Everything of one material: corners, which way the surface looks there, and of which side of which part it is: that side's own direction and a number, 0 for none, or -1 for what is too small to matter. Three.js space: up is y, the front is +z. */
-export type Shape = { mat: Mat; position: number[]; normal: number[]; side: number[] };
+/** Everything of one material: its triangles by their corners (`index`), so that a corner that several share is worked out once; and of each corner where it is, which way the surface looks there, and of which side of which part it is: that side's own direction and a number, 0 for none, or -1 for what is too small to matter. Three.js space: up is y, the front is +z. */
+export type Shape = { mat: Mat; index: number[]; position: number[]; normal: number[]; side: number[] };
 const kept = new Map<string, Shape[]>(), SHARP = Math.cos((38 * Math.PI) / 180);
 
 /** The shape of a thing in its own frame, standing where it stands: on the floor, or as high up as it was put. Null for what is only a box. */
@@ -148,10 +149,10 @@ export function shapeOf(f: Fixture): Shape[] | null {
 const keep = (key: string, all: Shape[]) => { if (kept.size > 200) kept.clear(); kept.set(key, all); return all; };
 /** The parts as the graphics card takes them, `up` metres up: smooth where a part is round, sharp where it has an edge. */
 function finish(parts: Part[], up = 0): Shape[] {
-  const by = new Map<Mat, Shape>();
+  const by = new Map<Mat, Shape>(), had = new Map<string, number>();
   let id = 0;
   for (const { mat, tris, small } of parts) {
-    const to = by.get(mat) ?? { mat, position: [], normal: [], side: [] }, flat = tris.map(({ p: [a, b, c] }) => cross(sub(b, a), sub(c, a))), corners = new Map<string, number[]>(), name = (p: P3) => p.map((v) => Math.round(v * 20000)).join();
+    const to = by.get(mat) ?? { mat, index: [], position: [], normal: [], side: [] }, flat = tris.map(({ p: [a, b, c] }) => cross(sub(b, a), sub(c, a))), corners = new Map<string, number[]>(), name = (p: P3) => p.map((v) => Math.round(v * 20000)).join();
     by.set(mat, to);
     tris.forEach(({ p }, i) => p.forEach((q) => { const k = name(q), l = corners.get(k); if (l) l.push(i); else corners.set(k, [i]); }));
     tris.forEach(({ p, inner }, i) => {
@@ -160,8 +161,10 @@ function finish(parts: Part[], up = 0): Shape[] {
         const s: P3 = [0, 0, 0];
         for (const j of corners.get(name(q))!) { const m = flat[j]; if ((m[0] * n[0] + m[1] * n[1] + m[2] * n[2]) / (long(m) * l) > SHARP) for (let c = 0; c < 3; c++) s[c] += m[c]; }
         const L = long(s) || 1;
-        to.position.push(q[0], q[2] + up, -q[1]); to.normal.push(s[0] / L, s[2] / L, -s[1] / L);
-        to.side.push(way[0], way[2], -way[1], small ? -1 : id + 1 + (inner ? 6 : 0) + k * 2 + (way[k] > 0 ? 1 : 0));
+        const at = [q[0], q[2] + up, -q[1]], looks = [s[0] / L, s[2] / L, -s[1] / L], of = small ? -1 : id + 1 + (inner ? 6 : 0) + k * 2 + (way[k] > 0 ? 1 : 0), key = [mat, of, ...way, ...at.map((v) => Math.round(v * 20000)), ...looks.map((v) => Math.round(v * 500))].join();
+        const one = had.get(key); if (one !== undefined) { to.index.push(one); continue; }
+        had.set(key, to.position.length / 3); to.index.push(to.position.length / 3);
+        to.position.push(...at); to.normal.push(...looks); to.side.push(way[0], way[2], -way[1], of);
       }
     });
     id += 12;
