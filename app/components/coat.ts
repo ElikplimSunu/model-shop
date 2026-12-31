@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { outlineOf, type Building, type Point } from '@/lib/building';
 import { floorsOf } from '@/lib/edit';
 import { HALF, type From } from '@/lib/imagine';
+import { LEAF } from '@/lib/look';
 import { roomsOf, type Room } from '@/lib/rooms';
 import { CELL, ROUND, SIZE, STEP, work, type Mixed, type Told, type Work } from '@/lib/coat';
 import { unfold, type Tri } from '@/lib/unfold';
@@ -57,7 +58,7 @@ function trisIn(scene: THREE.Object3D, box: THREE.Box3): Tri[] {
     for (let i = 0; i < n; i += 3) {
       v.forEach((q, j) => q.fromBufferAttribute(p, k ? k.getX(i + j) : i + j).applyMatrix4(o.matrixWorld));
       if (!one.makeEmpty().expandByPoint(v[0]).expandByPoint(v[1]).expandByPoint(v[2]).intersectsBox(box)) continue;
-      out.push({ p: v.map((q) => q.toArray()) as Tri['p'], stuff, how: part === 2.5 ? 'glass' : part === 2 ? 'frame' : part >= 1 ? 'wall' : 'thing', ...sideOf(side, k ? k.getX(i) : i, o) });
+      out.push({ p: v.map((q) => q.toArray()) as Tri['p'], stuff, how: part === 2.5 ? 'glass' : part === 2 ? 'frame' : part >= 1 ? 'wall' : part === LEAF ? 'board' : 'thing', ...sideOf(side, k ? k.getX(i) : i, o) });
     }
   });
   return out;

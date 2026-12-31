@@ -22,6 +22,12 @@ test('what was painted is worn as it was painted, what is made of the same takes
   near(cellOf(lift, desk), wood); near(cellOf(lift, other), wood); // of the same wood, with its own shade
   near(cellOf(lift, { ...leg, y: leg.y - 48 }), wood);
 });
+test('the side of a door that no picture shows has the colour of the doors that were painted', () => {
+  const door = face(8, 'board', 'oak'), other = face(120, 'board', 'oak'), cabinet = face(240, 'thing', 'oak');
+  const { base, how } = work({ mix: { faces: [door, other, cabinet], fine: 100, painted: [sheet(SIZE, [[door, [200, 165, 115]]])], plain: [sheet(SIZE / STEP, [[door, [150, 110, 70]]])] } }).answer as Mixed;
+  expect(how).toEqual(['both', 'solid', 'light']); // a cabinet keeps its shades
+  near(cellOf(base, other), [200, 165, 115]);
+});
 test('past what was painted the plain room goes on, in the same light, and a patch of sun does not', () => {
   const wall = face(8, 'wall', 'paint', { w: 384 }), part = (a: number, z: number, c: number): [Face, [number, number, number]] => [{ ...wall, x: wall.x + a, w: z - a }, [c, c, c]], N = SIZE / CELL;
   const { base, lift, how } = work({ mix: { faces: [wall], fine: 100, painted: [sheet(SIZE, [part(0, 80, 150), part(80, 96, 240)])], plain: [sheet(SIZE / STEP, [part(0, 384, 200)])] } }).answer as Mixed, covers = (u: number) => base[((wall.y / CELL + 12) * N + wall.x / CELL + Math.floor((wall.w / CELL) * u)) * 4 + 3] / half(1), light = (u: number) => (cellOf(lift, wall, u)[0] + 2) / 257;

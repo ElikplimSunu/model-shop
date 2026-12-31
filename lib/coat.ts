@@ -7,7 +7,7 @@ import { HALF, roomOnly, type From } from './imagine.ts';
 import { level } from './level.ts';
 import { before, handles, HANG, leafy, lightOf, nearTo, OUT, strange, THING, type Shape } from './look.ts';
 import type { Room } from './rooms.ts';
-import type { Face } from './unfold.ts';
+import { stands, type Face } from './unfold.ts';
 
 export const ROUND = 0.35; // metres past the faces of the walls that still belong to a room: its window frames, and the sides of its doorways
 export const SIZE = 1024; // points across: the sheet that a room is unfolded on, as it is worked out here. What is put on the walls may be finer
@@ -116,11 +116,11 @@ function mixed({ faces, fine, painted, plain }: Mix): Mixed {
   const ratio = (p: Cells, o: Cells) => p.seen.map((s, k) => { const r = new Float32Array(s.length), t = o.seen[k]; for (let i = 0; i < s.length; i += 4) if (s[i + 3] && t[i + 3]) { for (let c = 0; c < 3; c++) r[i + c] = s[i + c] - t[i + c]; r[i + 3] = s[i + 3]; } return r; });
   const sums = new Map<string, number[]>(), add = (key: string, cells: Float32Array[]) => { const m = sums.get(key) ?? [0, 0, 0, 0]; for (const s of cells) for (let i = 0; i < s.length; i += 4) { for (let c = 0; c < 3; c++) m[c] += s[i + c] * s[i + 3]; m[3] += s[i + 3]; } sums.set(key, m); };
   // a corner of one chair at the edge of a picture is easily painted away, and says nothing of what the other chairs look like
-  const shown = faces.map((f) => (f.how === 'thing' ? Math.max(0, ...painted.map((x) => shownOf(f, fine, x))) : 0)), all = new Map<string, number>();
+  const shown = faces.map((f) => (stands(f.how) ? Math.max(0, ...painted.map((x) => shownOf(f, fine, x))) : 0)), all = new Map<string, number>();
   faces.forEach((f, i) => all.set(f.stuff, (all.get(f.stuff) ?? 0) + shown[i]));
   const known = faces.map((f) => {
     const w = Math.ceil(f.w / CELL), h = Math.ceil(f.h / CELL), p: Cells = { w, h, seen: firm(f, w, h, painted) }, own = plain.map((x) => coarse(f, w, h, x)), light = ratio(p, { w, h, seen: own });
-    const frame = f.how === 'frame' || f.how === 'glass', thin = !frame && (f.small || f.thin < THIN[f.how === 'thing' ? 'thing' : 'wall']), of = thin ? `${f.stuff} thin` : f.stuff;
+    const frame = f.how === 'frame' || f.how === 'glass', thin = !frame && (f.small || f.thin < THIN[stands(f.how) ? 'thing' : 'wall']), of = thin ? `${f.stuff} thin` : f.stuff;
     add(`${of} light`, light); add(`${of} solid`, p.seen); add(`${of} ${f.way} solid`, p.seen);
     if (f.how === 'wall' && !thin && f.way === 'side') { add('walls light', light); add('walls solid', p.seen); }
     return { w, h, p, own, field: frame || thin ? null : level({ w, h, seen: p.seen }), only: frame || thin };
@@ -136,7 +136,7 @@ function mixed({ faces, fine, painted, plain }: Mix): Mixed {
   const cover = (stuff: string) => { const [both, ours, step, n] = joints.get(stuff) ?? [0, 0, 0, 0]; return n && ours ? (1 - Math.min(1, Math.max(FAINTEST, both / ours))) * Math.min(1, step / n / JOINT) : 0; };
   const how = faces.map((f, n): How => {
     const { w, h, p, own, field, only } = known[n], wall = f.how === 'wall' && only, mean = (kind: 'light' | 'solid') => [wall ? 'walls' : `${f.stuff}${only ? ' thin' : ''} ${f.way}`, `${f.stuff}${only ? ' thin' : ''}`, f.stuff, `${f.stuff} thin`].map((k) => sums.get(`${k} ${kind}`)).find((x) => x?.[3])?.map((v, _, a) => v / a[3]).slice(0, 3);
-    if (f.how === 'thing' && all.get(f.stuff)! < ENOUGH && shown[n] < (f.w * f.h) / fine ** 2 / 2) return null;
+    if (stands(f.how) && all.get(f.stuff)! < ENOUGH && shown[n] < (f.w * f.h) / fine ** 2 / 2) return null;
     let by = mean('light');
     if (!by) return null; // nothing is known of it, nor of anything that is made of the same
     if (f.how === 'frame') by = by.map((v) => Math.min(0.2, v));
@@ -153,7 +153,7 @@ function mixed({ faces, fine, painted, plain }: Mix): Mixed {
       if (mid[3]) spread(lit, here, w, h, by, (i, ring) => { close[i] = Math.exp(-((ring / NEXT) ** 2)); });
     }
     if (!here[0]) for (let i = 0; i < w * h; i++) lit.set(by, i * 3);
-    const over = f.how !== 'glass' && Math.max(...by) > LIGHT, m = over ? mean('solid')! : by; // more than twice as light: that takes another colour
+    const over = f.how !== 'glass' && (Math.max(...by) > LIGHT || (f.how === 'board' && !only && !here.includes(1))), m = over ? mean('solid')! : by; // more than twice as light: that takes another colour. And so does the side of a door that no picture shows: it is one board, and its plain orange, made lighter, would be pink
     put(lift, (i, c) => Math.min(LIGHT, lit[i * 3 + c]), () => 1);
     if (field || over) put(base, (i, c) => Math.min(0, field ? field[i * 3 + c] : m[c]), (i) => (over ? 1 : Math.max(close[i], cover(f.stuff))));
     if (field) p.seen.forEach((s, k) => {

@@ -2,13 +2,14 @@
 // The painted pictures are put together on that sheet (app/components/coat.ts), which is then folded back round the room.
 type P3 = [number, number, number];
 export type Tri = {
-  p: [P3, P3, P3]; /** What it is made of: faces of one stuff that no picture shows take the colour of those that one does. */ stuff: string; /** How it gets its paint (app/components/coat.ts). */ how?: string;
+  p: [P3, P3, P3]; /** What it is made of: faces of one stuff that no picture shows take the colour of those that one does. */ stuff: string; /** How it gets its paint (app/components/coat.ts): `thing` for furniture, `board` for the leaf of a door. */ how?: string;
   /** The side of a rounded thing that it is a part of, and which way that side looks: a cushion is laid out as it is seen from its six sides, not facet by facet. */ side?: { key: string; n: P3 };
   /** Too small for a place of its own: a leaf, the foot of a chair. All of one stuff share one. */ small?: boolean;
 };
 export type Face = { x: number; y: number; w: number; h: number; stuff: string; how?: string; /** Metres across, where it is narrow: a whole row of chairs may lie in one plane, and each of their edges is still only 5 cm. */ thin: number; /** Which way it looks. */ way: 'up' | 'down' | 'side'; small?: boolean }; // where it lies on the sheet, in points
 export type Unfolded = { position: Float32Array; normal: Float32Array; uv: Float32Array; faces: Face[]; faceOf: Uint32Array; size: number; /** Points for a metre. */ fine: number };
 
+export const stands = (how?: string) => how === 'thing' || how === 'board'; // in the room, and is none of its walls
 const dot = (a: P3, b: P3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a: P3, b: P3): P3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], sub = (a: P3, b: P3): P3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 /** The part of a flat shape that lies on one side of a plane: from `at` on, the way `n` points. */
 function slice(ring: P3[], n: P3, at: number): P3[] {
@@ -67,7 +68,7 @@ export function unfold(tris: Tri[], low: P3, high: P3, size: number, { finest = 
     if (n[1] > 0.7 && Math.min(...ring.map((q) => q[1])) > high[1] - 0.02) continue; // the top of a wall, under the ceiling
     const key = small ? `small ${stuff}` : side ? side.key : own.map((x) => Math.round(x * 200)).join(), list = by.get(key) ?? [];
     if (!list.length) by.set(key, list);
-    let g = small || side ? list[0] : list.find((q) => Math.abs(q.off - off) < SAME && q.how === how && (how !== 'thing' || q.stuff === stuff)); // the seat of a chair may be level with a shelf, and is still no shelf
+    let g = small || side ? list[0] : list.find((q) => Math.abs(q.off - off) < SAME && q.how === how && (!stands(how) || q.stuff === stuff)); // the seat of a chair may be level with a shelf, and is still no shelf
     if (!g) {
       const u: P3 = Math.abs(n[1]) > 0.99 ? [1, 0, 0] : (() => { const d = Math.hypot(n[0], n[2]); return [n[2] / d, 0, -n[0] / d]; })();
       list.push(g = { n, u, v: cross(n, u), off, stuff, how, small, rings: [], size: 0, thin: 0, box: [Infinity, Infinity, -Infinity, -Infinity] });
@@ -79,7 +80,7 @@ export function unfold(tris: Tri[], low: P3, high: P3, size: number, { finest = 
   }
   // what of each face is of the room: a wall goes on past it, and the box round a room with a corner holds a piece of the next one
   const all = [...by.values()].flat().filter((g) => {
-    if (!inside || g.small || g.how === 'thing') return true;
+    if (!inside || g.small || stands(g.how)) return true;
     const [a0, b0, a1, b1] = g.box, step = 0.08, o = g.n.map((v) => v * (g.off + 0.04)) as P3, flat = Math.abs(g.n[1]) > 0.7, box: Group['box'] = [Infinity, Infinity, -Infinity, -Infinity];
     const na = Math.ceil((a1 - a0) / step), nb = flat ? Math.ceil((b1 - b0) / step) : 1;
     for (let i = 0; i <= na; i++) for (let j = 0; j <= nb; j++) {
