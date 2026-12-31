@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { HALF } from './imagine';
-import { heldBy, judge, LEAF, lightOf, linesOf, madeUp, missing, OUT, past, pullOf, RIM, strange, tintOf, turned, type Shape } from './look';
+import { before, heldBy, judge, LEAF, lightOf, linesOf, madeUp, missing, OUT, past, pullOf, RIM, type Shape, strange, tintOf, turned } from './look';
 
 // A room of 6 by 5 m and 2.7 m high, seen from a corner at 1.5 m, worked out ray by ray: the far wall has a window and the right one a doorway.
 const PX = 384, ROOM = { w: 6, d: 5, h: 2.7 }, EYE = [0.5, 0.5, 1.5], LOOK = Math.PI / 4;
@@ -208,4 +208,15 @@ test('what lies past a room, and what is in the thickness of its walls, is marke
   expect([p[3], p[7], p[11], p[15]]).toEqual([1, RIM, OUT, 0]);
   const down = past(new Float32Array([0, 0, 2, 1, 0, 0, 2.2, 1, 0, 0, 3, 1, 0, 0, 2.5, 0]), 2, [0, 0], () => [1, 0, -0.75], [[-1, -1], [4, -1], [4, 1], [-1, 1]], 0.35, 1.5); // the floor, the edge of the hole in it, the wall below, and a stair
   expect([down[3], down[7], down[11], down[15]]).toEqual([1, OUT, OUT, OUT]);
+});
+
+test('a chair that was painted before the bare side of a desk is seen, a shadow on it and a black chair of our own are not', () => {
+  const px = 192, shape = new Float32Array(px * px * 4), of = (v: number[], ...more: [number[], number[]][]) => { const out = new Uint8ClampedArray(px * px * 4); for (let i = 0; i < px * px; i++) out.set([...v, 255], i * 4); for (const [[x0, x1, y0, y1], c] of more) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) out.set(c, (y * px + x) * 4); return out; };
+  for (let i = 0; i < px * px; i++) shape.set([0, 0, 2, 0], i * 4); // the side of a desk, two metres ahead
+  const wood = [190, 140, 90], oak = [205, 180, 145], chair = [60, 100, 50, 120], black = [22, 22, 24], see = (own: Uint8ClampedArray, painted: Uint8ClampedArray) => before(shape, painted, own, px, HALF);
+  const found = see(of(wood), of(oak, [chair, black]));
+  expect(found.metres).toBeGreaterThan(0.2); expect(found.mask[80 * px + 80]).toBe(1); expect(found.mask[80 * px + 20]).toBe(0);
+  expect(see(of(wood), of(oak, [chair, [98, 86, 69]])).metres).toBe(0); // a shadow: darker, and of the same colour
+  expect(see(of(wood, [chair, black]), of(oak, [chair, black])).metres).toBe(0); // it is in our own picture too
+  expect(see(of(wood), of(oak, [[60, 66, 50, 56], black])).metres).toBe(0); // a handle
 });

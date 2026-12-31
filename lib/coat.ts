@@ -5,7 +5,7 @@ import { trustOf } from './blend.ts';
 import type { Building } from './building.ts';
 import { HALF, roomOnly, type From } from './imagine.ts';
 import { level } from './level.ts';
-import { HANG, leafy, lightOf, nearTo, OUT, strange, THING, type Shape } from './look.ts';
+import { before, HANG, leafy, lightOf, nearTo, OUT, strange, THING, type Shape } from './look.ts';
 import type { Room } from './rooms.ts';
 import type { Face } from './unfold.ts';
 
@@ -35,8 +35,8 @@ export type How = 'light' | 'solid' | 'both' | null;
 function told(b: Building, at: number, room: Room, px: number, { from, shape: all, own, painted }: Seen): Told {
   const wrong = (i: number) => painted[i * 4 + 3] < 250; // where the painter did not keep to the building, the picture was made transparent (Look.tsx)
   for (let i = 0; i < px * px; i++) if (wrong(i)) for (let c = 0; c < 3; c++) painted[i * 4 + c] = own[i * 4 + c];
-  const beside = nearTo(px, SLIP, wrong); // right beside it the ceiling, or a dark window frame, would be taken for a last strip of the wall that was left out, and all of that wall would get its colour
-  const shape = roomOnly(all, px, b, at, room, from, ROUND), { mask } = strange(shape, lightOf(painted), lightOf(own), px, HALF), trust = trustOf(shape, px, mask.map((m, i) => (wrong(i) ? 1 : m))), far = new Float32Array(px * px * 2);
+  const shape = roomOnly(all, px, b, at, room, from, ROUND), { mask } = strange(shape, lightOf(painted), lightOf(own), px, HALF), front = before(shape, painted, own, px, HALF).mask, trust = trustOf(shape, px, mask.map((m, i) => (wrong(i) || front[i] ? 1 : m))), far = new Float32Array(px * px * 2);
+  const beside = nearTo(px, SLIP, (i) => wrong(i) || !!front[i]); // right beside that the ceiling, or a dark window frame, would be taken for a last strip of the wall that was left out, and all of that wall would get its colour
   // a plant is drawn as a few green boxes and painted with leaves: those that hang past the boxes are its own, and the wall that is seen between them is not the colour of a leaf
   const leaf = (i: number) => shape[i * 4 + 3] < 0.5 && shape[i * 4 + 2] > 0 && leafy(own, i), plant = nearTo(px, Math.round(HANG * px), leaf);
   for (let i = 0; i < trust.length; i++) if (leaf(i) && !leafy(painted, i)) trust[i] = 0;
