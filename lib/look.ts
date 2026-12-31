@@ -208,22 +208,25 @@ export function madeUp(shape: Shape, light: Float32Array, ours: Float32Array, px
 /**
  * What was put before a piece of furniture that has nothing before it in the drawing: a dark patch with a hard edge on one flat side of it, of another colour than
  * the rest of that side, as when a desk gets a chair on its far side too. Laid on the desk, the chair would be a picture of a chair. A shadow keeps the colour of what it
- * falls on. `mask` has 1 for all of them, `metres` is how large they are, in square metres.
+ * falls on. A chair at the corner of a desk stands before its end, the floor and the wall at once, so what goes on past one side is looked at as a whole too: it is
+ * a thing if it is thick somewhere, as a seat is, and a good part of it is before the furniture. `mask` has 1 for all of them, `metres` is how large they are, in square metres.
  */
 export function before(shape: Shape, painted: Uint8ClampedArray, own: Uint8ClampedArray, px: number, half: number): { mask: Uint8Array; metres: number } {
-  const mask = new Uint8Array(px * px), faces = new Map<string, number[]>(), light = lightOf(painted), ours = lightOf(own), warm = (of: Uint8ClampedArray, i: number) => Math.log((of[i * 4] + 12) / (of[i * 4 + 2] + 12)), mid = (l: number[], v: (i: number) => number) => l.map(v).sort((x, y) => x - y)[l.length >> 1];
+  const mask = new Uint8Array(px * px), faces = new Map<string, number[]>(), light = lightOf(painted), ours = lightOf(own), warm = (of: Uint8ClampedArray, i: number) => Math.log((of[i * 4] + 12) / (of[i * 4 + 2] + 12)), mid = (l: number[], v: (i: number) => number) => { const some = l.filter((_, k) => k % Math.ceil(l.length / 9999) === 0).map(v).sort((x, y) => x - y); return some[some.length >> 1]; };
   for (let y = 0; y < px; y++) for (let x = 0; x < px; x++) {
     const i = y * px + x, [nx, ny, far, own] = shape.subarray(i * 4, i * 4 + 4);
-    if (own >= 0.5 || !far) continue;
-    const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny)), off = far * (nx * ((x + 0.5) / px * 2 - 1) * half + ny * (1 - (y + 0.5) / px * 2) * half - nz), k = `${Math.round(nx * 12)},${Math.round(ny * 12)},${Math.round(off * 12)}`, l = faces.get(k);
+    if (own > 1 || !far) continue;
+    const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny)), off = far * (nx * ((x + 0.5) / px * 2 - 1) * half + ny * (1 - (y + 0.5) / px * 2) * half - nz), k = `${Math.round(nx * 12)},${Math.round(ny * 12)},${Math.round(off * 12)},${own < 0.5}`, l = faces.get(k);
     if (l) l.push(i); else faces.set(k, [i]);
   }
-  const face = new Int32Array(px * px).fill(-1), seen = new Uint8Array(px * px); let metres = 0, n = 0;
+  const face = new Int32Array(px * px).fill(-1), seen = new Uint8Array(px * px), odd = new Uint8Array(px * px), size = (i: number) => (shape[i * 4 + 2] * 2 * half) / px; let metres = 0, n = 0;
   for (const l of faces.values()) {
-    if (l.length < 0.003 * px * px) continue;
+    if (l.length < 0.001 * px * px) continue;
     const a = mid(l, (i) => light[i]), b = mid(l, (i) => ours[i]);
     if (a < 80 || b < 80) continue; // on a black chair nobody sees another
     const hue = mid(l, (i) => warm(painted, i)), dark = (i: number) => light[i] < a / 2 && ours[i] > b * 0.7 && (light[i] < a / 5 || Math.abs(warm(painted, i) - hue) > 0.15);
+    for (const i of l) if (dark(i)) odd[i] = 1;
+    if (l.length < 0.003 * px * px || shape[l[0] * 4 + 3] >= 0.5) continue; // on walls and floors `strange` finds them
     for (const i of l) face[i] = n;
     n++;
     for (const first of l) {
@@ -231,15 +234,25 @@ export function before(shape: Shape, painted: Uint8ClampedArray, own: Uint8Clamp
       const patch = [first]; let [edge, hard, all, m] = [0, 0, 0, 0]; seen[first] = 1;
       for (let at = 0; at < patch.length; at++) {
         const i = patch[at], x = i % px, y = (i - x) / px;
-        m += (shape[i * 4 + 2] * 2 * half / px) ** 2 / Math.max(0.2, Math.sqrt(Math.max(0, 1 - shape[i * 4] ** 2 - shape[i * 4 + 1] ** 2)));
+        m += size(i) ** 2 / Math.max(0.2, Math.sqrt(Math.max(0, 1 - shape[i * 4] ** 2 - shape[i * 4 + 1] ** 2)));
         if (x < 4 || y < 4 || x > px - 5 || y > px - 5) continue;
         for (const j of [1, -1, px, -px]) { if (face[i + j] !== face[i]) { all++; continue; } if (dark(i + j)) { if (!seen[i + j]) { seen[i + j] = 1; patch.push(i + j); } continue; } all++; edge++; if (light[i + j * 3] - light[i - j * 3] > a * 0.3) hard++; }
       }
       if (m > BEFORE && patch.length > 3 * all && edge > 0.3 * all && hard > 0.5 * edge) { metres += m; for (const i of patch) mask[i] = 1; }
     }
   }
+  const thick = (i: number) => { const r = Math.max(1, Math.round(THICK / size(i))), x = i % px, y = (i - x) / px; if (x < r || y < r || x >= px - r || y >= px - r) return false; for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u++) if (u * u + v * v <= r * r && !odd[i + v * px + u]) return false; return true; };
+  for (let first = 0; first < px * px; first++) {
+    if (!odd[first]) continue;
+    const patch = [first]; let [all, core, on] = [0, 0, 0]; odd[first] = 2;
+    for (let at = 0; at < patch.length; at++) { const i = patch[at], x = i % px; for (const j of [x > 0 ? i - 1 : -1, x < px - 1 ? i + 1 : -1, i - px, i + px]) if (j >= 0 && j < px * px && odd[j] === 1) { odd[j] = 2; patch.push(j); } }
+    for (const i of patch) { all += size(i) ** 2; if (shape[i * 4 + 3] < 0.5) on++; if (thick(i)) core += size(i) ** 2; }
+    if (core > 2 * BEFORE && on > 0.4 * patch.length) { if (!patch.some((i) => mask[i])) metres += all; for (const i of patch) mask[i] = 1; }
+    for (const i of patch) odd[i] = 0;
+  }
   return { mask, metres };
 }
+const THICK = 0.055; // metres: half of what a seat or a back is thick at least as one sees it; a leg, and the gap under a desk or a counter, are thinner than twice that
 const BEFORE = 0.015; // square metres: a handle or a shadow under the edge of a table top is less
 
 /**

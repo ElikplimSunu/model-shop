@@ -221,6 +221,19 @@ test('a chair that was painted before the bare side of a desk is seen, a shadow 
   expect(see(of(wood), of(oak, [[60, 66, 50, 56], black])).metres).toBe(0); // a handle
 });
 
+test('a chair at the corner of a desk is one thing, though it stands before the desk, the floor and the wall at once; the dark under a desk and a chair with thicker legs are none', () => {
+  const px = 384, shape = new Float32Array(px * px * 4), white = [215, 215, 212], oak = [205, 180, 145], black = [22, 22, 24];
+  const desk = (x: number, y: number) => x < 60 && y >= 90 && y < 140, floor = (y: number) => y >= 120; // the end of a desk at the left, three metres off, the floor from half way up it, and a wall
+  for (let i = 0; i < px * px; i++) { const [x, y] = [i % px, Math.floor(i / px)].map((v) => v / 2); shape.set(desk(x, y) ? [0, 0, 3, 0] : floor(y) ? [0, 0.97, 3, 1] : [0, 0, 4, 1], i * 4); }
+  const see = (more: (x: number, y: number) => boolean, ours: (x: number, y: number) => boolean = () => false) => { const [a, o] = [more, ours].map((on) => { const p = new Uint8ClampedArray(px * px * 4); for (let i = 0; i < px * px; i++) { const [x, y] = [i % px, Math.floor(i / px)].map((v) => v / 2); p.set([...(on(x, y) ? black : desk(x, y) ? oak : white), 255], i * 4); } return p; }); return before(shape, a, o, px, HALF); };
+  const chair = (x: number, y: number) => (x >= 40 && x < 66 && y >= 118 && y < 123) || (x >= 61 && x < 66 && y >= 100 && y < 123) || (((x >= 41 && x < 42) || (x >= 64 && x < 65)) && y >= 123 && y < 150);
+  const found = see(chair);
+  expect(found.metres).toBeGreaterThan(0.06); for (const [x, y] of [[50, 120], [63, 110], [64, 145]]) expect(found.mask[y * 2 * px + x * 2]).toBe(1);
+  expect(see(chair, chair).metres).toBe(0); // it was drawn
+  expect(see((x, y) => x < 60 && y >= 137.5 && y < 140).metres).toBe(0); // the gap under the desk
+  expect(see((x, y) => chair(x, y) || (chair(x - 1, y) && y > 122), chair).metres).toBe(0); // legs a little thicker than ours
+});
+
 test('the handle that was painted on the leaf of a door is found, with the shadow under it, and the grain, a shade and a grey door are left', () => {
   const px = 192, shape = new Float32Array(px * px * 4), wood = [190, 150, 105], steel = [150, 150, 152], shadow = wood.map((v) => v * 0.8);
   for (let i = 0; i < px * px; i++) shape.set([0, 0, 1.5, i % px < 100 ? LEAF : 1], i * 4); // a door a metre and a half ahead, and a wall beside it
