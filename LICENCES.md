@@ -34,9 +34,10 @@ What it comes to:
 | [FLUX.2 [klein] 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) (`black-forest-labs/FLUX.2-klein-4B`), by Black Forest Labs, and Intel's smaller form of it (`OpenVINO/FLUX.2-klein-4B-int4-ov`) | Paints rooms for the imagined look, on your computer or on Modal | Apache 2.0, code and weights. The larger FLUX.2 [klein] 9B is for non-commercial use, and is not used here | Yes |
 | [OpenVINO](https://github.com/openvinotoolkit/openvino) with GenAI and Tokenizers (`tools/paint_here.py`) | Runs that model without a graphics card | Apache 2.0 | Yes |
 | [agentic-web runtime](https://github.com/cognizant-ai-labs/agentic-web) (`public/runtime`) | The assistant | Apache 2.0, kept in `public/runtime/LICENSE.txt` | Yes |
+| [cursor-swarm.js](https://github.com/ZhengLinLei/cursor-swarm.js) (`lib/cursor-swarm.js`), by ZhengLinLei | The cursors that draw How it works | MIT, kept at the top of the file | Yes |
 | [Draco](https://github.com/google/draco) (`public/draco`), as three.js ships it | Opens captures of a building that were packed with it | Apache 2.0, kept in `public/draco/LICENSE.txt` | Yes |
 | The surfaces inside a building: boards, tiles, brick, carpet and the rest | Seen while walking, and packed into the `.glb` | Drawn by this app's own code (`app/components/Surfaces.tsx`), no picture of anyone's: MIT, with this repository | Yes |
-| `Archivo` and `IBM_Plex_Mono`, from Google Fonts | The letters on the pages | SIL Open Font License 1.1 | Yes, if the fonts are not sold by themselves |
+| `Instrument_Serif`, `IBM_Plex_Sans` and `IBM_Plex_Mono`, from Google Fonts | The letters on the pages | SIL Open Font License 1.1 | Yes, if the fonts are not sold by themselves |
 | `clinic.json`, `clinic-drawing`, `clinic-drawing-2`, and the drawings in `benchmark/` | The demo building and test drawings, all made up for this project | MIT, with this repository | Yes |
 | `clinic-look` | The rooms of the demo clinic, painted over by FLUX.2 [klein] 4B from the app's own pictures of them | MIT, with this repository; the model is Apache 2.0 | Yes |
 | `meeting-plain.jpg` | A room of the demo clinic, seen in the app | MIT, with this repository | Yes |

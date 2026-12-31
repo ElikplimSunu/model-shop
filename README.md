@@ -1005,7 +1005,9 @@ So four pictures help little with the shape as a whole and a lot with the sides 
 
 **Tried with**: the captures [Ichinoe Nanushi Yashiki scans with iPhone12 Pro](https://sketchfab.com/3d-models/ichinoe-nanushi-yashiki-scans-with-iphone12-pro-12170f0a4259493f88c9402fda888cab) by seirogan and [drone-building-scans](https://huggingface.co/datasets/Matt1up/drone-building-scans) by Matt1up, both CC BY 4.0, and the [SLABIM](https://huggingface.co/datasets/BobH62/SLABIM) dataset. None of them is in this repository.
 
-**Fonts**: Archivo and IBM Plex Mono, through Google Fonts.
+**Animation**: [cursor-swarm.js](https://github.com/ZhengLinLei/cursor-swarm.js) by ZhengLinLei, MIT, copied to `lib/cursor-swarm.js` with its licence at the top of the file.
+
+**Fonts**: Instrument Serif, IBM Plex Sans and IBM Plex Mono, through Google Fonts.
 
 **Photos**
 

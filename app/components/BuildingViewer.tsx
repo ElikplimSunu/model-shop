@@ -27,6 +27,7 @@ import { called, goalFor, goalsOf, longOf } from '@/lib/find';
 import { extents, facesOf, grounds, outlineOf, pointOn, wallsOf, type Building, type Piece, type Point } from '@/lib/building';
 import { accept, ends, exists, floorsOf, heightOf, loose, markOf, nameOf, partAt, remove, setBow, setOpening, setThickness, why, type Part } from '@/lib/edit';
 import Metres from './Metres';
+import { Crops } from './Sheet';
 import { energyOf, toGbXml } from '@/lib/gbxml';
 import { doubtOf } from '@/lib/outlines';
 import { tablesOf } from '@/lib/quantities';
@@ -50,7 +51,7 @@ function Ground({ g, earth, dark }: { g: ReturnType<typeof grounds>[number]; ear
       <mesh geometry={geo} receiveShadow renderOrder={2}><shadowMaterial opacity={dark ? 0.35 : 0.18} /></mesh>
       {earth && ( /* drawn first and writing no depth, so the grid and shadows still show on it */
         <mesh geometry={geo} position={[0, 0, -0.015]} renderOrder={-1}>
-          <meshBasicMaterial color={dark ? '#131414' : '#e9ebea'} transparent opacity={dark ? 0.82 : 0.72} depthWrite={false} toneMapped={false} />
+          <meshBasicMaterial color={dark ? '#1f201c' : '#e6e1d4'} transparent opacity={dark ? 0.82 : 0.72} depthWrite={false} toneMapped={false} />
         </mesh>
       )}
     </group>
@@ -96,7 +97,7 @@ function Indoors({ of: [parts, captured, models] }: { of: [Piece[], Held[], numb
   return null;
 }
 
-const CREW = ['var(--accent)', '#3b82c4', '#3a9a6a', '#d08a1e', '#8a5cc4']; // the site's own colour, plus four
+const CREW = ['var(--red)', '#3b82c4', '#3a9a6a', '#d08a1e', '#8a5cc4']; // the site's own colour, plus four
 const BUILD = 3; // seconds to put up a building, whatever its size
 
 /**
@@ -414,7 +415,7 @@ export default function BuildingViewer({ ref, tour = false, onTour, real, b, roo
         <Sun key={sun.reach} e={e} />{/* new light per size: three sets a directional shadow's area only when its shadow map is first made */}
         {land.map((g, i) => <Ground key={i} g={g} earth={under > 0} dark={dark} />)}
         {!(walk && look.shown && look.flip) && <Grid infiniteGrid cellSize={1} sectionSize={5} cellThickness={0.6} sectionThickness={1}
-          cellColor={dark ? '#2b2d2d' : '#cfd3d1'} sectionColor={dark ? '#454847' : '#a9aeab'}
+          cellColor={dark ? '#2f302b' : '#c9c2b2'} sectionColor={dark ? '#4a4a42' : '#a49c89'}
           fadeDistance={90} fadeStrength={1.5} position={[0, low - 0.01, 0]} userData={{ aid: true }} />}{/* on the lowest ground, so it never floats over a sunken yard. Not outside the windows of a painted room */}
         <group onClick={tape ? (ev) => { if (ev.delta > 4) return; ev.stopPropagation(); mark3D(ev.point, 0); } : reading && !walk ? (ev) => { // a drag that turns the building is not a click
           if (ev.delta > 4) return;
@@ -443,6 +444,7 @@ export default function BuildingViewer({ ref, tour = false, onTour, real, b, roo
       </Canvas>
       </In3D>
       </div>
+      {!full && <Crops no="02">{onSheet ? 'Drawing' : plan !== null ? 'Plan · to scale, metres' : walk ? 'Walk · eye height' : 'View · true scale, metres'}</Crops>}
       {walk && inside && !tape && inside.all.length > 0 && <Aim b={bare} wayRef={way} quiet={!!carry} />}
       {walk && inside && inside.all.length > 0 && <FloorMap b={b} place={inside.place} all={inside.all} wayRef={way} way={trip?.there ? null : trip?.way ?? null} onGo={(s) => go(way.current, s)} />}
       {walk && inside && inside.all.length > 0 && <Imagined look={look} all={inside.all} wayRef={way} />}

@@ -71,7 +71,7 @@ export default function ReadHere({ onBuilding }: { onBuilding: (b: Building, id:
   const floors = s?.floors ?? [];
   return (
     <div className="block">
-      <h2>Open a drawing<span>no AI</span></h2>
+      <h2 data-no="01">Open a drawing<span>no AI</span></h2>
       {!busy && (
         <label className="drop" data-over={over}
           onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}

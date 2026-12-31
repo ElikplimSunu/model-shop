@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import InputHandler from '../components/InputHandler';
+import { TitleBlock } from '../components/Sheet';
 import ModelViewer from '../components/ModelViewer';
 import { ENGINES } from '@/types/3d-model';
 import { bringRun } from '../components/objects';
@@ -93,7 +94,7 @@ export default function Objects() {
 
           <aside className="rail right" aria-label="Your models">
             <div className="block" style={{ borderBottom: 0, paddingBottom: 8 }}>
-              <h2>Your models<button type="button" className="linkish" onClick={() => fileRef.current?.click()}>Open a .glb</button></h2>
+              <h2 data-no="03">Your models<button type="button" className="linkish" onClick={() => fileRef.current?.click()}>Open a .glb</button></h2>
               <input ref={fileRef} type="file" accept=".glb,model/gltf-binary" hidden
                 onChange={(e) => { openFile(e.target.files?.[0]); e.target.value = ''; }} />
             </div>
@@ -126,6 +127,7 @@ export default function Objects() {
             {runs.length > 0 && <p className="log-empty">They are kept in this browser. Clearing its data removes them, so download what you want to keep for good.</p>}
           </aside>
         </main>
+        <TitleBlock sheet="A-02" of={[['Object', active?.label ?? 'None yet'], ['Method', 'Shaped by an AI model · the sides no photo shows are guessed'], ['Units', active?.metres ? 'Metres' : 'None yet'], ['Scale', active?.metres ? 'True size' : 'Not to scale']]} />
     </div>
   );
 }

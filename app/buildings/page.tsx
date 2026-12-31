@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { forget, tab, type Open, type Shown } from '../tab';
+import { TitleBlock } from '../components/Sheet';
 import BuildingViewer, { type Hands } from '../components/BuildingViewer';
 import Captures, { type Held, type Tape } from '../components/Captures';
 import DrawingUpload, { type Older } from '../components/DrawingUpload';
@@ -219,6 +220,7 @@ export default function Buildings() {
     return () => { delete w.ModelShop; };
   }, []);
 
+  const method = sampled || kept ? 'Read from a drawing\'s lines · no AI · check it' : drawn ? 'Read from a drawing by AI · check it' : `${pick < 0 ? 'Built' : 'An example, built'} from measurements · no AI`;
   return (
     <div className="shop">
       <main className="bench builds">
@@ -251,8 +253,9 @@ export default function Buildings() {
 
         <aside className="rail right" aria-label="What was measured">
           <div className="block head">
+            <p className="label"><b>03</b>Measured</p>
             <h1>{good.name}</h1>
-            <p>{sampled || kept ? 'Read from a drawing\'s lines · no AI · check it' : drawn ? 'Read from a drawing by AI · check it' : `${pick < 0 ? 'Built' : 'An example, built'} from measurements · no AI`}</p>
+            <p>{method}</p>
             {old && <p className="older"><mark>Version {old.n} of {old.of}</mark> from {stamp(old.at)}. Looking changes nothing. {mayKeep && <button type="button" className="linkish" onClick={() => { setPast((p) => [...p, { text, good }]); keep(good); }}>Make it the newest again</button>}</p>}
             {job && !mayKeep && <p className="older">You may look at this project, not change it. What you change here is not kept.</p>}
             <div className="tabs" role="tablist">
@@ -345,6 +348,7 @@ export default function Buildings() {
           </div>
         </aside>
       </main>
+      <TitleBlock sheet="A-01" of={[['Project', good.name], ['Method', method], ['Units', 'Metres'], ['Scale', 'True size']]} />
     </div>
   );
 }

@@ -203,7 +203,7 @@ export default function DrawingUpload({ onBuilding, onDeleted, onStatus }: { onB
 
   return (
     <div className="block">
-      <h2>Open a drawing<span>{(id ? s?.lines : here) ? 'no AI' : 'read by AI'}</span></h2>
+      <h2 data-no="01">Open a drawing<span>{(id ? s?.lines : here) ? 'no AI' : 'read by AI'}</span></h2>
 
       {!id && <AddDrawings {...adding} />}
 

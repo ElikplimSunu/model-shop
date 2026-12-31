@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { length, scaled } from '@/lib/glb';
+import { Crops } from './Sheet';
 import { download } from '@/lib/save';
 
 type Stats = { url: string; w: number; d: number; h: number; tris: number; real: boolean };
@@ -202,7 +203,7 @@ export default function ModelViewer({ url, name, bytes, reference, busy, waiting
           <Studio />
           <directionalLight position={[3, 5, 2]} intensity={0.8} />
           <Grid infiniteGrid cellSize={0.25} sectionSize={1} cellThickness={0.6} sectionThickness={1}
-            cellColor={dark ? '#2b2d2d' : '#cfd3d1'} sectionColor={dark ? '#454847' : '#a9aeab'}
+            cellColor={dark ? '#2f302b' : '#c9c2b2'} sectionColor={dark ? '#4a4a42' : '#a49c89'}
             fadeDistance={14} fadeStrength={1.5} position={[0, -0.002, 0]} />
           <Guard key={url} onError={() => onError('That file could not be opened as a 3D model.')}>
             <Suspense fallback={null}>
@@ -215,6 +216,7 @@ export default function ModelViewer({ url, name, bytes, reference, busy, waiting
           <AtRest />
         </Canvas>
         </In3D>
+        {can3D && <Crops no="02">View · perspective</Crops>}
         </div>
       )}
 
@@ -222,6 +224,7 @@ export default function ModelViewer({ url, name, bytes, reference, busy, waiting
 
       {!url && (
         <div className={`empty ${busy ? 'drawing' : ''}`}>
+          <Crops no="02">View · perspective</Crops>
           <Axo />
           {busy ? (
             <>
@@ -230,7 +233,7 @@ export default function ModelViewer({ url, name, bytes, reference, busy, waiting
             </>
           ) : (
             <>
-              <h2>No model yet</h2>
+              <h2>Nothing on the sheet yet</h2>
               <p>Add a photo or describe an object, then press Generate.</p>
               <button type="button" className="second" onClick={onOpenSample}>Open the sample mug</button>
             </>

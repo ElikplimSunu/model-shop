@@ -123,7 +123,7 @@ export default function InputHandler({ onSubmit, isLoading }: InputHandlerProps)
 
   return (
     <div className="block">
-      <h2>Make an object</h2>
+      <h2 data-no="01">Make an object</h2>
 
       {STATIC && <p className="hint" style={{ margin: '0 0 16px', color: 'var(--ink-2)' }}><b>In this public copy</b>, making objects is off: it needs the Model Shop server on your own computer. You can open the sample mug, or go to <Link href="/buildings" style={{ textDecoration: 'underline' }}>Buildings</Link> and make a building from numbers right here.</p>}
 
