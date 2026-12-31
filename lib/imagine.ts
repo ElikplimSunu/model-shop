@@ -7,7 +7,7 @@ import { meets, sightsOf, type Sight } from './find.ts';
 import { past, type Shape } from './look.ts';
 import { holds, type Room } from './rooms.ts';
 import { finishOf, type Finish } from './surfaces.ts';
-import { EYE, free, placeOf, wells, type Place } from './walk.ts';
+import { away, EYE, free, placeOf, wells, type Place } from './walk.ts';
 
 /** Where a picture is taken from: a point of the plan, metres up, and which way it looks (radians, anticlockwise from the plan's right, and up from level). */
 export type From = { at: Point; up: number; look: number; tilt?: number };
@@ -181,7 +181,7 @@ export function promptFor(b: Building, level: number, room: Room, from: From, st
 /** A short name for a room as it is now: its shape, its doors and windows, what stands in it and its surfaces. When any of that changes so does this, and a picture that was painted of it is no longer of this room. */
 export function stampOf(b: Building, level: number, room: Room): string {
   const lv = b.levels[level], walls = wallsOf(lv), round = (v: unknown) => JSON.stringify(v, (_, x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : x)), looks = finishOf(b, lv, room);
-  const near = (p: Point) => [room.outline, ...room.holes].some((ring) => ring.some((a, i) => { const z = ring[(i + 1) % ring.length], [dx, dy] = [z[0] - a[0], z[1] - a[1]], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(a[0] + dx * t - p[0], a[1] + dy * t - p[1]) < 0.6; }));
+  const near = (p: Point) => [room.outline, ...room.holes].some((ring) => away(p, ring) < 0.6);
   const all = round([level, floorsOf(b)[level], lv.height, room.outline, room.holes, b.colors ?? null, [looks.floor.is, looks.wall.is, looks.ceiling.is],
     (lv.openings ?? []).flatMap((o) => { const p = pointOn(walls[o.wall], o.at + o.width / 2); return near(p) ? [[p, o.width, o.height, o.sill ?? null, o.kind, o.door ?? null, o.hinge ?? null, o.opens ?? null]] : []; }),
     (lv.fixtures ?? []).filter((f) => holds(room, f.at))]);

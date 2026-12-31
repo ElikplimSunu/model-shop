@@ -28,6 +28,11 @@ const inside = ([x, y]: Point, ring: Point[]) => {
   }
   return odd;
 };
+/** How far a point is from the edge of an outline. */
+export const away = ([x, y]: Point, ring: Point[]) => Math.min(...ring.map(([ax, ay], i) => {
+  const [bx, by] = ring[(i + 1) % ring.length], [dx, dy] = [bx - ax, by - ay], t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(x - ax - dx * t, y - ay - dy * t);
+}));
 const squares = new WeakMap<Flat, Map<string, boolean | null>>(); // for each square metre of a floor: all of it, none of it, or (null) an edge goes through
 /** Whether a floor is under this point. */
 export function over(p: Point, f: Flat): boolean {
@@ -38,7 +43,7 @@ export function over(p: Point, f: Flat): boolean {
   let all = known.get(k);
   if (all === undefined) {
     const mid: Point = [Math.floor(p[0]) + 0.5, Math.floor(p[1]) + 0.5];
-    const near = [f.outline, ...f.holes].some((ring) => ring.some(([ax, ay], i) => { const [bx, by] = ring[(i + 1) % ring.length], [dx, dy] = [bx - ax, by - ay], t = Math.max(0, Math.min(1, ((mid[0] - ax) * dx + (mid[1] - ay) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(mid[0] - ax - dx * t, mid[1] - ay - dy * t) < 0.75; }));
+    const near = [f.outline, ...f.holes].some((ring) => away(mid, ring) < 0.75);
     known.set(k, all = near ? null : asked(mid));
   }
   return all ?? asked(p);
@@ -182,9 +187,17 @@ export function stands(b: Building, place: Place): Stand[] {
   });
 }
 
-/** The room a person is in, or null: outside, or between rooms. */
+/** The room a person is in, or null: outside, or between rooms. In a doorway upstairs that is not the room below it. */
 export function roomAt(all: Stand[], { at, feet }: Spot): Stand | null {
-  return all.filter((s) => feet > s.feet - STEP && inside(at, s.room.outline) && !s.room.holes.some((h) => inside(at, h))).sort((a, z) => z.feet - a.feet)[0] ?? null;
+  const floor = Math.max(...all.map((s) => (s.feet < feet + 0.01 ? s.feet : -Infinity))); // stood on, or left behind on the way up
+  return all.filter((s) => s.feet >= floor && feet > s.feet - STEP && inside(at, s.room.outline) && !s.room.holes.some((h) => inside(at, h))).sort((a, z) => z.feet - a.feet)[0] ?? null;
+}
+/** The room a person is in, or the nearest one: somebody in a doorway, or in front of the building, sees into it all the same. */
+export function roomBy(all: Stand[], spot: Spot): Stand | null {
+  const here = roomAt(all, spot);
+  if (here) return here;
+  const far = all.map((s) => Math.hypot(away(spot.at, s.room.outline), spot.feet - s.feet));
+  return all[far.indexOf(Math.min(...far))] ?? null;
 }
 
 const FLIGHT = 3; // metres: how much further away a room on another floor counts, than one on this floor
