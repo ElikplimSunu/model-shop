@@ -205,8 +205,10 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
 const numbers = (p) => p.getByRole('textbox', { name: 'The building as numbers' });
 const drawn = (p) => p.waitForFunction(() => { const c = document.querySelector('.view canvas'); return c && c.width > 300; });
 
-/** Waits until that many seconds are filmed. A picture can take a second on a slow computer, so what counts is that the film goes on: each second of it has its own time. */
-const filmed = async (said, seconds) => { for (let s = 1; s <= seconds; s++) await said.getByText(new RegExp(`^Filming[a-z ]*: 0:(0[${s}-9]|[1-5]\\d)`)).waitFor(); };
+/** Waits until that many seconds are filmed, or until the page says `or`. A picture can take a second on a slow computer, so what counts is that the film goes on: each second of it has its own time. */
+const filmed = async (said, seconds, or) => {
+  for (let s = 1; s <= seconds; s++) await said.getByText(new RegExp(`${or ? `^${or}|` : ''}^Filming[a-z ]*: 0:(${Array.from({ length: 60 - s }, (_, i) => `${s + i}`.padStart(2, '0')).join('|')})`)).waitFor();
+};
 
 /** Has a film made, opens it as whoever gets it would, and looks at a few pictures of it. */
 async function filmOf(p, what, stop) { // `stop`: from which second on one has seen enough; a quick browser may be past it before anybody looks
@@ -215,7 +217,10 @@ async function filmOf(p, what, stop) { // `stop`: from which second on one has s
   const start = () => panel.getByRole('button', { name: 'Start filming' }).click(), saved = (press) => Promise.all([p.waitForEvent('download'), press()]).then(([d]) => d);
   let d;
   if (stop) { await start(); await said.getByText(/^Filming: 0:0\d of \d:\d\d\. The view walks by itself; leave this page open\.$/).waitFor(); await filmed(said, stop); d = await saved(() => panel.getByRole('button', { name: 'Stop here and save' }).click()); }
-  else d = await saved(start);
+  else { // all of it, less than 20 seconds
+    const comes = new Promise((ok) => p.once('download', ok));
+    await start(); await filmed(said, 20, 'The film is saved: '); d = await Promise.race([comes, p.waitForTimeout(30_000)]); assert.ok(d, 'the film is handed over');
+  }
   await said.getByText(/^The film is saved: /).waitFor();
   const [, min, sec] = (await said.textContent()).match(/(\d+):(\d\d) long/), file = await d.path();
   const long = await p.evaluate(async (file) => { // the browser that made it plays it
