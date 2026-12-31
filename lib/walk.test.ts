@@ -87,11 +87,16 @@ test('real steps with a headset on: they count where one can stand, a wall is no
   expect(free(place, over.spot)).toBe(true);
 });
 
-test('on the stairs the rooms of the next floor count as near too, and nowhere else', () => {
-  const b = clinic, all = stands(b, placeOf(b)), at = (name: string, level = 0) => all.find((s) => s.level === level && s.room.name?.includes(name))!, floors = (s: Stand) => [...new Set(around(b, all, s).map((x) => x.level))].sort();
+test('on the stairs the rooms of the next floor are seen too, and elsewhere they are got ready after those of this floor', () => {
+  const b = clinic, all = stands(b, placeOf(b)), at = (name: string, level = 0) => all.find((s) => s.level === level && s.room.name?.includes(name))!, floors = (s: Stand) => [...new Set(around(b, all, s).flatMap((x) => (x.seen ? [x.s.level] : [])))].sort();
   expect(floors(at('Stair'))).toEqual([0, 1]); expect(floors(at('Stair', 1))).toEqual([0, 1]);
   expect(floors(at('Waiting'))).toEqual([0]); expect(floors(at('Meeting', 1))).toEqual([1]);
-  for (const s of all) expect(around(b, all, s)[0]).toBe(s);
+  for (const s of all) {
+    const near = around(b, all, s);
+    expect(near[0].s).toBe(s);
+    expect(new Set(near.map((x) => x.s)).size).toBe(all.length);
+    expect(near.map((x) => x.seen).lastIndexOf(true)).toBe(near.filter((x) => x.seen).length - 1);
+  }
 });
 
 test('in a doorway one is in no room, and yet beside one of the two that it joins', () => {
