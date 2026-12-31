@@ -19,6 +19,8 @@ const LIGHT = Math.log(2) - 0.01; // how much lighter the plain room can be made
 const FADE = 0.88; // of its difference from the rest of the face, what a cell passes on to the next one where nothing was painted: a patch of sun does not go on for metres
 const SLIP = 3; // points of a picture: how far beside what was left out of it nothing is believed either
 const FAINT = 2; // of 255: a cell in which no point of a face is trusted more than that is all edge
+const FAINTEST = 0.35; // of the joints and planks of the plain room, what is left of them where nothing was painted, however little of them the painter kept
+const JOINT = 0.003; // how much lighter or darker the points of a face are than the next ones, as a logarithm, if it has a pattern
 const NEXT = 2.5; // cells: how far past what was painted its colour still covers the plain face
 
 /** One painted picture: where it was taken from, what our own picture showed there and what was painted over it, both `px` points across. */
@@ -65,6 +67,16 @@ function firm(f: Face, w: number, h: number, from: Uint8Array[]): Float32Array[]
 }
 /** Square metres of a face that a picture shows, `fine` points to a metre. */
 const shownOf = (f: Face, fine: number, from: Uint8Array) => { let n = 0; for (let y = f.y; y < f.y + f.h; y += 2) for (let x = f.x; x < f.x + f.w; x += 2) if (from[(y * SIZE + x) * 4 + 3]) n++; return n * (2 / fine) ** 2; };
+/** Adds up how much of the pattern of our own picture, of its joints and planks, was painted too: `to` gets what both have of it, and what ours has. */
+function pattern(f: Face, painted: Uint8Array, own: Uint8Array, to: number[]) {
+  const S = SIZE / STEP, light = (x: Uint8Array, i: number) => Math.log(x[i] + 2 * x[i + 1] + x[i + 2] + 8);
+  for (let y = Math.ceil(f.y / STEP); (y + 1) * STEP < f.y + f.h; y++) for (let x = Math.ceil(f.x / STEP); (x + 1) * STEP < f.x + f.w; x++) for (const [r, d] of [[1, 0], [0, 1]]) {
+    const i = (y * S + x) * 4, j = ((y + d) * S + x + r) * 4, m = (y * STEP * SIZE + x * STEP) * 4, n = ((y + d) * STEP * SIZE + (x + r) * STEP) * 4, t = Math.min(own[i + 3], own[j + 3], painted[m + 3], painted[n + 3]);
+    if (t <= FAINT) continue;
+    const ours = light(own, j) - light(own, i), theirs = light(painted, n) - light(painted, m);
+    to[0] += t * ours * theirs; to[1] += t * ours * ours; to[2] += t * Math.abs(ours); to[3] += t;
+  }
+}
 /** Carries what is known on into the cells where nothing is, ring by ring. `known`: 1 where it is. `to`: what it comes to further off. `each` is told of every cell how many rings out it is. */
 function spread(v: Float32Array, known: Uint8Array, w: number, h: number, to?: number[], each?: (i: number, ring: number) => void) {
   let edge: number[] = [], ring = 0;
@@ -102,6 +114,10 @@ function mixed({ faces, fine, painted, plain }: Mix): Mixed {
     if (f.how === 'wall' && !thin && f.way === 'side') { add('walls light', light); add('walls solid', p.seen); }
     return { w, h, p, own, field: frame || thin ? null : level({ w, h, seen: p.seen }), only: frame || thin };
   });
+  const joints = new Map<string, number[]>();
+  faces.forEach((f, n) => { if (known[n].field) { const to = joints.get(f.stuff) ?? [0, 0, 0, 0]; painted.forEach((x, k) => pattern(f, x, plain[k], to)); joints.set(f.stuff, to); } });
+  /** How far the colour covers a face of this stuff where nothing was painted, so that its joints are as faint there as the painter made them. */
+  const cover = (stuff: string) => { const [both, ours, step, n] = joints.get(stuff) ?? [0, 0, 0, 0]; return n && ours ? (1 - Math.min(1, Math.max(FAINTEST, both / ours))) * Math.min(1, step / n / JOINT) : 0; };
   const how = faces.map((f, n): How => {
     const { w, h, p, own, field, only } = known[n], wall = f.how === 'wall' && only, mean = (kind: 'light' | 'solid') => [wall ? 'walls' : `${f.stuff}${only ? ' thin' : ''} ${f.way}`, `${f.stuff}${only ? ' thin' : ''}`, f.stuff, `${f.stuff} thin`].map((k) => sums.get(`${k} ${kind}`)).find((x) => x?.[3])?.map((v, _, a) => v / a[3]).slice(0, 3);
     if (f.how === 'thing' && all.get(f.stuff)! < ENOUGH && shown[n] < (f.w * f.h) / fine ** 2 / 2) return null;
@@ -123,7 +139,7 @@ function mixed({ faces, fine, painted, plain }: Mix): Mixed {
     if (!here[0]) for (let i = 0; i < w * h; i++) lit.set(by, i * 3);
     const over = f.how !== 'glass' && Math.max(...by) > LIGHT, m = over ? mean('solid')! : by; // more than twice as light: that takes another colour
     put(lift, (i, c) => Math.min(LIGHT, lit[i * 3 + c]), () => 1);
-    if (field || over) put(base, (i, c) => Math.min(0, field ? field[i * 3 + c] : m[c]), (i) => (over ? 1 : close[i]));
+    if (field || over) put(base, (i, c) => Math.min(0, field ? field[i * 3 + c] : m[c]), (i) => (over ? 1 : Math.max(close[i], cover(f.stuff))));
     if (field) p.seen.forEach((s, k) => {
       const g = new Float32Array(w * h * 3), has = new Uint8Array(w * h);
       for (let i = 0; i < w * h; i++) if (s[i * 4 + 3]) { has[i] = 1; for (let c = 0; c < 3; c++) g[i * 3 + c] = field[i * 3 + c] - s[i * 4 + c]; }

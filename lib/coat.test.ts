@@ -36,6 +36,15 @@ test('two pictures of one wall, one darker than the other, are brought to one li
   for (const u of [0.35, 0.45]) expect(Math.abs(200 * times(0, u) - 150 * times(1, u))).toBeLessThan(6); // where both show it, both say the same
 });
 
+test('where nothing was painted, the joints of the plain room are as faint as the painter made them', () => {
+  const wall = face(8, 'wall', 'tile', { w: 384 }), N = SIZE / CELL;
+  const tiles = (size: number, w: number, dark: number) => { const out = sheet(size, [[{ ...wall, w }, [200, 200, 200]]]), step = SIZE / size; for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (out[(y * size + x) * 4 + 3] && (y * step) % 16 < 2) out.set([dark, dark, dark], (y * size + x) * 4); return out; };
+  const covers = (dark: number) => { const { base } = work({ mix: { faces: [wall], fine: 100, painted: [tiles(SIZE, 96, dark)], plain: [tiles(SIZE / STEP, 384, 100)] } }).answer as Mixed, h = base[((wall.y / CELL + 12) * N + wall.x / CELL + 80) * 4 + 3]; return h && 2 ** ((h >> 10) - 15) * (1 + (h & 1023) / 1024); };
+  expect(covers(100)).toBeLessThan(0.05); // painted as dark as they are: nothing is laid over them
+  expect(covers(141)).toBeGreaterThan(0.4); expect(covers(141)).toBeLessThan(0.6); // half as dark
+  expect(covers(200)).toBeCloseTo(0.65, 1); // none at all: a little of them stays, or a floor would be a sheet of colour
+});
+
 test('what lies past the room says nothing, and what is in it is trusted in its middle and not at its edge', () => {
   const b: Building = { name: 'two rooms', wallThickness: 0.2, levels: [{ name: 'Ground', height: 2.7, outline: [[0, 0], [8, 0], [8, 4], [0, 4]], walls: [[[4, 0], [4, 4]]], rooms: [{ name: 'A', at: [2, 2] }, { name: 'B', at: [6, 2] }] }] }, px = 64;
   const room = roomsOf(b, b.levels[0]).find((r) => r.name === 'A')!, from = { ...viewsOf(b, 0, room).views[0], at: [2, 2] as [number, number], look: 0, tilt: 0 };
