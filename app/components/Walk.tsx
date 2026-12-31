@@ -13,13 +13,14 @@ import { EYE, roomAt, walk, type Place, type Spot, type Stand } from '@/lib/walk
 // Visitors who ask for less motion get still views: they pick a room and turn a quarter at a time.
 
 export type Go = 'on' | 'back' | 'turnLeft' | 'turnRight' | 'left' | 'right' | 'fast';
-/** Where the walk is and what is held down. A ref, not state: it changes with every picture. `heard` are the parts of the page that show where one is. */
-export type Way = { spot: Spot; look: number; tilt: number; held: Set<Go>; heard: Set<() => void> };
-export const newWay = (): Way => ({ spot: { at: [0, 0], feet: 0 }, look: 0, tilt: 0, held: new Set(), heard: new Set() });
+/** Where the walk is and what is held down. A ref, not state: it changes with every picture. `brief` is what was pressed since the last picture: a short tap on a slow computer is over before the next one. `heard` are the parts of the page that show where one is. */
+export type Way = { spot: Spot; look: number; tilt: number; held: Set<Go>; brief: Set<Go>; heard: Set<() => void> };
+export const newWay = (): Way => ({ spot: { at: [0, 0], feet: 0 }, look: 0, tilt: 0, held: new Set(), brief: new Set(), heard: new Set() });
+const hold = (way: Way, go: Go) => { way.held.add(go); way.brief.add(go); }, drop = (way: Way) => { way.held.clear(); way.brief.clear(); };
 /** Stand somewhere else. */
 export function go(way: Way, s: Spot & { look: number }) {
   Object.assign(way, { spot: { at: s.at, feet: s.feet }, look: s.look, tilt: 0 });
-  way.held.clear(); way.heard.forEach((f) => f());
+  drop(way); way.heard.forEach((f) => f());
 }
 /** Something about where one is now. Only when it changes is what shows it drawn again, not at every step. */
 export const useHere = <T,>(wayRef: RefObject<Way>, of: (s: Spot) => T) => useSyncExternalStore((on) => { const { heard } = wayRef.current; heard.add(on); return () => { heard.delete(on); }; }, () => of(wayRef.current.spot));
@@ -113,13 +114,13 @@ export function Walker({ wayRef, place, still, busy, use, onRoom, onOut, onFull,
       const go = KEYS[e.code];
       if (!go) return;
       e.preventDefault(); // the arrows would scroll the page
-      if (!still) wayRef.current.held.add(go);
+      if (!still) hold(wayRef.current, go);
       else if (go.startsWith('turn') && !e.repeat) press(wayRef.current, place, go, true);
     };
     const up = (e: KeyboardEvent) => { const go = KEYS[e.code]; if (go) wayRef.current.held.delete(go); };
-    const drop = () => wayRef.current.held.clear(); // a key let go in another window is never heard of
-    window.addEventListener('keydown', press1); window.addEventListener('keyup', up); window.addEventListener('blur', drop);
-    return () => { window.removeEventListener('keydown', press1); window.removeEventListener('keyup', up); window.removeEventListener('blur', drop); };
+    const leave = () => drop(wayRef.current); // a key let go in another window is never heard of
+    window.addEventListener('keydown', press1); window.addEventListener('keyup', up); window.addEventListener('blur', leave);
+    return () => { window.removeEventListener('keydown', press1); window.removeEventListener('keyup', up); window.removeEventListener('blur', leave); };
   }, [wayRef, place, still, onFull, onLook, onNext]);
 
   useEffect(() => {
@@ -162,10 +163,11 @@ export function Walker({ wayRef, place, still, busy, use, onRoom, onOut, onFull,
     const [px, py] = stick(pad?.axes[0], pad?.axes[1]), [lx, ly] = stick(pad?.axes[2], pad?.axes[3]);
     w.tilt = Math.max(-EDGE, Math.min(EDGE, w.tilt - ly * TURN * 0.7 * t));
     if (!still) {
-      const h = w.held, go: Point = [-py + +on(BUTTON.up) - +on(BUTTON.down), -px];
+      const h = new Set([...w.held, ...w.brief]), go: Point = [-py + +on(BUTTON.up) - +on(BUTTON.down), -px];
       for (const k of h) { go[0] += STEP[k][0]; go[1] += STEP[k][1]; }
       w.look += (+(h.has('turnLeft') || on(BUTTON.left)) - +(h.has('turnRight') || on(BUTTON.right)) - lx * 1.4) * TURN * t;
       if (go[0] || go[1]) w.spot = walk(place, w.spot, stride(w.look, go, (h.has('fast') || on(BUTTON.fast) || on(BUTTON.stick) ? FAST : PACE) * t));
+      w.brief.clear();
     }
     const high = w.spot.feet + EYE; // stairs are climbed smoothly; a new room is simply there
     eye.current = eye.current === null || still || Math.abs(high - eye.current) > 1 ? high : eye.current + (high - eye.current) * Math.min(1, t * 10);
@@ -191,7 +193,7 @@ export function Pad({ wayRef, place, still }: { wayRef: RefObject<Way>; place: P
     <div className="pad" data-still={still || undefined} role="group" aria-label="Walk">
       {PAD.filter((p) => !still || p.go.startsWith('turn')).map(({ go, label, d }) => (
         <button key={go} type="button" aria-label={label} data-go={go}
-          onPointerDown={(e) => { if (still) return; e.currentTarget.setPointerCapture(e.pointerId); wayRef.current.held.add(go); }}
+          onPointerDown={(e) => { if (still) return; e.currentTarget.setPointerCapture(e.pointerId); hold(wayRef.current, go); }}
           onPointerUp={() => wayRef.current.held.delete(go)} onPointerCancel={() => wayRef.current.held.delete(go)} onContextMenu={(e) => e.preventDefault()}
           onClick={(e) => { if (still || e.detail === 0) press(wayRef.current, place, go, still); }}>
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>

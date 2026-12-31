@@ -18,7 +18,8 @@ console.log('ok  started with no network, no keys and no root rights');
 
 assert.equal((await get('/objects')).headers.get('location'), '/');
 const page = await (await get('/')).text();
-assert.ok(!page.includes('>Objects</a>') && page.includes('>How it works</a>'));
+const links = [...page.matchAll(/<a [^>]*href="([^"]*)"/g)].map((m) => m[1]);
+assert.ok(links.includes('/how-it-works') && links.includes('/projects') && !links.includes('/objects'), links.join(' '));
 assert.deepEqual(await (await get('/api/read-drawing')).json(), { readers: [] });
 for (const route of ['generate-image', 'generate-model']) assert.equal((await get(`/api/${route}`, { method: 'POST', body: '{}' })).status, 404, `${route} is still there`);
 console.log('ok  opens on Buildings, Objects is left out, and no AI is offered');

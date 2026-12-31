@@ -8,7 +8,7 @@ import { LookPanel, useLook } from './Look';
 import type { Way } from './Walk';
 
 const clinic = JSON.parse(readFileSync('public/samples/clinic.json', 'utf8')) as Building, all = stands(clinic, placeOf(clinic)), at = all.find((s) => called(s.room) === '204 Meeting room')!;
-const wayRef = { current: { spot: at, look: 0, tilt: 0, held: new Set(), heard: new Set() } satisfies Way };
+const wayRef = { current: { spot: at, look: 0, tilt: 0, held: new Set(), brief: new Set(), heard: new Set() } satisfies Way };
 function Page({ stays }: { stays?: boolean }) { return <LookPanel b={clinic} look={useLook(clinic, all, stays)} all={all} wayRef={wayRef} onNext={() => {}} />; }
 /** What the app says about its painter, and what was sent to it. */
 function painter(offer: object, answer?: object) {

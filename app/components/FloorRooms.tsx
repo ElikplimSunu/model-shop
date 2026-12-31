@@ -17,7 +17,6 @@ export default function FloorRooms({ b, level, rule, open, picked, onPick }: { b
   }, [here]);
   const rooms = roomsOf(b, lv, rule), doubts = roomDoubts(b, lv);
   if (!rooms.length) return null;
-  const save = (text: string, ext: FileKind) => download(text, `${slug(b.name)}-${slug(lv.name, 'floor')}-rooms`, ext);
   return (
     <details ref={list} open={open || !!here}>
       <summary>{rooms.length} room{rooms.length === 1 ? '' : 's'}, {rooms.reduce((s, r) => s + r.area, 0).toFixed(1)} m²{doubts.length > 0 && <>, <b>{doubts.length} to check</b></>}</summary>
@@ -36,10 +35,18 @@ export default function FloorRooms({ b, level, rule, open, picked, onPick }: { b
           })}
         </tbody>
       </table>
-      <p className="files">Room outlines:
-        <button type="button" aria-label={`Download the room outlines of ${lv.name} as DXF`} onClick={() => save(toDxf(b, lv, rule), 'dxf')}>.dxf</button>
-        <button type="button" aria-label={`Download the room outlines of ${lv.name} as GeoJSON`} onClick={() => save(toGeoJson(b, lv, rule), 'geojson')}>.geojson</button>
-      </p>
     </details>
+  );
+}
+
+/** The outlines of one floor's rooms, as files. */
+export function Outlines({ b, level, rule }: { b: Building; level: number; rule: Rule }) {
+  const lv = b.levels[level];
+  const save = (text: string, ext: FileKind) => download(text, `${slug(b.name)}-${slug(lv.name, 'floor')}-rooms`, ext);
+  return (
+    <li className="files"><span>{lv.name}</span>
+      <button type="button" aria-label={`Download the room outlines of ${lv.name} as DXF`} onClick={() => save(toDxf(b, lv, rule), 'dxf')}>.dxf</button>
+      <button type="button" aria-label={`Download the room outlines of ${lv.name} as GeoJSON`} onClick={() => save(toGeoJson(b, lv, rule), 'geojson')}>.geojson</button>
+    </li>
   );
 }

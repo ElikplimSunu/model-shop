@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // the agentify-website skill's browser runtime, copied unchanged (Apache 2.0)
     "public/runtime/**", "public/draco/**",
+    // the cursors on How it works, somebody else's work, kept as it came
+    "lib/cursor-swarm.js",
     // local, gitignored: notes (with a clone of the challenge repo) and demo recordings
     "handoff/**",
     "demo/**",

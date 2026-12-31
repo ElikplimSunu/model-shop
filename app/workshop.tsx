@@ -155,10 +155,10 @@ export default function Workshop({ children }: { children: React.ReactNode }) {
     <ShopContext.Provider value={shop}>
       <div className="frame">
         <header className="bar">
-          <Link href={home} className="brand">Model Shop</Link>
+          <Link href={home} className="brand">Model <i>Shop</i></Link>
           <nav>
             {PAGES.map(([page, name]) => [page === '/' ? home : page, name]).map(([href, name]) => (
-              <Link key={name} href={href} aria-current={path === href ? 'page' : undefined}>{name}</Link>
+              <Link key={name} href={href} aria-current={path === href ? 'page' : undefined}><span>{name}</span></Link>
             ))}
           </nav>
           {job && path !== '/objects' && <Link href="/objects" className="gpu-pill" title="A model is being made. Open Objects to watch it.">Making a model</Link>}

@@ -28,7 +28,7 @@ export default function SampleDrawing({ shown, onBuilding, onSecond, onTour }: {
       {shown === 1 && (
         <p className="hint" aria-live="polite">
           A two-storey clinic, read from <a className="linkish" href={`${FILES}/input.pdf`} target="_blank" rel="noreferrer">its drawing set (PDF)</a> on {READ_ON} with no AI.
-          Press <b>Drawing</b> under the view to see the reading over the plan. We made this drawing ourselves and it is a clean one; real ones are harder.
+          Press <b>Drawing</b> over the view to see the reading over the plan. We made this drawing ourselves and it is a clean one; real ones are harder.
         </p>
       )}
       {shown === 2 && (

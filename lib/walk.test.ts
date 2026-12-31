@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { pointOn, SAMPLES, wallsOf, type Building, type Point } from './building';
-import { around, floorAt, follow, free, openPieces, placeOf, roomAt, roomBy, stands, walk, wells, type Place, type Spot, type Stand } from './walk';
+import { around, floorAt, follow, free, nextOf, openPieces, placeOf, roomAt, roomBy, stands, walk, wells, type Place, type Spot, type Stand } from './walk';
 
 const clinic = JSON.parse(readFileSync('public/samples/clinic.json', 'utf8')) as Building;
 const name = (s: ReturnType<typeof roomAt>) => (s ? `${s.level} ${s.room.name}` : 'outside');
@@ -114,4 +114,16 @@ test('in a doorway one is in no room, and yet beside one of the two that it join
   });
   expect(doors).toBe(18);
   expect(name(roomBy(all, { at: [-1, 6], feet: 0 }))).toBe('0 Waiting room'); // in front of the building, at its door
+});
+
+test('rooms are got ready as long as there is memory, and those furthest away make place for nearer ones', () => {
+  const run = (near: string[], had: Map<string, number>, most: number, size = 10) => { const did: string[] = []; for (let k = 0; k < 50; k++) { const { next, off } = nextOf(near, (r) => (had.has(r) ? { bytes: had.get(r)!, done: true } : undefined), most); for (const r of off) { had.delete(r); did.push(`-${r}`); } if (!next) return did; had.set(next, size); did.push(next); } throw new Error('it never ends'); };
+  const had = new Map<string, number>();
+  expect(run(['a', 'b', 'c', 'd'], had, 100)).toEqual(['a', 'b', 'c', 'd']); // enough for all
+  expect(run(['a', 'b', 'c', 'd'], new Map(), 15)).toEqual(['a', 'b']); // the next one is begun as long as there is some left
+  expect(run(['d', 'c', 'b', 'a'], new Map([['a', 10], ['b', 10]]), 15)).toEqual(['-a', 'd', '-b', 'c']); // one went to the other end
+  expect(run(['a', 'b'], new Map([['b', 99]]), 15)).toEqual(['-b', 'a', 'b']); // the room one is in always has it
+  const old = new Map([['a', { bytes: 10, done: false }], ['b', { bytes: 10, done: true }]]);
+  expect(nextOf(['a', 'b'], (r) => old.get(r), 100)).toEqual({ next: 'a', off: [] }); // painted anew
+  expect(nextOf(['a'], (r) => old.get(r), 5)).toEqual({ next: 'a', off: [] });
 });

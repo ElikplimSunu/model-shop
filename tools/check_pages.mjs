@@ -122,8 +122,8 @@ const layout = (inside) => {
     }
     if (!e.matches('button, a, select, summary')) continue;
     if (!e.matches('.linkish, p a, li a, td a') && r.height < (phone ? 43.5 : 31.5)) wrong.push(`${say(e)} is ${Math.round(r.height)} px high`);
-    const x = r.x + r.width / 2, y = r.y + r.height / 2, box = e.closest('.rail, section')?.getBoundingClientRect();
-    if (y < 0 || y > innerHeight || (box && (y > box.bottom || y < box.top))) continue;
+    const x = r.x + r.width / 2, y = r.y + r.height / 2, hides = (a) => { const box = a.getBoundingClientRect(); return y > box.bottom - 1 || y < box.top + 1 || (!!(a = a.parentElement?.closest('.rail, section')) && hides(a)); }, held = e.closest('.rail, section'); // a floor's own section lies in a panel that scrolls. Half a button at its very edge is scrolled away too: a point there counts as the next pixel's
+    if (y < 0 || y > innerHeight || (held && hides(held))) continue;
     const top = document.elementFromPoint(x, y);
     if (top && !e.contains(top) && !top.contains(e) && !(top.closest('.bar, .assistant:not([open]), .assistant > summary') && scrollY)) wrong.push(`${say(e)} is under ${say(top)}`);
   }
@@ -184,7 +184,8 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
   const button = (n) => p.getByRole('button', { name: n, exact: typeof n === 'string' });
   const tidy = (what, inside) => fits(p, what, inside);
   const sample = async () => { await button('Try the sample drawing').click(); await p.getByRole('tab', { name: /^Check/, selected: true }).waitFor(); await p.waitForTimeout(400); }; // it turns to Check by itself, and on a phone the page then moves to the view
-  const download = async (n) => { const [d] = await Promise.all([p.waitForEvent('download'), button(n).click()]); return { name: d.suggestedFilename(), data: readFileSync(await d.path()) }; };
+  /** A file for another program is in the menu over the view, the others have a button where they are spoken of. */
+  const download = async (n) => { if (/(Revit|Excel|Energy|3D) \\?\./.test(n)) await p.locator('.menu > summary').click(); const [d] = await Promise.all([p.waitForEvent('download'), button(n).click()]); return { name: d.suggestedFilename(), data: readFileSync(await d.path()) }; };
   const wrong = () => [...new Set(errors)].filter((e) => !(refused && e.includes(`${refused}`)) && !(e.includes('404') && [...gone].some((id) => id && e.includes(`id=${id}&file=sheet-`))) && !(BROWSER !== 'chromium' && LEFT.test(e)));
   try {
     await work(p, { button, tidy, download, sample });
@@ -237,12 +238,14 @@ const looks = Object.keys(SIZES).flatMap((size) => ['light', 'dark'].map((colorS
   }
   await p.goto(`${at}/buildings/`);
   await sample();
-  assert.ok(await p.locator('.view').evaluate((v) => v.getBoundingClientRect().top < innerHeight / 2), 'the view is on the screen after a building is chosen');
+  await p.waitForFunction(() => { const r = document.querySelector('.view').getBoundingClientRect(); return r.top < innerHeight / 2 && r.bottom > innerHeight / 2; }, null, { timeout: 5000 }).catch(() => assert.fail('the view does not come on to the screen after a building is chosen')); // it glides there
   await button('Plan').click();
   await p.locator('.plan [data-room]').first().waitFor();
   await tidy('the plan');
+  const under = await p.evaluate(() => [...document.querySelectorAll('.plan .axis circle')].map((c) => c.getBoundingClientRect().top).sort((a, b) => a - b)[0] - document.querySelector('.crops .label').getBoundingClientRect().bottom);
+  assert.ok(under > 0, `the plan lies ${-under} px over the name of the sheet`);
   assert.equal(await p.locator('.dim-label:visible').count(), 0, 'lengths of the 3D view lie on the plan');
-  for (const tab of ['Rooms', 'Check', 'Changes', 'Numbers']) { await p.getByRole('tab', { name: tab }).click(); await tidy(tab); }
+  for (const tab of ['Rooms', 'Check', 'Changes', 'Files', 'Numbers']) { await p.getByRole('tab', { name: tab }).click(); await tidy(tab); }
   await button('Drawing').click();
   await p.locator('.sheet image').waitFor();
   await tidy('the drawing');
@@ -276,6 +279,10 @@ const checks = [
     await button('Walk').click();
     await p.getByText('Walk with the arrow keys').waitFor(); await p.locator('.view canvas[data-spot]').waitFor();
     await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: 'G01 Waiting room' });
+    // a tap that is over before the next picture is a step all the same
+    const from = await p.locator('.view canvas').getAttribute('data-spot');
+    await p.evaluate(() => { for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { code: 'ArrowUp' })); });
+    await p.waitForFunction((was) => document.querySelector('.view canvas').dataset.spot !== was, from, { timeout: 5000 }).catch(() => assert.fail('a short tap on a key is lost'));
     const been = await stroll(p, [[5, 5.2], [7.5, 5.2], [7.5, 6.75], [6.9, 7.1], [6.9, 11], [8.15, 11], [8.15, 7.1], [7.5, 6.8], [7.5, 5.2], [5, 5.2]]);
     assert.ok(Math.abs(been.at(-1).feet - 3.2) < 0.01, `the walk ended ${been.at(-1).feet} m up`);
     await p.getByRole('status').filter({ hasText: '201 Open office, First floor' }).waitFor();
@@ -671,6 +678,7 @@ const checks = [
     await button('Walk').click(); await p.locator('.view canvas[data-spot]').waitFor();
     assert.deepEqual(asked, [], 'whoever does not ask for painted rooms loads none');
     await button('Walk through the finished clinic').click();
+    await label.getByText('The imagined look is coming.').waitFor(); // it takes a moment to be laid on, and the label does not say that it is seen before it is
     await label.getByText('Imagined look.').waitFor();
     await p.locator('.view canvas[data-painted]:not([data-painted="0"])').waitFor();
     const panel = p.getByRole('group', { name: 'Imagined look' }), room = rooms.find((r) => r.room === 'G01 Waiting room'), spot = async () => (await view.getAttribute('data-spot')).split(',').map(Number), near = async (at) => { const [x, y] = await spot(); return Math.hypot(x - at[0], y - at[1]) < 0.05; };
@@ -941,11 +949,12 @@ const checks = [
     await report.getByText('Ama Mensah').first().waitFor();
     await report.close();
     await button('Plan').click();
+    await button('North').click();
     await p.getByRole('textbox', { name: /^North/ }).fill('-30');
     await p.keyboard.press('Enter');
     await p.locator('.north').waitFor();
     const got = { glb: await download('3D .glb'), gbxml: await download('Energy .gbxml'), xlsx: await download('Excel .xlsx'), json: await download('Download the checked reading') };
-    await p.getByRole('tab', { name: 'Rooms' }).click();
+    await p.getByRole('tab', { name: 'Files' }).click();
     Object.assign(got, { dxf: await download('Download the room outlines of GROUND FLOOR PLAN as DXF'), geojson: await download('Download the room outlines of GROUND FLOOR PLAN as GeoJSON') }, STATIC ? {} : { ifc: await download('Revit .ifc') });
     if (!STATIC) {
       assert.match(got.ifc.data.toString(), /IFCSURFACESTYLE/);
@@ -960,10 +969,13 @@ const checks = [
     for (const [kind, f] of Object.entries(got)) { assert.ok(f.name.endsWith(`.${kind}`), f.name); assert.match(f.data.toString('latin1'), starts[kind], f.name); }
   }),
 
-  () => check('codes, the COBie tables and a buyer\'s requirements file', async (p, { tidy, download, sample }) => {
+  () => check('codes, the COBie tables and a buyer\'s requirements file', async (p, { button, tidy, download, sample }) => {
     await p.goto(`${at}/buildings/`);
     await sample();
-    await p.getByRole('tab', { name: 'Rooms' }).click();
+    await p.locator('.menu > summary').click();
+    await tidy('the files one can have', '.menu');
+    await button('What goes into them, room outlines and handover').click();
+    await p.getByRole('tab', { name: 'Files', selected: true }).waitFor();
     await p.getByText('Codes and handover').click();
     await p.getByRole('combobox', { name: 'Codes from' }).selectOption('uniclass');
     await p.getByRole('combobox', { name: 'Code for rooms' }).fill('SL_90_20');
@@ -980,6 +992,7 @@ const checks = [
     }
     await tidy('codes and handover', '.handover');
     await p.reload(); // the codes are kept for the next building
+    await p.getByRole('tab', { name: 'Files' }).click();
     await p.getByText('Codes and handover').click();
     await p.getByText(STATIC ? 'They go into the COBie tables.' : 'They go on each part').waitFor();
   }, { size: 'phone' }),
@@ -1622,6 +1635,7 @@ if (!STATIC) checks.push(() => check('people sign in, are given a role, and see 
 
 checks.reverse().push(...looks); // the longest first
 // a few at a time: each window draws in 3D without a graphics card, and in Firefox one such window takes all there is
-const line = [...checks];
+const [part, parts] = (process.env.PART || '1/1').split('/').map(Number), line = checks.filter((_, i) => i % parts === part - 1); // PART=2/3: every third check, from the second on
+assert.ok(line.length, `no checks in part ${process.env.PART}`);
 await Promise.all((BROWSER === 'firefox' ? [1] : [1, 2, 3]).map(async () => { while (line.length) await line.shift()(); }));
 process.exit(failed ? 1 : 0);

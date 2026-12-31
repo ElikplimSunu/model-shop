@@ -17,7 +17,7 @@ test('the scores and times on the page are the README\'s', () => {
 
 test('every number in the page\'s text is backed by the README', () => {
   const { container } = render(<HowItWorks />);
-  container.querySelectorAll('table').forEach((t) => t.remove());
+  container.querySelectorAll('table, .steps .n, .label b').forEach((t) => t.remove());
   const names = /TRELLIS\.2|3D/g;
   const text = container.textContent!.replace(names, '');
   // what each number on the page claims, as the README says it; a new number needs a line here

@@ -113,11 +113,11 @@ test('the sample drawing opens its saved reading, and the page says how it was r
   const fetched = vi.fn(async (url: string) => (url.endsWith('/samples/clinic-drawing/building.json') ? Response.json(saved) : new Response('', { status: 404 })));
   vi.stubGlobal('fetch', fetched);
   render(<Buildings />);
-  expect(screen.getByText('An example, built from measurements · no AI')).toBeTruthy();
+  expect(screen.getAllByText('An example, built from measurements · no AI')).toHaveLength(2); // under its name, and in the title block
   await act(async () => { screen.getByRole('button', { name: /Try the sample drawing/ }).click(); });
   expect(numbers()).toBe(pretty(saved));
   expect(view()).toBe(`${saved.name}|roof true|hidden 0`);
-  expect(screen.getByText(/lines · no AI · check it/)).toBeTruthy();
+  expect(screen.getAllByText(/lines · no AI · check it/)).toHaveLength(2);
   expect(screen.getByText(/on 26 December 2026 with no AI/)).toBeTruthy();
   const rooms = screen.getAllByText(/^9 rooms, /); // one list for each floor
   expect(rooms).toHaveLength(2);
@@ -134,7 +134,7 @@ test('a drawing that must not leave this computer is not shown to the assistant'
   render(<Buildings />);
   act(() => read({ ...SAMPLES[2], name: 'Secret house' }, 'lines-abc123'));
   expect(view()).toMatch(/^Secret house/);
-  expect(screen.getByText(/no AI · check it/)).toBeTruthy();
+  expect(screen.getAllByText(/no AI · check it/)).toHaveLength(2);
   // every action the assistant really has (public/site-actions.js), with good and bad arguments: none tells anything
   const actions: Record<string, (a: object) => unknown> = {};
   let samples: unknown, surfaces: unknown;

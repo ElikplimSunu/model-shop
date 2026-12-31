@@ -196,7 +196,7 @@ export function Furnish({ furnish: { carry, chosen, f, say, act }, walk, keys, f
             <button type="button" onClick={act.again}>One more</button>
             <button type="button" onClick={act.out}>Take out</button>
           </>}
-        </> : <p>{keys ? 'Click on a thing to choose it. Esc gives the mouse back.' : walk ? 'Add something, or click on a thing to move, turn or take it out.' : 'Add something, or click on a thing. Drag it to move it.'}</p>}
+        </> : <p>{keys ? 'Click on a thing to choose it. Esc gives the mouse back.' : walk ? 'Click on a thing to move, turn or take it out, or add one.' : 'Add something, or click on a thing. Drag it to move it.'}</p>}
         {!keys && <>
           <label className="field">Add
             <select value="" onChange={(e) => { const v = e.target.value, mine = shop?.runs.find((r) => v === `o${r.id}`), c = CATALOG[Number(v)]; setAsks(null); if (mine) void own(mine); else act.bring({ kind: c.kind, size: c.size, at: [0, 0] }); e.target.blur(); }}>

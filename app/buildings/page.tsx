@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { forget, tab, type Open, type Shown } from '../tab';
+import { TitleBlock } from '../components/Sheet';
 import BuildingViewer, { type Hands } from '../components/BuildingViewer';
 import Captures, { type Held, type Tape } from '../components/Captures';
 import DrawingUpload, { type Older } from '../components/DrawingUpload';
@@ -10,7 +11,7 @@ import Changes, { type Other } from '../components/Changes';
 import CheckList, { openCount } from '../components/CheckList';
 import Handover from '../components/Handover';
 import { type Picked } from '../components/FloorPlan';
-import FloorRooms from '../components/FloorRooms';
+import FloorRooms, { Outlines } from '../components/FloorRooms';
 import ReadHere, { type Here } from '../components/ReadHere';
 import SampleDrawing from '../components/SampleDrawing';
 import { bringAsked, byName } from '../components/objects';
@@ -127,7 +128,7 @@ export default function Buildings() {
     if (list.changes.length) { setPlan(list.changes[i ?? 0].level); toView(); }
   };
   const compareWith = (o: Other | null, b = good) => { setOther(o); if (o) showChange(compare(o.b, b), null); else setChange(null); };
-  const tabs = { rooms: 'Rooms', ...(checks && { check: open ? `Check, ${open} left` : 'Check', changes: 'Changes' }), numbers: issues.length ? `Numbers, ${issues.length} to fix` : 'Numbers' };
+  const tabs = { rooms: 'Rooms', ...(checks && { check: open ? `Check, ${open} left` : 'Check', changes: 'Changes' }), files: 'Files', numbers: issues.length ? `Numbers, ${issues.length} to fix` : 'Numbers' };
 
   // The assistant (public/site-actions.js) works the page through the object below, with the page's own rules.
   // A model can send several calls in one reply, run with no redraw between them, so the object keeps what is
@@ -219,6 +220,7 @@ export default function Buildings() {
     return () => { delete w.ModelShop; };
   }, []);
 
+  const method = sampled || kept ? 'Read from a drawing\'s lines · no AI · check it' : drawn ? 'Read from a drawing by AI · check it' : `${pick < 0 ? 'Built' : 'An example, built'} from measurements · no AI`;
   return (
     <div className="shop">
       <main className="bench builds">
@@ -232,8 +234,7 @@ export default function Buildings() {
             onSecond={(first, second) => { fromDrawing(second, 'sample-2'); compareWith({ b: first, name: 'the first issue' }, second); setSide('changes'); }}
             onTour={(b) => { fresh(); setSide('rooms'); setPick(-1); setView('clinic'); setText(pretty(b)); setGood(b); setRoof(true); setHidden(0); setPlan(null); setTour(true); toView(); }} />
           <div className="block">
-            <h2>Examples</h2>
-            <p className="hint">Built from measurements, so every wall, door and window sits exactly where the numbers put it.</p>
+            <h2>Examples<span>from numbers</span></h2>
             <ul className="examples">
               {SAMPLES.map((s, i) => <li key={s.name}><button type="button" aria-pressed={pick === i} onClick={() => { choose(i); toView(); }}>{s.name}</button></li>)}
             </ul>
@@ -244,6 +245,7 @@ export default function Buildings() {
           without={without} schema={schema} codes={codes} stays={kept} comparing={found && { changes: found.changes, on: change === null ? undefined : found.changes[change], ...(scan && real && typeof real === 'object' && { dots: real.dots, level: scan.level }) }}
           rule={rule} plan={floor} setPlan={(n) => { setPlan(n); if (n !== picked?.level) setPicked(null); }} picked={picked} setPicked={(p) => { setPicked(p); if (p) setPart(null); }}
           onChange={(b) => { if (checks) fix(b); else { setPast((p) => [...p, { text, good }]); edit(pretty(b)); } }} undo={past.length ? undoFix : null}
+          onFiles={() => { setSide('files'); requestAnimationFrame(() => document.getElementById('tab-files')?.scrollIntoView({ block: 'center' })); }}
           reading={!checks ? null : {
             src: (n) => (own ? own.sheets[n] : sampled ? `${folder}/sheet-${n}.jpg` : `/api/read-drawing?id=${job}&file=sheet-${n}.jpg`),
             onSheet, setOnSheet, part: exists(good, part) ? part : null, setPart: (p) => { setPart(p); if (p) setPicked(null); }, onEdit: fix, undo: past.length ? undoFix : null,
@@ -251,8 +253,9 @@ export default function Buildings() {
 
         <aside className="rail right" aria-label="What was measured">
           <div className="block head">
+            <p className="label"><b>03</b>Measured</p>
             <h1>{good.name}</h1>
-            <p>{sampled || kept ? 'Read from a drawing\'s lines · no AI · check it' : drawn ? 'Read from a drawing by AI · check it' : `${pick < 0 ? 'Built' : 'An example, built'} from measurements · no AI`}</p>
+            <p>{method}</p>
             {old && <p className="older"><mark>Version {old.n} of {old.of}</mark> from {stamp(old.at)}. Looking changes nothing. {mayKeep && <button type="button" className="linkish" onClick={() => { setPast((p) => [...p, { text, good }]); keep(good); }}>Make it the newest again</button>}</p>}
             {job && !mayKeep && <p className="older">You may look at this project, not change it. What you change here is not kept.</p>}
             <div className="tabs" role="tablist">
@@ -275,6 +278,32 @@ export default function Buildings() {
                 <FloorRooms b={good} level={i} rule={rule} open={good.levels.length < 4 || i === 0} picked={picked} onPick={pickRow} />
               </section>
             ))}
+          </div>
+
+          {checks && (
+            <div className="block" role="tabpanel" id="panel-check" aria-labelledby="tab-check" hidden={side !== 'check'}>
+              <CheckList b={good} part={part} onPick={pickPart} saved={saved} onStartAgain={startAgain} onEdit={fix} />
+            </div>
+          )}
+
+          {checks && (
+            <div className="block" role="tabpanel" id="panel-changes" aria-labelledby="tab-changes" hidden={side !== 'changes'}>
+              {scan && real ? (
+                <ScanCheck b={good} scan={scan} setScan={openScan} result={real} on={change} onPick={(i) => (i === null ? setChange(null) : showChange(found!, i))} onTake={(f) => { setChange(null); fix(takeOver(good, f)); }} onUndo={past.length ? undoFix : null} />
+              ) : <>
+                <Changes key={view} b={good} job={job} other={other} setOther={compareWith} found={found} on={change} onPick={(i) => showChange(found!, i)} />
+                {!other && <OpenScan key={`scan ${view} ${floor}`} b={good} floor={floor ?? 0} onScan={openScan}
+                  trial={view === 'drawing-sample' ? () => fetch(`${folder}-2/building.json`).then((r) => (r.ok ? r.json() as Promise<Building> : null)).catch(() => null) : null} />}
+              </>}
+              <Captures key={`captures ${view}`} b={good} floor={floor ?? 0} all={held} setAll={setHeld} model={model} setModel={setModel} tape={tape}
+                onMeasure={() => { setPlan(null); setTape({ ends: [], on: [] }); toView(); }} onWalk={(id) => { hands.current?.walkIn(id); toView(); }} />
+            </div>
+          )}
+
+          <div className="block" role="tabpanel" id="panel-files" aria-labelledby="tab-files" hidden={side !== 'files'}>
+            <p className="lede-s">The files themselves are under <b>Download</b>, over the view. Here is what goes into them.</p>
+            <h2>Room outlines</h2>
+            <ul className="outlines">{good.levels.map((lv, i) => <Outlines key={i} b={good} level={i} rule={rule} />)}</ul>
             {!STATIC && (
               <details className="about">
                 <summary>What goes into the .ifc file</summary>
@@ -301,26 +330,6 @@ export default function Buildings() {
             </details>
           </div>
 
-          {checks && (
-            <div className="block" role="tabpanel" id="panel-check" aria-labelledby="tab-check" hidden={side !== 'check'}>
-              <CheckList b={good} part={part} onPick={pickPart} saved={saved} onStartAgain={startAgain} onEdit={fix} />
-            </div>
-          )}
-
-          {checks && (
-            <div className="block" role="tabpanel" id="panel-changes" aria-labelledby="tab-changes" hidden={side !== 'changes'}>
-              {scan && real ? (
-                <ScanCheck b={good} scan={scan} setScan={openScan} result={real} on={change} onPick={(i) => (i === null ? setChange(null) : showChange(found!, i))} onTake={(f) => { setChange(null); fix(takeOver(good, f)); }} onUndo={past.length ? undoFix : null} />
-              ) : <>
-                <Changes key={view} b={good} job={job} other={other} setOther={compareWith} found={found} on={change} onPick={(i) => showChange(found!, i)} />
-                {!other && <OpenScan key={`scan ${view} ${floor}`} b={good} floor={floor ?? 0} onScan={openScan}
-                  trial={view === 'drawing-sample' ? () => fetch(`${folder}-2/building.json`).then((r) => (r.ok ? r.json() as Promise<Building> : null)).catch(() => null) : null} />}
-              </>}
-              <Captures key={`captures ${view}`} b={good} floor={floor ?? 0} all={held} setAll={setHeld} model={model} setModel={setModel} tape={tape}
-                onMeasure={() => { setPlan(null); setTape({ ends: [], on: [] }); toView(); }} onWalk={(id) => { hands.current?.walkIn(id); toView(); }} />
-            </div>
-          )}
-
           <div className="block grow" role="tabpanel" id="panel-numbers" aria-labelledby="tab-numbers" hidden={side !== 'numbers'}>
             <p className="hint">Everything on this page comes from these numbers, in metres. Change one and the building follows.</p>
             {issues.length > 0 && (
@@ -345,6 +354,7 @@ export default function Buildings() {
           </div>
         </aside>
       </main>
+      <TitleBlock sheet="A-01" of={[['Project', good.name], ['Method', method], ['Units', 'Metres'], ['Scale', 'True size']]} />
     </div>
   );
 }

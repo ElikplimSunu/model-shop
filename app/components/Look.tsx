@@ -1,7 +1,7 @@
 'use client';
 
 import { useThree } from '@react-three/fiber';
-import { type RefObject, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { retone, toneOf, type Tone } from '@/lib/blend';
 import type { Building } from '@/lib/building';
 import { called } from '@/lib/find';
@@ -9,8 +9,8 @@ import { ROUND } from '@/lib/coat';
 import { HALF, inView, promptFor, roomOnly, stampOf, STYLES, viewsOf, type From, type Style } from '@/lib/imagine';
 import { judge, lightOf, linesOf, type Verdict } from '@/lib/look';
 import { BASE, STATIC } from '@/lib/site';
-import { around, roomAt, roomBy, type Spot, type Stand } from '@/lib/walk';
-import { coatOf, helper, type Coat } from './coat';
+import { around, nextOf, roomAt, roomBy, type Spot, type Stand } from '@/lib/walk';
+import { coatOf, FINE, helper, type Coat, type Helper } from './coat';
 import { takePlates, through, turn, type Plate } from './plates';
 import { all as kept, drop, keep } from './shelf';
 import { useHere, type Way } from './Walk';
@@ -23,7 +23,7 @@ import { useHere, type Way } from './Walk';
 export type Painted = { stamp: string; room: string; style: Style; words: string; at: number; plain: number; sheets: { from: From; /** The file itself (a Blob is not kept by Safari in a private window), or its address. */ picture: ArrayBuffer | string; kept: number; /** What share of it is used, if not all: where the painter did not keep to the building, it is transparent. */ part?: number; /** How light and warm its walls are. */ tone: Tone | null }[]; /** It came with the app: painted by it beforehand, not on this computer. */ ahead?: true };
 type Offer = { ready: false } | { ready: true; here: boolean; px: number; dollars: number };
 type Job = { room: string; done: number; of: number; rooms: number; again: boolean; since: number };
-type Hands = { /** `bare`: without any paint. */ take: (all: From[], px: number, bare?: boolean) => Promise<Plate[]>; /** Whether a room wears all that is painted of it so far, or never will. */ laid: (stamp: string) => boolean };
+type Hands = { /** `bare`: without any paint. */ take: (all: From[], px: number, bare?: boolean) => Promise<Plate[]>; /** Whether a room wears all that is painted of it so far, or never will. */ laid: (stamp: string) => boolean; /** Whether it wears any, or never will. */ wears: (stamp: string) => boolean };
 
 const PX = 768; // points across, of a picture that is painted and measured
 const TRIES = 3, KEEP = 200; // pictures asked for of one side, and rooms that a browser keeps
@@ -47,7 +47,7 @@ export function useLook(b: Building, all: Stand[] = NONE, stays = false) {
   const [offer, setOffer] = useState<Offer | null>(null), [painted, setPainted] = useState<ReadonlyMap<string, Painted>>(new Map()), [shown, setShown] = useState(true);
   const [style, setStyle] = useState<Style>('plain'), [words, setWords] = useState(''), [job, setJob] = useState<Job | null>(null), [wrong, setWrong] = useState('');
   const [came, setCame] = useState<ReadonlyMap<string, Painted>>(new Map()), barred = stays && !!offer?.ready && !offer.here;
-  const hands = useRef<Hands | null>(null), stopper = useRef<AbortController | null>(null), now = useRef(b);
+  const hands = useRef<Hands | null>(null), heard = useRef(new Set<() => void>()), stopper = useRef<AbortController | null>(null), now = useRef(b);
   useEffect(() => { now.current = b; }, [b]);
   useEffect(() => { // what this browser kept
     if (!walk) return;
@@ -128,25 +128,28 @@ export function useLook(b: Building, all: Stand[] = NONE, stays = false) {
     const have = new Set([...painted.values(), ...await kept<Painted>('looks'), ...await bring()].flatMap((p) => (p.sheets.length ? [p.stamp] : [])));
     return rooms.filter((s) => have.has(stampOf(b, s.level, s.room)));
   };
-  return { of, laid, seats, bring, show, flip: any ? flip : undefined, offer, barred, shown, setShown, style, setStyle, words, setWords, job, wrong, paint, stop: () => stopper.current?.abort(), hands };
+  return { of, laid, seats, bring, show, flip: any ? flip : undefined, offer, barred, shown, setShown, style, setStyle, words, setWords, job, wrong, paint, stop: () => stopper.current?.abort(), hands, heard };
 }
 
-const NEAR = [20, 10]; // rooms that have their paint on at once, and on a phone: a graphics card holds from six to twenty megabytes for each, and at most fifty, for a hall
+const NEAR = 20; // rooms that have their paint on at once, at most
+const HOLDS = [400e6, 160e6]; // bytes of paint, and on a phone: a small room takes six million, a hall three times as much and more
+const POINTS = [FINE, 70]; // for a metre of wall. A phone's picture is small, so it hardly shows there, and all the rooms of the clinic have their paint on at once
 const onPhone = () => window.matchMedia('(pointer: coarse)').matches;
 
 /** In the 3D view, once the whole building stands: takes the pictures, and puts the painted ones on the walls of the rooms round about. `parts` is what the walls are made of, so that they are laid anew when that changes. */
 export function Coats({ b, look, all, wayRef, parts }: { b: Building; look: Looks; all: Stand[]; wayRef: RefObject<Way>; parts: unknown }) {
-  const get = useThree((s) => s.get), { hands, of, shown } = look, here = useHere(wayRef, (s: Spot) => roomBy(all, s)); // in a doorway too, or all the paint would come off there and be laid on anew
+  const get = useThree((s) => s.get), { hands, heard, of, shown } = look, here = useHere(wayRef, (s: Spot) => roomBy(all, s)); // in a doorway too, or all the paint would come off there and be laid on anew
   const on = useRef(new Map<string, { of: Painted; parts: unknown } & Coat>());
   const near = useMemo(() => {
     if (!here) return [];
-    return around(b, all, here).flatMap(({ s, seen }) => { const p = of(s); return p ? [{ s, p, seen }] : []; }).slice(0, NEAR[+onPhone()]);
+    return around(b, all, here).flatMap(({ s, seen }) => { const p = of(s); return p ? [{ s, p, seen }] : []; }).slice(0, NEAR);
   }, [b, all, of, here]);
   // What is wanted now, and whether it is seen: who looks at the plain rooms for a moment has the paint back at once. One room is done at a time, the nearest first, then those of the next floors, which are not seen before one is on the stairs; and one that is half done is finished when somebody walks on, as long as it is still near.
   const want = useRef({ near, parts, b, shown }), busy = useRef(false), said = useRef(0), wrong = useRef(new WeakSet<Painted>());
   useImperativeHandle(hands, () => ({
     take: (from, px, bare) => takePlates(get().gl, get().scene, from, px, !bare ? [] : [...on.current.values()].map((c) => c.coat)),
     laid: (stamp) => { const p = want.current.shown && want.current.near.find((r) => r.p.stamp === stamp)?.p; return !p || on.current.get(stamp)?.of === p || wrong.current.has(p); },
+    wears: (stamp) => on.current.has(stamp) || want.current.near.some((r) => r.p.stamp === stamp && wrong.current.has(r.p)),
   }), [get]);
   useEffect(() => {
     const { scene, gl, invalidate } = get(), had = on.current;
@@ -154,6 +157,7 @@ export function Coats({ b, look, all, wayRef, parts }: { b: Building; look: Look
     const off = (k: string) => { const c = had.get(k); if (c) { scene.remove(c.coat); c.dispose(); had.delete(k); } };
     for (const [k, c] of had) { const r = near.find((r) => r.p.stamp === k); if (c.parts !== parts || !r) off(k); else c.show(shown && r.seen); }
     const say = async () => { // how many rooms have their paint on, once the view was drawn with it: without a graphics card that takes a while
+      for (const f of heard.current) f();
       const mine = ++said.current, { near, shown } = want.current, n = String(shown ? near.filter((r) => had.get(r.p.stamp)?.of === r.p).length : 0);
       delete gl.domElement.dataset.painted; invalidate();
       await turn(); await through(gl).catch(() => {});
@@ -164,30 +168,38 @@ export function Coats({ b, look, all, wayRef, parts }: { b: Building; look: Look
     busy.current = true;
     const most = Math.min(gl.capabilities.maxTextureSize, onPhone() ? 2048 : 3072); // points across the sheet of a room: a phone has less room for them
     (async () => {
-      const help = helper();
-      for (let next; want.current.shown && (next = want.current.near.find((r) => had.get(r.p.stamp)?.of !== r.p && !wrong.current.has(r.p)));) {
+      let help: Helper | null = null;
+      const holds = HOLDS[+onPhone()], choose = () => {
+        const { next, off: far } = nextOf(want.current.near.filter((r) => !wrong.current.has(r.p)), (r) => { const c = had.get(r.p.stamp); return c && { bytes: c.bytes, done: c.of === r.p }; }, holds);
+        for (const r of far) off(r.p.stamp);
+        return next;
+      };
+      for (let next; want.current.shown && (next = choose());) {
         const { s, p } = next, { parts, b } = want.current, go = () => want.current.parts === parts && want.current.b === b && want.current.near.some((r) => r.p === p);
         try {
           const pictures = await Promise.all(p.sheets.map((x) => pictureOf(x.picture)));
           await turn();
-          const made = go() ? await coatOf({ gl, scene, help, b, level: s.level, room: s.room, sheets: p.sheets.map((x, i) => ({ from: x.from, picture: pictures[i] })), px: PX, most, without: () => [...had.values()].map((c) => c.coat), go }) : null;
+          help ??= helper();
+          const made = go() ? await coatOf({ gl, scene, help, b, level: s.level, room: s.room, sheets: p.sheets.map((x, i) => ({ from: x.from, picture: pictures[i] })), px: PX, points: POINTS[+onPhone()], most, without: () => [...had.values()].map((c) => c.coat), go }) : null;
           if (!made) continue;
           off(p.stamp);
           made.show(want.current.shown && want.current.near.some((r) => r.p === p && r.seen)); scene.add(made.coat); had.set(p.stamp, { of: p, parts, ...made });
           say();
-        } catch { wrong.current.add(p); } // its pictures are gone, or could not be worked out: it stays plain, and the others go on
+        } catch { wrong.current.add(p); say(); } // its pictures are gone, or could not be worked out: it stays plain, and the others go on
       }
-      help.close(); busy.current = false;
+      help?.close(); busy.current = false;
     })();
-  }, [near, parts, b, shown, get]);
+  }, [near, parts, b, shown, get, heard]);
   useEffect(() => { const had = on.current, last = said, { scene, gl } = get(); return () => { want.current.near = []; last.current++; for (const c of had.values()) { scene.remove(c.coat); c.dispose(); } had.clear(); delete gl.domElement.dataset.painted; }; }, [get]);
   return null;
 }
 
 /** What is said on the view while a painted room is seen, so that nobody takes it for a photograph of the building. */
 export function Imagined({ look, all, wayRef }: { look: Looks; all: Stand[]; wayRef: RefObject<Way> }) {
-  const here = useHere(wayRef, (s: Spot) => roomBy(all, s)), p = here && look.shown && look.of(here);
-  return p ? <p className="imagined"><b>Imagined look.</b> <span>Walls, doors, windows and the places of the furniture are from the drawing. The rest is made up.</span></p> : null;
+  const here = useHere(wayRef, (s: Spot) => roomBy(all, s)), p = here && look.shown && look.of(here), { hands, heard } = look;
+  const ready = useSyncExternalStore((on) => { const all = heard.current; all.add(on); return () => { all.delete(on); }; }, () => !p || !!hands.current?.wears(p.stamp));
+  if (!p) return null;
+  return <p className="imagined">{ready ? <><b>Imagined look.</b> <span>Walls, doors, windows and the places of the furniture are from the drawing. The rest is made up.</span></> : <><b>The imagined look is coming.</b> <span>Until then this room is seen plain.</span></>}</p>;
 }
 
 /** Plain or imagined, once there is something to choose between. */
