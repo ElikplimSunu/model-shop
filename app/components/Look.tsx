@@ -9,7 +9,7 @@ import { ROUND } from '@/lib/coat';
 import { HALF, inView, promptFor, roomOnly, stampOf, STYLES, viewsOf, type From, type Style } from '@/lib/imagine';
 import { judge, lightOf, linesOf, type Verdict } from '@/lib/look';
 import { BASE, STATIC } from '@/lib/site';
-import { roomAt, type Spot, type Stand } from '@/lib/walk';
+import { around, roomAt, type Spot, type Stand } from '@/lib/walk';
 import { coatOf, helper, type Coat } from './coat';
 import { takePlates, through, turn, type Plate } from './plates';
 import { all as kept, drop, keep } from './shelf';
@@ -139,9 +139,8 @@ export function Coats({ b, look, all, wayRef, parts }: { b: Building; look: Look
   const on = useRef(new Map<string, { of: Painted; parts: unknown } & Coat>());
   const near = useMemo(() => {
     if (!here) return [];
-    const far = (s: Stand) => Math.hypot(s.at[0] - here.at[0], s.at[1] - here.at[1]);
-    return all.flatMap((s) => { const p = s.level === here.level && of(s); return p ? [{ s, p }] : []; }).sort((x, y) => far(x.s) - far(y.s)).slice(0, NEAR);
-  }, [all, of, here]);
+    return around(b, all, here).flatMap((s) => { const p = of(s); return p ? [{ s, p }] : []; }).slice(0, NEAR);
+  }, [b, all, of, here]);
   // What is wanted now, and whether it is seen: who looks at the plain rooms for a moment has the paint back at once. One room is done at a time, the nearest first, and one that is half done is finished when somebody walks on, as long as it is still near.
   const want = useRef({ near, parts, b, shown }), busy = useRef(false), said = useRef(0), wrong = useRef(new WeakSet<Painted>());
   useImperativeHandle(hands, () => ({
