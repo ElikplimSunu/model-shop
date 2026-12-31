@@ -21,6 +21,8 @@ const SLIP = 3; // points of a picture: how far beside what was left out of it n
 const FAINT = 2; // of 255: a cell in which no point of a face is trusted more than that is all edge
 const FAINTEST = 0.35; // of the joints and planks of the plain room, what is left of them where nothing was painted, however little of them the painter kept
 const JOINT = 0.003; // how much lighter or darker the points of a face are than the next ones, as a logarithm, if it has a pattern
+const EVEN = 1.1; // how much rougher than all that was painted of the same stuff a part of it may look
+const NEAR = 4; // cells: how far round about one looks for that
 const NEXT = 2.5; // cells: how far past what was painted its colour still covers the plain face
 
 /** One painted picture: where it was taken from, what our own picture showed there and what was painted over it, both `px` points across. */
@@ -44,7 +46,7 @@ function told(b: Building, at: number, room: Room, px: number, { from, shape: al
 
 /** `painted`: what each picture says of every point of the sheet, colour and trust; `plain`: the same of our own pictures, every other point. */
 export type Mix = { faces: Face[]; fine: number; painted: Uint8Array[]; plain: Uint8Array[] };
-/** All a cell of the sheet to a point, red, green and blue as logarithms and in half floats. `base`: the colour of every face without its grain, and how far it covers the face where nothing was painted, 0 to 1; `lift`: how many times lighter than the plain room it is; `gain`: by how much each picture is to be made lighter to agree with the others. */
+/** All a cell of the sheet to a point, red, green and blue as logarithms and in half floats. `base`: the colour of every face without its grain, and how far it covers the face where nothing was painted, 0 to 1; `lift`: how many times lighter than the plain room it is; `gain`: by how much each picture is to be made lighter to agree with the others, and how much of its grain it keeps. */
 export type Mixed = { base: Uint16Array<ArrayBuffer>; lift: Uint16Array<ArrayBuffer>; gain: Uint16Array<ArrayBuffer>[]; how: How[] };
 
 type Cells = { /** Colour as a logarithm, and trust, four numbers a cell. */ seen: Float32Array[]; w: number; h: number };
@@ -67,15 +69,24 @@ function firm(f: Face, w: number, h: number, from: Uint8Array[]): Float32Array[]
 }
 /** Square metres of a face that a picture shows, `fine` points to a metre. */
 const shownOf = (f: Face, fine: number, from: Uint8Array) => { let n = 0; for (let y = f.y; y < f.y + f.h; y += 2) for (let x = f.x; x < f.x + f.w; x += 2) if (from[(y * SIZE + x) * 4 + 3]) n++; return n * (2 / fine) ** 2; };
-/** Adds up how much of the pattern of our own picture, of its joints and planks, was painted too: `to` gets what both have of it, and what ours has. */
-function pattern(f: Face, painted: Uint8Array, own: Uint8Array, to: number[]) {
-  const S = SIZE / STEP, light = (x: Uint8Array, i: number) => Math.log(x[i] + 2 * x[i + 1] + x[i + 2] + 8);
+/** Adds up how much of the pattern of our own picture, of its joints and planks, was painted too: `to` gets what both have of it, what ours has, and how rough both are. Tells of every cell how rough it was painted, and how much there was to go by, two numbers a cell. */
+function pattern(f: Face, painted: Uint8Array, own: Uint8Array, to: number[], w: number, h: number): Float32Array {
+  const S = SIZE / STEP, rough = new Float32Array(w * h * 2), light = (x: Uint8Array, i: number) => Math.log(x[i] + 2 * x[i + 1] + x[i + 2] + 8);
   for (let y = Math.ceil(f.y / STEP); (y + 1) * STEP < f.y + f.h; y++) for (let x = Math.ceil(f.x / STEP); (x + 1) * STEP < f.x + f.w; x++) for (const [r, d] of [[1, 0], [0, 1]]) {
     const i = (y * S + x) * 4, j = ((y + d) * S + x + r) * 4, m = (y * STEP * SIZE + x * STEP) * 4, n = ((y + d) * STEP * SIZE + (x + r) * STEP) * 4, t = Math.min(own[i + 3], own[j + 3], painted[m + 3], painted[n + 3]);
     if (t <= FAINT) continue;
     const ours = light(own, j) - light(own, i), theirs = light(painted, n) - light(painted, m);
-    to[0] += t * ours * theirs; to[1] += t * ours * ours; to[2] += t * Math.abs(ours); to[3] += t;
+    to[0] += t * ours * theirs; to[1] += t * ours * ours; to[2] += t * Math.abs(ours); to[3] += t; to[4] += t * Math.abs(theirs);
+    const o = (Math.floor((y * STEP - f.y) / CELL) * w + Math.floor((x * STEP - f.x) / CELL)) * 2;
+    rough[o] += t * Math.abs(theirs); rough[o + 1] += t;
   }
+  return around(around(rough, w, h, 2), h, w, 2);
+}
+/** Sums over the cells to the left and the right, as far as `NEAR`, with the rows and the columns changed round: done twice, it is the sum over a square. */
+function around(v: Float32Array, w: number, h: number, n: number): Float32Array {
+  const out = new Float32Array(v.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let i = Math.max(0, x - NEAR); i <= Math.min(w - 1, x + NEAR); i++) for (let c = 0; c < n; c++) out[(x * h + y) * n + c] += v[(y * w + i) * n + c];
+  return out;
 }
 /** Carries what is known on into the cells where nothing is, ring by ring. `known`: 1 where it is. `to`: what it comes to further off. `each` is told of every cell how many rings out it is. */
 function spread(v: Float32Array, known: Uint8Array, w: number, h: number, to?: number[], each?: (i: number, ring: number) => void) {
@@ -101,7 +112,7 @@ export const half = (v: number) => { f32[0] = v; const b = u32[0], e = ((b >> 23
  * the same way. The frames of the windows, thinner than a brush, all get one colour, and so do the panes.
  */
 function mixed({ faces, fine, painted, plain }: Mix): Mixed {
-  const N = SIZE / CELL, base = new Uint16Array(N * N * 4), lift = new Uint16Array(N * N * 4), gain = painted.map(() => new Uint16Array(N * N * 4)), one = half(1);
+  const N = SIZE / CELL, base = new Uint16Array(N * N * 4), lift = new Uint16Array(N * N * 4), gain = painted.map(() => new Uint16Array(N * N * 4));
   const ratio = (p: Cells, o: Cells) => p.seen.map((s, k) => { const r = new Float32Array(s.length), t = o.seen[k]; for (let i = 0; i < s.length; i += 4) if (s[i + 3] && t[i + 3]) { for (let c = 0; c < 3; c++) r[i + c] = s[i + c] - t[i + c]; r[i + 3] = s[i + 3]; } return r; });
   const sums = new Map<string, number[]>(), add = (key: string, cells: Float32Array[]) => { const m = sums.get(key) ?? [0, 0, 0, 0]; for (const s of cells) for (let i = 0; i < s.length; i += 4) { for (let c = 0; c < 3; c++) m[c] += s[i + c] * s[i + 3]; m[3] += s[i + 3]; } sums.set(key, m); };
   // a corner of one chair at the edge of a picture is easily painted away, and says nothing of what the other chairs look like
@@ -114,8 +125,13 @@ function mixed({ faces, fine, painted, plain }: Mix): Mixed {
     if (f.how === 'wall' && !thin && f.way === 'side') { add('walls light', light); add('walls solid', p.seen); }
     return { w, h, p, own, field: frame || thin ? null : level({ w, h, seen: p.seen }), only: frame || thin };
   });
-  const joints = new Map<string, number[]>();
-  faces.forEach((f, n) => { if (known[n].field) { const to = joints.get(f.stuff) ?? [0, 0, 0, 0]; painted.forEach((x, k) => pattern(f, x, plain[k], to)); joints.set(f.stuff, to); } });
+  const joints = new Map<string, number[]>(), rough = faces.map((f, n) => {
+    if (!known[n].field) return [];
+    const to = joints.get(f.stuff) ?? [0, 0, 0, 0, 0]; joints.set(f.stuff, to);
+    return painted.map((x, k) => pattern(f, x, plain[k], to, known[n].w, known[n].h));
+  });
+  /** How much of its grain a picture keeps in a cell: seen from near, a carpet is all speckles, and beside a part that was seen from further off it would look like gravel. */
+  const grain = (n: number, k: number, i: number) => { const [, , , all, sum] = joints.get(faces[n].stuff)!, r = rough[n][k], [v, t] = [r[i * 2], r[i * 2 + 1]]; return v > 0 ? Math.min(1, (EVEN * sum * t) / (all * v)) : 1; };
   /** How far the colour covers a face of this stuff where nothing was painted, so that its joints are as faint there as the painter made them. */
   const cover = (stuff: string) => { const [both, ours, step, n] = joints.get(stuff) ?? [0, 0, 0, 0]; return n && ours ? (1 - Math.min(1, Math.max(FAINTEST, both / ours))) * Math.min(1, step / n / JOINT) : 0; };
   const how = faces.map((f, n): How => {
@@ -145,7 +161,7 @@ function mixed({ faces, fine, painted, plain }: Mix): Mixed {
       for (let i = 0; i < w * h; i++) if (s[i * 4 + 3]) { has[i] = 1; for (let c = 0; c < 3; c++) g[i * 3 + c] = field[i * 3 + c] - s[i * 4 + c]; }
       if (!has.includes(1)) return;
       spread(g, has, w, h);
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = ((Y + y) * N + X + x) * 4; for (let c = 0; c < 3; c++) gain[k][o + c] = half(g[(y * w + x) * 3 + c]); gain[k][o + 3] = one; }
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = ((Y + y) * N + X + x) * 4; for (let c = 0; c < 3; c++) gain[k][o + c] = half(g[(y * w + x) * 3 + c]); gain[k][o + 3] = half(Math.max(0.05, grain(n, k, y * w + x))); }
     });
     return over ? 'solid' : field ? 'both' : 'light';
   });

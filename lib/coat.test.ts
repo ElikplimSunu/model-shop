@@ -45,6 +45,13 @@ test('where nothing was painted, the joints of the plain room are as faint as th
   expect(covers(200)).toBeCloseTo(0.65, 1); // none at all: a little of them stays, or a floor would be a sheet of colour
 });
 
+test('a carpet that one picture saw from near is no coarser there than where the others saw it', () => {
+  const floor = face(8, 'wall', 'carpet', { w: 384, way: 'up' }), N = SIZE / CELL, keeps = (g: Uint16Array, u: number) => { const h = g[((floor.y / CELL + 12) * N + floor.x / CELL + u) * 4 + 3]; return 2 ** ((h >> 10) - 15) * (1 + (h & 1023) / 1024); };
+  const carpet = (w: number, by: number) => { const out = sheet(SIZE, [[{ ...floor, w }, [120, 120, 120]]]); for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) if (out[(y * SIZE + x) * 4 + 3] && (x * 7 + y * 13) % 11 < 5) out.set([120 + by, 120 + by, 120 + by], (y * SIZE + x) * 4); return out; }, own = sheet(SIZE / STEP, [[floor, [120, 120, 120]]]);
+  const { gain } = work({ mix: { faces: [floor], fine: 100, painted: [carpet(80, 80), carpet(384, 10)], plain: [own, own] } }).answer as Mixed;
+  expect(keeps(gain[0], 8)).toBeLessThan(0.5); expect(keeps(gain[1], 60)).toBe(1);
+});
+
 test('what lies past the room says nothing, and what is in it is trusted in its middle and not at its edge', () => {
   const b: Building = { name: 'two rooms', wallThickness: 0.2, levels: [{ name: 'Ground', height: 2.7, outline: [[0, 0], [8, 0], [8, 4], [0, 4]], walls: [[[4, 0], [4, 4]]], rooms: [{ name: 'A', at: [2, 2] }, { name: 'B', at: [6, 2] }] }] }, px = 64;
   const room = roomsOf(b, b.levels[0]).find((r) => r.name === 'A')!, from = { ...viewsOf(b, 0, room).views[0], at: [2, 2] as [number, number], look: 0, tilt: 0 };
