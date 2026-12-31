@@ -91,7 +91,7 @@ export function Filming({ b, films, all, wayRef, look }: { b: Building; films: F
     if (shots) {
       if (f.next >= shots.length) return f.finish();
       const s = shots[f.next], w = wayRef.current;
-      w.held.clear(); w.spot = { at: s.at, feet: s.feet }; w.look = s.look; w.tilt = s.tilt;
+      w.held.clear(); w.brief.clear(); w.spot = { at: s.at, feet: s.feet }; w.look = s.look; w.tilt = s.tilt;
     } else f.at += Math.min(dt, 0.5); // one's own walk goes by the clock, and rests in a window that nobody sees
     if (Math.floor(f.at) !== f.told) { f.told = Math.floor(f.at); setGone(f.told); }
     invalidate(); // a picture each time, also while nothing moves

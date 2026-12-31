@@ -279,6 +279,10 @@ const checks = [
     await button('Walk').click();
     await p.getByText('Walk with the arrow keys').waitFor(); await p.locator('.view canvas[data-spot]').waitFor();
     await p.getByRole('combobox', { name: 'Stand in' }).selectOption({ label: 'G01 Waiting room' });
+    // a tap that is over before the next picture is a step all the same
+    const from = await p.locator('.view canvas').getAttribute('data-spot');
+    await p.evaluate(() => { for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { code: 'ArrowUp' })); });
+    await p.waitForFunction((was) => document.querySelector('.view canvas').dataset.spot !== was, from, { timeout: 5000 }).catch(() => assert.fail('a short tap on a key is lost'));
     const been = await stroll(p, [[5, 5.2], [7.5, 5.2], [7.5, 6.75], [6.9, 7.1], [6.9, 11], [8.15, 11], [8.15, 7.1], [7.5, 6.8], [7.5, 5.2], [5, 5.2]]);
     assert.ok(Math.abs(been.at(-1).feet - 3.2) < 0.01, `the walk ended ${been.at(-1).feet} m up`);
     await p.getByRole('status').filter({ hasText: '201 Open office, First floor' }).waitFor();
