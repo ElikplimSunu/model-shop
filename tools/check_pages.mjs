@@ -122,7 +122,7 @@ const layout = (inside) => {
     }
     if (!e.matches('button, a, select, summary')) continue;
     if (!e.matches('.linkish, p a, li a, td a') && r.height < (phone ? 43.5 : 31.5)) wrong.push(`${say(e)} is ${Math.round(r.height)} px high`);
-    const x = r.x + r.width / 2, y = r.y + r.height / 2, hides = (a) => { const box = a.getBoundingClientRect(); return y > box.bottom || y < box.top || (!!(a = a.parentElement?.closest('.rail, section')) && hides(a)); }, held = e.closest('.rail, section'); // a floor's own section lies in a panel that scrolls
+    const x = r.x + r.width / 2, y = r.y + r.height / 2, hides = (a) => { const box = a.getBoundingClientRect(); return y > box.bottom - 1 || y < box.top + 1 || (!!(a = a.parentElement?.closest('.rail, section')) && hides(a)); }, held = e.closest('.rail, section'); // a floor's own section lies in a panel that scrolls. Half a button at its very edge is scrolled away too: a point there counts as the next pixel's
     if (y < 0 || y > innerHeight || (held && hides(held))) continue;
     const top = document.elementFromPoint(x, y);
     if (top && !e.contains(top) && !top.contains(e) && !(top.closest('.bar, .assistant:not([open]), .assistant > summary') && scrollY)) wrong.push(`${say(e)} is under ${say(top)}`);
