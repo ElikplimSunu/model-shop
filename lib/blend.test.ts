@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { retone, toneOf, trustOf, type Tone } from './blend';
 import { HALF, type From } from './imagine';
+import { OUT } from './look';
 
 type P3 = [number, number, number];
 /** Where a point of the room is in a picture (0 to 1 across and down) and how far along the look. */
@@ -34,6 +35,13 @@ test('a picture is trusted in the middle of a wall, not at an edge, and says not
   expect([trust[i], trust[i - 1]]).toEqual([-1, -1]); // it says nothing at all
   for (const k of [i + 1, i + 2, i + 3]) expect(trust[k]).toBeGreaterThanOrEqual(0); // the box keeps what was painted on it
   const leaf = take(EYE, 1).trust; expect([leaf[i], leaf[i - 1]]).toEqual([-1, -1]); // and so it is behind what belongs to the building: the open leaf of a door
+});
+test('round a doorway, where a painter likes to add a wooden frame, a picture says nothing of the wall', () => {
+  const { shape } = take(EYE), wall = (i: number) => shape[i * 4 + 3] === 1 && Math.abs(shape[i * 4 + 1]) < 0.1, at = (p: P3) => { const [u, v] = seenAt(EYE, p); return Math.floor(v * PX) * PX + Math.floor(u * PX); };
+  for (let i = 0; i < PX * PX; i++) { const p = pointAt(EYE, (i % PX + 0.5) / PX, (Math.floor(i / PX) + 0.5) / PX, shape[i * 4 + 2]); if (wall(i) && p[0] > 4.99 && p[1] > 1.6 && p[1] < 2.5 && p[2] < 2.1) { shape[i * 4 + 2] += 2; shape[i * 4 + 3] = OUT; } }
+  const trust = trustOf(shape, PX, new Uint8Array(PX * PX));
+  expect(trust[at([5, 1.55, 1.6])]).toBe(-1); expect(trust[at([5, 2, 2.15])]).toBe(-1);
+  expect(trust[at([5, 1, 1.6])]).toBeGreaterThan(0); expect(trust[at([5, 3.2, 1.6])]).toBeGreaterThan(0);
 });
 test('what was made up is not trusted, nor what is right beside it', () => {
   const { shape } = take(EYE), odd = new Uint8Array(PX * PX), k = 40 * PX + 30; odd[k] = 1;
