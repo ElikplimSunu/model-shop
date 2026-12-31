@@ -338,12 +338,23 @@ export function gone(shape: Shape, lines: Line[], light: Float32Array, px: numbe
   return lost.filter(Boolean).length;
 }
 
+const SEAM = 0.65, BOTH = 12; // how much of a door's height one straight upright line across it runs: in a right picture the grain and the shade of a handle come to 0.5, a narrower door that was painted with the rest of the doorway beside it to 0.74 at least; and how much brighter one side of the line is
+/** Whether a door has a line from top to bottom that our own picture does not have: it was painted narrower than it is, or as two. Close to its side such a line is its own edge, with the hinges. */
+function seam(inside: number[], light: Float32Array, ours: Float32Array | undefined, px: number): boolean {
+  const on = new Uint8Array(px * px), of = new Int32Array(px), at = new Int32Array(px), IN = Math.round(0.01 * px), across = (l: Float32Array, i: number) => Math.abs(l[i + 2] - l[i - 2]);
+  const step = (l: Float32Array, i: number) => Math.max(...[-1, 0, 1].map((s) => across(l, i + s) - (across(l, i + s - 5) + across(l, i + s + 5)) / 2)); // a line, and not light that falls off along it
+  for (const i of inside) on[i] = 1;
+  for (const i of inside) if (on[i - IN] && on[i + IN]) { of[i % px]++; if (step(light, i) > BOTH && !(ours && step(ours, i) > BOTH)) at[i % px]++; }
+  const tall = Math.max(...of);
+  return at.some((n, x) => of[x] > 0.6 * tall && n > SEAM * of[x]);
+}
+
 /**
  * How many open doors were painted as something else. The leaf of a door is one board, and nearly all of it has about one brightness, whatever its
  * colour; where a painter took it for an opening, or for half of one with a narrower door in it, a good part of it is much brighter or darker. One that
  * stands open behind a doorway is lost in another way: the doorway is painted with a plain wall behind it. `wood`: how much more red than blue there is in both pictures, and where doors of wood were asked for.
  */
-export function turned(shape: Shape, light: Float32Array, px: number, half: number, wood?: { theirs: Float32Array; ours: Float32Array; at: [number, number][] }, bad?: Uint8Array): number {
+export function turned(shape: Shape, light: Float32Array, px: number, half: number, ours?: Float32Array, wood?: { theirs: Float32Array; ours: Float32Array; at: [number, number][] }, bad?: Uint8Array): number {
   const id = new Int32Array(px * px).fill(-1), leaf = (i: number) => shape[i * 4 + 3] === LEAF, IN = Math.round(0.01 * px);
   let n = 0, wrong = 0;
   for (let first = 0; first < px * px; first++) {
@@ -362,7 +373,7 @@ export function turned(shape: Shape, light: Float32Array, px: number, half: numb
       const middle = (of: Float32Array) => inside.map((i) => of[i]).sort((a, z) => a - z)[all >> 1], is = middle(wood.theirs);
       if (middle(wood.ours) > TINT) odd = is < TINT / 2 ? all : inside.filter((i) => wood.theirs[i] < WALL * is).length;
     }
-    if (odd > BOARD * all) { wrong++; if (bad) for (const i of patch) bad[i] = 1; }
+    if (odd > BOARD * all || seam(inside, light, ours, px)) { wrong++; if (bad) for (const i of patch) bad[i] = 1; }
   }
   return wrong;
 }
@@ -410,7 +421,7 @@ export function judge(shape: Shape, lines: Line[], ours: Float32Array, painted: 
     const straight = pulled(rgba, px, pull), l = lightOf(straight), h = heldBy(lines, l, px);
     if (h.kept > held.kept) [rgba, light, held] = [straight, l, h];
   }
-  const made = madeUp(shape, light, ours, px, half), odd = strange(shape, light, ours, px, half, own && { painted: rgba, ours: own }, bad), things = odd.metres, lost = gone(shape, lines, light, px, half, bad) + missing(shape, ours, light, px, half, own && tintOf(rgba), bad) + turned(shape, light, px, half, own && boards.length ? { theirs: tintOf(rgba), ours: tintOf(own), at: boards } : undefined, bad);
+  const made = madeUp(shape, light, ours, px, half), odd = strange(shape, light, ours, px, half, own && { painted: rgba, ours: own }, bad), things = odd.metres, lost = gone(shape, lines, light, px, half, bad) + missing(shape, ours, light, px, half, own && tintOf(rgba), bad) + turned(shape, light, px, half, ours, own && boards.length ? { theirs: tintOf(rgba), ours: tintOf(own), at: boards } : undefined, bad);
   const good = !lost && things < THINGS && odd.beside < BESIDE && (!lines.length || (first >= FIRST && held.kept >= GOOD && held.seen >= SEEN)) && !made.length;
   const wrong = good || first < FIRST ? null : unsure(shape, lines, light, made, bad, px, half);
   if (lines.length) { const last = settle(lines, light, px); rgba = pulled(painted, px, pull && rgba !== painted ? (x, y) => pull(...last(x, y)) : last); }
