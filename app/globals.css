@@ -116,6 +116,7 @@ b, strong { font-weight: 600; }
   .bench > * { min-height: 0; }
   .rail { overflow-y: auto; scrollbar-width: thin; }
 }
+@media (min-width: 1200px) and (max-width: 1399px) { .bench.builds { grid-template-columns: 272px minmax(0, 1fr) 330px; } }
 
 /* the title block along the bottom edge, as on a drawing */
 .titleblock { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--ink); background: var(--sheet); }
@@ -126,6 +127,9 @@ b, strong { font-weight: 600; }
 @media (min-width: 720px) {
   .titleblock { grid-template-columns: 1.3fr 2fr 0.9fr 0.9fr 1fr 0.7fr; }
   .titleblock div { border-bottom: 0; } .titleblock div:last-child { border-right: 0; }
+}
+@media (min-width: 1200px) and (max-height: 739px) { /* a low window: one line of it */
+  .titleblock div { display: flex; align-items: baseline; gap: 9px; padding: 5px 14px 6px; } .titleblock dt { flex: none; } .titleblock .no dd { font-size: 16px; line-height: 1; }
 }
 
 /* ---------- words ---------- */
@@ -269,7 +273,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 /* A bar over the view says how one looks at the building, a shelf beside it holds the tools of that way of looking, and
    what a tool can be told comes under the view while it is in the hand. They are rows and columns, so none lies over another. */
 .view { position: relative; scroll-margin-top: calc(var(--bar) + 44px); display: flex; flex-direction: column; min-width: 0; background: var(--sheet); }
-.stage { position: relative; flex: 1 1 auto; height: 54vh; min-height: 300px; background: var(--well); overflow: hidden; }
+.stage { position: relative; flex: 1 1 auto; height: 54vh; min-height: 300px; background: var(--well); overflow: hidden; container: view / size; }
 @media (min-width: 1200px) { .stage { height: auto; min-height: 0; } }
 .stage > div { position: absolute !important; inset: 0; }
 .stage canvas { touch-action: none; }
@@ -321,6 +325,8 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .viewbar small { font-size: 13px; color: var(--ink-3); }
 .viewbar button > small { font-weight: 400; }
 .viewbar .field select { max-width: 190px; }
+@media (min-width: 1200px) and (max-width: 1299px) { .viewbar.top label.field { gap: 0; } .viewbar.top label.field > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .viewbar.top:has(.find) .field select { max-width: 152px; } } /* the bar on one line: what is chosen says what it is */
+@media (min-width: 1200px) and (max-height: 739px) { .tools button { min-height: 50px; } }
 .viewbar .get { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; color: var(--ink-2); }
 .viewbar p { width: 100%; font-size: 14px; color: var(--bad); }
 .stage > .hud { inset: 12px auto auto 12px; max-width: calc(100% - 24px); padding: 8px 8px 8px 14px; border-radius: var(--r); background: var(--sheet); box-shadow: 0 0 0 1px var(--rule); }
@@ -340,6 +346,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .label { font-size: 12px; color: var(--ink-2); } .label b { margin-right: 8px; font-weight: 500; color: var(--accent); }
 /* what stands in the middle of the view */
 .stage > .aim { inset: 50% auto auto 50%; pointer-events: none; }
+.aim { z-index: 1; } /* over the map */
 .aim i { position: absolute; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgb(0 0 0 / 0.55); }
 .aim p { position: absolute; top: 18px; left: 0; width: max-content; max-width: min(46ch, 60vw); padding: 3px 9px; background: var(--sheet); color: var(--ink-2); font-size: 13px; line-height: 1.45; text-align: center; translate: -50% 0; box-shadow: 0 0 0 1px var(--rule); }
 .aim b { color: var(--ink); font-weight: 600; }
@@ -354,7 +361,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .map .way { stroke: var(--accent); stroke-width: 0.35; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: 0.1 0.75; }
 .map .me { fill: var(--accent); stroke: var(--sheet); stroke-width: 0.25; stroke-linejoin: round; paint-order: stroke; }
 @media (max-width: 600px) { .map { width: 112px; height: 112px; } .aim b { display: block; } }
-.find input { width: 15ch; height: var(--field); padding: 0 10px; border: 1px solid var(--edge); border-radius: var(--r); background: var(--paper); color: var(--ink); font: inherit; }
+.find input { width: 132px; height: var(--field); padding: 0 10px; border: 1px solid var(--edge); border-radius: var(--r); background: var(--paper); color: var(--ink); font: inherit; }
 .find::after { content: none; }
 .find [role="alert"] { color: var(--bad); }
 .trip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-2); }
@@ -547,6 +554,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 /* a room painted like a photograph: what to paint, and what is said on the view meanwhile */
 .viewbar.look > * { order: 0; }
 .viewbar.look p { color: var(--ink-2); max-width: 78ch; line-height: 1.5; }
+.viewbar.look .linkish { height: auto; padding: 0 4px; background: none; border: 0; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 3px; }
 .viewbar.look p[role="alert"] { color: var(--bad); }
 .viewbar.film p { color: var(--ink-2); max-width: 78ch; line-height: 1.5; }
 .look input[type="text"] { width: 30ch; max-width: 100%; min-width: 0; height: var(--field); padding: 0 10px; border: 1px solid var(--edge); border-radius: var(--r); background: var(--paper); color: var(--ink); font: inherit; }
@@ -557,6 +565,13 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 @media (min-width: 900px) { .stage[data-full] > .imagined { inset: auto auto 192px 12px; } } /* there the bar is at the top, right across */
 @media (max-width: 899px) { .stage > .imagined { inset: auto auto 196px 12px; } .imagined span { display: none; } } /* above the small plan, where nothing else is */
 @media (max-width: 600px) { .stage > .imagined { bottom: 136px; } }
+/* a small view in a wide window, as on a laptop: what lies on it makes room */
+@media (min-width: 900px) {
+  @container view (max-width: 640px) or (max-height: 420px) { .map { width: 124px; height: 124px; } .imagined span { display: none; } }
+}
+@media (min-width: 900px) and (pointer: fine) {
+  @container view (max-width: 640px) or (max-height: 420px) { .stage > .pad { grid-template-columns: repeat(3, 34px); } .stage > .pad[data-still] { grid-template-columns: repeat(2, 34px); } .pad button { height: 34px; } }
+}
 .viewbar.finishes > * { order: 0; }
 .tick { display: inline-flex; align-items: center; gap: 8px; }
 .pick { display: inline-flex; align-items: center; cursor: pointer; }

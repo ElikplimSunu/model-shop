@@ -412,14 +412,14 @@ export default function BuildingViewer({ ref, tour = false, onTour, real, b, roo
           {anySheet && <button type="button" aria-pressed={onSheet} onClick={() => { setWalking(false); reading!.setOnSheet(true); const to = plan ?? part?.level ?? 0; setPlan(b.levels[to].sheet ? to : b.levels.findIndex((lv) => lv.sheet)); }}>Drawing</button>}
         </span>
         {plan !== null && b.levels.length > 1 && (
-          <label className="field">Floor
+          <label className="field"><span>Floor</span>
             <select key={floors} value={plan} onChange={(ev) => setPlan(Number(ev.target.value))}>
               {b.levels.map((lv, i) => <option key={i} value={i}>{lv.name}</option>).reverse()}
             </select>
           </label>
         )}
         {plan === null && can3D && !walk && b.levels.length > 1 && (
-          <label className="field">Show
+          <label className="field"><span>Show</span>
             <select key={floors} value={shownLevels} onChange={(ev) => setHidden(b.levels.length - Number(ev.target.value))}>
               <option value={b.levels.length}>All {b.levels.length} floors</option>
               {b.levels.slice(0, -1).map((lv, i) => <option key={i} value={i + 1}>{i ? `Up to ${lv.name}` : `${lv.name} only`}</option>).reverse()}

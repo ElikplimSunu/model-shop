@@ -157,7 +157,7 @@ const seen = (p) => p.evaluate(async () => {
   for (let was = '', same = 0, k = 0; k < 600; k++) { await new Promise(requestAnimationFrame); const now = at(); same = now === was && !now.includes('null') ? same + 1 : 0; was = now; if (same === 10) return JSON.parse(now); }
   throw Error('the lengths on the walls do not come to rest');
 });
-const SIZES = { desktop: [1440, 900], laptop: [1100, 800], phone: [390, 844] };
+const SIZES = { desktop: [1440, 900], laptop: [1100, 800], low: [1280, 640], phone: [390, 844] };
 let failed = 0;
 const gone = new Set(); // drawings one check deleted: another, open on the same list, may still have been asking for their pictures
 
@@ -229,7 +229,7 @@ async function filmOf(p, what, stop) { // `stop`: from which second on one has s
 /** The page of the drawing takes its size from the view a moment after it opens. */
 const settled = async (p) => { const at = async () => JSON.stringify(await p.locator('.sheet image').boundingBox()); for (let was = '', same = 0; same < 3;) { const now = await at(); same = now === was ? same + 1 : 0; was = now; await p.waitForTimeout(150); } };
 
-const looks = Object.keys(SIZES).flatMap((size) => ['light', 'dark'].map((colorScheme) => () => check(`each page fits, ${size}, ${colorScheme}`, async (p, { button, tidy, sample }) => {
+const looks = Object.keys(SIZES).flatMap((size) => (size === 'low' ? ['light'] : ['light', 'dark']).map((colorScheme) => () => check(`each page fits, ${size}, ${colorScheme}`, async (p, { button, tidy, sample }) => {
   for (const [page, title] of [['/', 'Buildings'], ['/buildings/', 'Buildings'], ['/objects/', 'Objects'], ...(STATIC ? [] : [['/projects/', 'Projects'], ['/projects/history/', 'Projects']]), ['/how-it-works/', 'How it works']]) {
     await p.goto(at + page);
     await p.locator(`nav [aria-current="page"]`, { hasText: title }).waitFor();
@@ -626,7 +626,7 @@ const checks = [
     assert.ok(kept > plain + 25, `the paint is on the walls again: ${plain} plain, ${warm} painted, ${kept} now`);
 
     // a painter who does not keep to the building is not shown, and what was there stays
-    await button('Imagined look').click();
+    await button('Imagined look').click(); await press('Paint more').click(); // in a room that is painted one looks round first
     await panel.getByRole('textbox', { name: 'In your words' }).fill(`${words}, a grey room`);
     await press('Paint this room again').click();
     await panel.getByRole('alert').getByText('None of the pictures of 208 WC kept to the building, so it stays as it was.').waitFor();
@@ -682,6 +682,7 @@ const checks = [
     await label.getByText('Imagined look.').waitFor();
     await p.locator('.view canvas[data-painted]:not([data-painted="0"])').waitFor();
     const panel = p.getByRole('group', { name: 'Imagined look' }), room = rooms.find((r) => r.room === 'G01 Waiting room'), spot = async () => (await view.getAttribute('data-spot')).split(',').map(Number), near = async (at) => { const [x, y] = await spot(); return Math.hypot(x - at[0], y - at[1]) < 0.05; };
+    await panel.getByRole('button', { name: STATIC ? 'How it was painted' : 'Paint more' }).click();
     await panel.getByText(STATIC ? /The app painted this room beforehand, on an ordinary computer\. \d+% of the building's lines/ : /This room came painted: the app did it beforehand, on an ordinary computer\. \d+% of the building's lines/).waitFor();
     assert.ok(await near(room.sheets[0].from.at), `one stands where the first picture was taken: ${await spot()}`);
     await tidy('a room that came painted', '.view');
@@ -710,6 +711,15 @@ const checks = [
     await p.goto(`${at}/objects/`); await p.goto(`${at}/buildings/`); await p.getByRole('tab', { name: 'Numbers' }).click(); await numbers(p).fill(String(read('public/samples/clinic.json')));
     for (const [k, at] of (await seen(p)).entries()) assert.ok(Math.hypot(at[0] - out[k][0], at[1] - out[k][1]) < 1.5, `the building from outside: ${out[k]} after a walk, ${at} without one`);
   }, { size, still: false })),
+  () => check('in a low window what lies on the walk leaves room for it', async (p, { button }) => {
+    await p.goto(`${at}/buildings/`); await button('Walk through the finished clinic').click();
+    await p.locator('.imagined').getByText('Imagined look.').waitFor();
+    const { over, view, bar, tools } = await p.evaluate(() => {
+      const box = (q) => document.querySelector(q).getBoundingClientRect(), on = ['.map', '.pad', '.imagined', '.crops .label'].map((q) => [q, box(q)]), t = document.querySelector('.tools');
+      return { over: on.flatMap(([a, x], i) => on.slice(i + 1).filter(([, y]) => x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom).map(([b]) => `${a} and ${b}`)), view: box('.stage').height, bar: box('.viewbar.top').height, tools: t.scrollHeight - t.clientHeight };
+    });
+    assert.deepEqual(over, [], 'one lies on the other'); assert.ok(view >= 340, `the view is ${view} high`); assert.ok(bar < 60, `the bar over the view takes more than a line: ${bar}`); assert.ok(tools <= 1, `${tools} of the tools are cut off`);
+  }, { size: 'low', still: false }),
   ...(STATIC ? [] : [() => check('a painted room is seen plain and imagined with a controller, and with a headset on', async (p, { button }) => {
     await p.route('**/clinic-look/index.json', (r) => r.fulfill({ json: { rooms: [] } }));
     await p.addInitScript(() => { window.pads = [null]; window.looked = 0; navigator.getGamepads = () => { window.looked++; return window.pads; }; });

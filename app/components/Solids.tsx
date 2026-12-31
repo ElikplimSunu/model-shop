@@ -35,7 +35,7 @@ export function matsOf(c: NonNullable<Building['colors']>, inside = false) {
   return {
     outside: std(c.outside ?? '#d6d1c7', 0.9),
     inside: std(c.inside ?? '#f1eee8', 0.85),
-    slab: std('#a8a39a', 0.9), roof: std('#8a5a48', 0.85),
+    slab: std('#a8a39a', 0.9), flat: std('#8b8478', 0.9), /* a flat roof: in the sun a slab's grey is the paper's own */ roof: std('#8a5a48', 0.85),
     glass: new THREE.MeshStandardMaterial({ color: c.glass ?? '#4f6b7d', roughness: 0.04, metalness: 0.35, transparent: true, opacity: inside ? 0.16 : 0.6, envMapIntensity: 1.4 }), // from inside one looks through it
     frame: std(c.frame ?? '#3b3f44', 0.45, 0.6),
     // ponytail: fittings share six fixed materials; per-item colours when a drawing gives them
@@ -44,10 +44,10 @@ export function matsOf(c: NonNullable<Building['colors']>, inside = false) {
   };
 }
 export type Mats = ReturnType<typeof matsOf>;
-const matOf = (p: Piece): keyof Mats => p.kind === 'slab' ? 'slab' : p.kind === 'solid' ? (p.of === 'wall' ? 'outside' : 'roof') : p.kind === 'thing' ? p.mat ?? 'wood' : p.kind === 'glass' || p.kind === 'frame' ? p.kind : p.exterior ? 'outside' : 'inside';
+const matOf = (p: Piece): keyof Mats => p.kind === 'slab' ? (p.roof ? 'flat' : 'slab') : p.kind === 'solid' ? (p.of === 'wall' ? 'outside' : 'roof') : p.kind === 'thing' ? p.mat ?? 'wood' : p.kind === 'glass' || p.kind === 'frame' ? p.kind : p.exterior ? 'outside' : 'inside';
 
 /** For the pictures an image model paints over (plates.ts): 1 for the building, 2 for the frames of its windows and 2.5 for the glass in them, 0 for what stands in it. */
-const partOf = (m: keyof Mats) => (m === 'glass' ? 2.5 : m === 'frame' ? 2 : m === 'outside' || m === 'inside' || m === 'slab' || m === 'roof' ? 1 : 0);
+const partOf = (m: keyof Mats) => (m === 'glass' ? 2.5 : m === 'frame' ? 2 : m === 'outside' || m === 'inside' || m === 'slab' || m === 'flat' || m === 'roof' ? 1 : 0);
 
 type Drawn = { mat: keyof Mats; geo: THREE.BufferGeometry; position: [number, number, number]; rotation: [number, number, number] };
 /** A thing in its own shape, a body for each of its materials. Of which side of which part each corner is goes with it, for the paint of a room (coat.ts). */

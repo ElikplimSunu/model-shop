@@ -219,6 +219,7 @@ export function LookPanel({ b, look, all, wayRef, onNext }: { b: Building; look:
   const { offer, barred, of, bring, style, setStyle, words, setWords, job, wrong, paint, stop } = look, here = useHere(wayRef, (s: Spot) => roomAt(all, s));
   const p = here ? of(here) : undefined, same = (s: Stand) => { const q = of(s); return q?.style === style && q.words === words; }, floor = here ? all.filter((s) => s.level === here.level && !same(s)) : [];
   const pictures = useMemo(() => (here ? viewsOf(b, here.level, here.room).views.length : 0), [b, here]);
+  const [more, setMore] = useState(false), go = (rooms: Stand[]) => { setMore(true); paint(rooms); }; // in a room that is painted one looks round first
   useEffect(() => { bring(); }, [bring]);
   if (!offer) return <p className="viewbar">Looking for a painter…</p>;
   const some = p?.sheets.filter((x) => x.part).length;
@@ -227,18 +228,20 @@ export function LookPanel({ b, look, all, wayRef, onNext }: { b: Building; look:
   return (
     <div className="viewbar look" role="group" aria-label="Imagined look">
       <LookSwitch look={look} onNext={p && look.shown ? onNext : undefined} />
-      {offer.ready && !barred ? <>
+      {p && !job && !barred && <button type="button" className="linkish" aria-expanded={more} onClick={() => setMore(!more)}>{offer.ready ? 'Paint more' : 'How it was painted'}</button>}
+      {p && !job && !barred && !more ? null : offer.ready && !barred ? <>
         <label className="field">Style<select value={style} disabled={!!job} onChange={(e) => setStyle(e.target.value as Style)}>{Object.entries(STYLES).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</select></label>
         <label className="field words">In your words<input type="text" value={words} maxLength={200} disabled={!!job} placeholder="for example: children's ward, soft colours" onChange={(e) => setWords(e.target.value)} /></label>
         {job ? <button type="button" onClick={stop}>Stop</button> : <>
-          <button type="button" disabled={!here} onClick={() => paint([here!])}>{p ? 'Paint this room again' : 'Paint this room'}</button>
-          {floor.some((s) => s !== here) && <button type="button" title="One room after another, those that are painted in this style already left out. Stop it whenever you like: what is done stays." onClick={() => paint(floor.sort((x, y) => +(y === here) - +(x === here)))}>Paint the whole floor</button>}
+          <button type="button" disabled={!here} onClick={() => go([here!])}>{p ? 'Paint this room again' : 'Paint this room'}</button>
+          {floor.some((s) => s !== here) && <button type="button" title="One room after another, those that are painted in this style already left out. Stop it whenever you like: what is done stays." onClick={() => go(floor.sort((x, y) => +(y === here) - +(x === here)))}>Paint the whole floor</button>}
         </>}
         <p role="status">{job ? `Painting ${job.room}: picture ${job.done + 1} of ${job.of}${job.again ? ', again, because something in it was not as in the drawing' : ''}${job.rooms > 1 ? `, and ${job.rooms - 1} more ${job.rooms === 2 ? 'room' : 'rooms'}` : ''}. You can walk on meanwhile.`
           : !here ? 'Go into a room to have it painted.'
             : p ? p.ahead ? `This room came painted: the app did it beforehand, on an ordinary computer. ${how} ${next}` : p.plain ? next : `${called(here.room)} is painted: ${how} ${next}`
                 : `${pictures} pictures, ${minutes(pictures * each)}${offer.here ? ', on this computer. Nothing is sent anywhere.' : `, up to $${(pictures * offer.dollars).toFixed(2)} on the rented graphics card.`}`}</p>
-      </> : <p>{barred ? 'This drawing must not leave this computer, and the painter that is set up is a rented graphics card. One on this computer may do it: the README says how to start it, under "A realistic look".' : STATIC ? `${p ? `The app painted this room beforehand, on an ordinary computer. ${how} ${next} ` : ''}New rooms are painted by the app on your own computer; this public copy has nothing to paint with.` : 'No painter is set up yet. The README says how to start one on this computer, under "A realistic look".'}</p>}
+      </> : barred ? <p>This drawing must not leave this computer, and the painter that is set up is a rented graphics card. One on this computer may do it: the README says how to start it, under &quot;A realistic look&quot;.</p>
+        : <p>{p && `${p.ahead ? 'The app painted this room beforehand, on an ordinary computer. ' : ''}${how} ${next} `}{STATIC ? 'New rooms are painted by the app on your own computer; this public copy has nothing to paint with.' : 'No painter is set up yet. The README says how to start one on this computer, under "A realistic look".'}</p>}
       {wrong && <p role="alert">{wrong}</p>}
     </div>
   );

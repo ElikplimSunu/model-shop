@@ -207,7 +207,7 @@ export function Pad({ wayRef, place, still }: { wayRef: RefObject<Way>; place: P
 export function Rooms({ b, all, wayRef, onGo, more = [], onMore }: { b: Building; all: Stand[]; wayRef: RefObject<Way>; onGo: (s: Stand) => void; more?: { id: number; name: string }[]; onMore?: (id: number) => void }) {
   const here = useHere(wayRef, (s) => roomAt(all, s));
   return (
-    <label className="field">Stand in
+    <label className="field"><span>Stand in</span>
       <select key={all.map((s) => called(s.room)).join('|')} value={here ? all.indexOf(here) : ''} onChange={(e) => { const v = e.target.value; if (v.startsWith('c')) onMore?.(Number(v.slice(1))); else onGo(all[Number(v)]); e.target.blur(); }}>
         {!here && <option value="" disabled>no room</option>}
         {b.levels.map((lv, l) => <optgroup key={l} label={lv.name}>{all.map((s, i) => s.level === l && <option key={i} value={i}>{called(s.room)}</option>)}</optgroup>).reverse()}
