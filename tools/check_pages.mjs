@@ -204,11 +204,17 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
 const numbers = (p) => p.getByRole('textbox', { name: 'The building as numbers' });
 const drawn = (p) => p.waitForFunction(() => { const c = document.querySelector('.view canvas'); return c && c.width > 300; });
 
+/** Waits until that many seconds are filmed. A picture can take a second on a slow computer, so what counts is that the film goes on: each second of it has its own time. */
+const filmed = async (said, seconds) => { for (let s = 1; s <= seconds; s++) await said.getByText(new RegExp(`^Filming[a-z ]*: 0:(0[${s}-9]|[1-5]\\d)`)).waitFor(); };
+
 /** Has a film made, opens it as whoever gets it would, and looks at a few pictures of it. */
 async function filmOf(p, what, stop) { // `stop`: from which second on one has seen enough; a quick browser may be past it before anybody looks
   const panel = p.getByRole('group', { name: 'Film' }), said = panel.getByRole('status');
   await panel.getByRole('combobox').selectOption({ label: what });
-  const [d] = await Promise.all([p.waitForEvent('download'), (async () => { await panel.getByRole('button', { name: 'Start filming' }).click(); await said.getByText(/^Filming: 0:0\d of \d:\d\d\. The view walks by itself; leave this page open\.$/).waitFor(); if (stop) { await said.getByText(new RegExp(`^Filming: 0:(0[${stop}-9]|[1-5]\\d) of`)).waitFor({ timeout: 90_000 }); await panel.getByRole('button', { name: 'Stop here and save' }).click(); } })()]);
+  const start = () => panel.getByRole('button', { name: 'Start filming' }).click(), saved = (press) => Promise.all([p.waitForEvent('download'), press()]).then(([d]) => d);
+  let d;
+  if (stop) { await start(); await said.getByText(/^Filming: 0:0\d of \d:\d\d\. The view walks by itself; leave this page open\.$/).waitFor(); await filmed(said, stop); d = await saved(() => panel.getByRole('button', { name: 'Stop here and save' }).click()); }
+  else d = await saved(start);
   await said.getByText(/^The film is saved: /).waitFor();
   const [, min, sec] = (await said.textContent()).match(/(\d+):(\d\d) long/), file = await d.path();
   const long = await p.evaluate(async (file) => { // the browser that made it plays it
@@ -520,13 +526,14 @@ const checks = [
     const film = await filmOf(p, 'This room', size === 'desktop' && 3);
     assert.match(film.name, /^[a-z0-9-]+-208-wc\.mp4$/);
     assert.ok(film.wide % 2 === 0 && film.high % 2 === 0 && film.high > 200, `${film.wide} by ${film.high}`);
-    assert.ok(size === 'desktop' ? film.said === 3 : film.said > 5 && film.said < 20, `${film.said} seconds`); assert.ok(film.long >= film.said && film.long < film.said + 1, `${film.long} seconds in the file, ${film.said} on the page`); assert.ok(Math.abs(film.plays - film.long) < 0.1 && film.rising, `the browser plays ${film.plays} seconds of ${film.long}`);
+    assert.ok(size === 'desktop' ? film.said >= 3 && film.said < 8 : film.said > 5 && film.said < 20, `${film.said} seconds`); assert.ok(film.long >= film.said && film.long < film.said + 1, `${film.long} seconds in the file, ${film.said} on the page`); assert.ok(Math.abs(film.plays - film.long) < 0.1 && film.rising, `the browser plays ${film.plays} seconds of ${film.long}`);
     assert.ok(Math.abs(film.pictures - film.long * 30) < 2, `however slow the computer, 30 pictures a second: ${film.pictures} in ${film.long} seconds`);
     assert.ok(film.changed > 4, `the picture changes: ${film.changed}`); assert.ok(film.dark > 0.3, `the room's name is in the picture: ${film.dark}`); assert.equal(film.yellow, 0, 'nothing in it is called imagined');
     if (size === 'phone') return;
     // one's own walk, until one stops
     await p.getByRole('group', { name: 'Film' }).getByRole('combobox').selectOption({ label: 'My own walk, until I stop' });
-    const [own] = await Promise.all([p.waitForEvent('download'), (async () => { await button('Start filming').click(); await p.getByText(/^Filming your walk: 0:02/).waitFor(); await button('Stop and save').click(); })()]);
+    await button('Start filming').click(); await filmed(p, 2);
+    const [own] = await Promise.all([p.waitForEvent('download'), button('Stop and save').click()]);
     assert.match(own.suggestedFilename(), /-walk\.mp4$/); await p.getByText(/^The film is saved: 0:0\d long, /).waitFor();
   }, { size, still: size === 'phone' })),
   ...['desktop', 'phone'].map((size) => () => check(`a room is painted like a photograph, keeps its walls, is walked in, and is plain again when one likes, ${size}`, async (p, { button, tidy }) => {
