@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { forget, tab, type Open, type Shown } from '../tab';
 import { TitleBlock } from '../components/Sheet';
 import BuildingViewer, { type Hands } from '../components/BuildingViewer';
@@ -245,7 +246,7 @@ export default function Buildings() {
           without={without} schema={schema} codes={codes} stays={kept} comparing={found && { changes: found.changes, on: change === null ? undefined : found.changes[change], ...(scan && real && typeof real === 'object' && { dots: real.dots, level: scan.level }) }}
           rule={rule} plan={floor} setPlan={(n) => { setPlan(n); if (n !== picked?.level) setPicked(null); }} picked={picked} setPicked={(p) => { setPicked(p); if (p) setPart(null); }}
           onChange={(b) => { if (checks) fix(b); else { setPast((p) => [...p, { text, good }]); edit(pretty(b)); } }} undo={past.length ? undoFix : null}
-          onFiles={() => { setSide('files'); requestAnimationFrame(() => document.getElementById('tab-files')?.scrollIntoView({ block: 'center' })); }}
+          onFiles={() => { flushSync(() => setSide('files')); document.getElementById('tab-files')?.scrollIntoView({ block: 'center' }); }} // at once: a page that moves a moment later moves under the finger
           reading={!checks ? null : {
             src: (n) => (own ? own.sheets[n] : sampled ? `${folder}/sheet-${n}.jpg` : `/api/read-drawing?id=${job}&file=sheet-${n}.jpg`),
             onSheet, setOnSheet, part: exists(good, part) ? part : null, setPart: (p) => { setPart(p); if (p) setPicked(null); }, onEdit: fix, undo: past.length ? undoFix : null,

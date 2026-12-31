@@ -27,7 +27,7 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30 # the checks take 5 to 14, but a slow mirror once took 12 for the browser's libraries
     strategy:
       fail-fast: false
       matrix: # the copy for static hosting and the full app, in Chrome and Edge's engine, Firefox's and Safari's

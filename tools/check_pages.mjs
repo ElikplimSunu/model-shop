@@ -984,7 +984,12 @@ const checks = [
     await sample();
     await p.locator('.menu > summary').click();
     await tidy('the files one can have', '.menu');
-    await button('What goes into them, room outlines and handover').click();
+    const late = await button('What goes into them, room outlines and handover').evaluate((b) => { // the page goes there at once: were it to move later, it would move under a finger, and what is pressed next would be missed
+      const top = () => document.getElementById('tab-files').getBoundingClientRect().top;
+      const was = top(); b.click(); const at = top();
+      return new Promise((ok) => setTimeout(() => ok({ was, at, later: top() }), 1000));
+    });
+    assert.ok(late.at < late.was && late.later === late.at, `where the tab is before, at once and later: ${JSON.stringify(late)}`);
     await p.getByRole('tab', { name: 'Files', selected: true }).waitFor();
     await p.getByText('Codes and handover').click();
     await p.getByRole('combobox', { name: 'Codes from' }).selectOption('uniclass');
