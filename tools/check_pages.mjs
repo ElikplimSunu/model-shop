@@ -205,10 +205,10 @@ const numbers = (p) => p.getByRole('textbox', { name: 'The building as numbers' 
 const drawn = (p) => p.waitForFunction(() => { const c = document.querySelector('.view canvas'); return c && c.width > 300; });
 
 /** Has a film made, opens it as whoever gets it would, and looks at a few pictures of it. */
-async function filmOf(p, what, stop) { // `stop`: at which second one has seen enough
+async function filmOf(p, what, stop) { // `stop`: from which second on one has seen enough; a quick browser may be past it before anybody looks
   const panel = p.getByRole('group', { name: 'Film' }), said = panel.getByRole('status');
   await panel.getByRole('combobox').selectOption({ label: what });
-  const [d] = await Promise.all([p.waitForEvent('download'), (async () => { await panel.getByRole('button', { name: 'Start filming' }).click(); await said.getByText(/^Filming: 0:0\d of \d:\d\d\. The view walks by itself; leave this page open\.$/).waitFor(); if (stop) { await said.getByText(`Filming: 0:0${stop} of`).waitFor({ timeout: 90_000 }); await panel.getByRole('button', { name: 'Stop here and save' }).click(); } })()]);
+  const [d] = await Promise.all([p.waitForEvent('download'), (async () => { await panel.getByRole('button', { name: 'Start filming' }).click(); await said.getByText(/^Filming: 0:0\d of \d:\d\d\. The view walks by itself; leave this page open\.$/).waitFor(); if (stop) { await said.getByText(new RegExp(`^Filming: 0:(0[${stop}-9]|[1-5]\\d) of`)).waitFor({ timeout: 90_000 }); await panel.getByRole('button', { name: 'Stop here and save' }).click(); } })()]);
   await said.getByText(/^The film is saved: /).waitFor();
   const [, min, sec] = (await said.textContent()).match(/(\d+):(\d\d) long/), file = await d.path();
   const long = await p.evaluate(async (file) => { // the browser that made it plays it
