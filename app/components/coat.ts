@@ -119,7 +119,7 @@ const HERE = 'uniform sampler2D plan, map; uniform vec4 where; varying vec2 on; 
 const WORN = `${HERE}gl_FragColor = texture2D(map, on); if (gl_FragColor.a < 0.004) discard; }`;
 const LIT = `${HERE}gl_FragColor = vec4(exp(texture2D(map, clamp(on, cells.xy, cells.zw)).rgb) * 0.5, 1.0); }`; // what is there already, times twice this
 
-export type Coat = { coat: THREE.Object3D; /** Kept, but not seen, while somebody looks at the plain rooms. */ show: (on: boolean) => void; dispose: () => void };
+export type Coat = { coat: THREE.Object3D; /** What it takes of the graphics card's memory, about. */ bytes: number; /** Kept, but not seen, while somebody looks at the plain rooms. */ show: (on: boolean) => void; dispose: () => void };
 /** What reads the pictures on to the sheet, one at a time, and what puts them together. Kept from room to room: making them ready for the graphics card takes as long as using them. */
 let tools: Record<'bake' | 'add' | 'done', THREE.ShaderMaterial> | null = null;
 const toolsOf = () => (tools ??= (() => {
@@ -240,5 +240,6 @@ export async function coatOf(job: Job): Promise<Coat | null> {
   wear(idx.light, lift, -2, 1, twice); wear(idx.solid, whole.texture, -1, 2, { fragmentShader: WORN, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
   wear(idx.glass, lift, 8, 3, twice); // after the glass itself, and what is seen through it
   coat.name = 'Imagined look';
-  return { coat, show: (on) => { coat.visible = on; }, dispose: () => { geo.dispose(); whole.dispose(); lift.dispose(); plan.map.dispose(); for (const m of coat.children as THREE.Mesh[]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } } };
+  const { width } = whole, side = lift.image.width as number;
+  return { coat, bytes: (width * width * 4 * 4) / 3 + side * side * 8, show: (on) => { coat.visible = on; }, dispose: () => { geo.dispose(); whole.dispose(); lift.dispose(); plan.map.dispose(); for (const m of coat.children as THREE.Mesh[]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } } };
 }
