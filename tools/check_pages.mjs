@@ -238,7 +238,7 @@ const looks = Object.keys(SIZES).flatMap((size) => ['light', 'dark'].map((colorS
   }
   await p.goto(`${at}/buildings/`);
   await sample();
-  assert.ok(await p.locator('.view').evaluate((v) => { const r = v.getBoundingClientRect(); return r.top < innerHeight / 2 && r.bottom > innerHeight / 2; }), 'the view is on the screen after a building is chosen');
+  await p.waitForFunction(() => { const r = document.querySelector('.view').getBoundingClientRect(); return r.top < innerHeight / 2 && r.bottom > innerHeight / 2; }, null, { timeout: 5000 }).catch(() => assert.fail('the view does not come on to the screen after a building is chosen')); // it glides there
   await button('Plan').click();
   await p.locator('.plan [data-room]').first().waitFor();
   await tidy('the plan');
