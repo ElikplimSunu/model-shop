@@ -333,6 +333,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .crops i { position: absolute; width: 14px; height: 14px; border: 0 solid var(--ink-2); }
 .crops i:nth-child(1) { top: 0; left: 0; border-width: 1px 0 0 1px; } .crops i:nth-child(2) { top: 0; right: 0; border-width: 1px 1px 0 0; }
 .crops i:nth-child(3) { bottom: 0; left: 0; border-width: 0 0 1px 1px; } .crops i:nth-child(4) { bottom: 0; right: 0; border-width: 0 1px 1px 0; }
+.stage:has(> .aim, > .map) > .crops .label { top: 0; left: 0; padding: 5px 10px; background: var(--sheet); } .stage:has(> .aim, > .map) > .crops i:first-child { display: none; } /* over a picture it needs a ground of its own */
 .stage > .plan { inset: 40px 0 0; } /* under the name of the sheet */
 .stage:has(.scalebar) > .crops i:nth-child(3) { display: none; } /* the scale is there */
 .crops .label { position: absolute; top: 5px; left: 22px; margin: 0; }

@@ -674,6 +674,7 @@ const checks = [
     await button('Walk').click(); await p.locator('.view canvas[data-spot]').waitFor();
     assert.deepEqual(asked, [], 'whoever does not ask for painted rooms loads none');
     await button('Walk through the finished clinic').click();
+    await label.getByText('The imagined look is coming.').waitFor(); // it takes a moment to be laid on, and the label does not say that it is seen before it is
     await label.getByText('Imagined look.').waitFor();
     await p.locator('.view canvas[data-painted]:not([data-painted="0"])').waitFor();
     const panel = p.getByRole('group', { name: 'Imagined look' }), room = rooms.find((r) => r.room === 'G01 Waiting room'), spot = async () => (await view.getAttribute('data-spot')).split(',').map(Number), near = async (at) => { const [x, y] = await spot(); return Math.hypot(x - at[0], y - at[1]) < 0.05; };
