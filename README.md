@@ -618,7 +618,15 @@ node <agentify-website skill folder>/scripts/build_network.mjs public/model_shop
 
 The skill folder is `skills/agentify-website` in a clone of the agentic-web repository. The build also writes `public/agent-mcp.json`, `public/.well-known/`, and `action-bridge.html` and `agent-manifest.json` in `public/bridge/`; do not edit those by hand.
 
-**A small model can do it.** On 2 January 2027 the sentence above was given to Qwen3-VL-4B, a free model of 4 billion parameters, squeezed to 4 bits and run on four processor cores with no graphics card. When it had to say where each room goes, it laid them on top of each other. Now that it only names them, it drew the flat and led the way to the kitchen. It had left out the second bedroom, which is why the page counts the rooms that were asked for: told that one was missing, it put it in. That is one try with the finished rules. Of four tries while they were being made, two did it with a bedroom too few, one ended in an error and one never stopped writing. Each answer took it one to three minutes, and the chat gives up after 90 seconds, so for everyday use take a model that is quicker.
+**A small free model can do it, on an ordinary computer.** On 2 January 2027 IBM's Granite 4.0 H Tiny (Apache 2.0, a 4.2 GB file) was run with [llama.cpp](https://github.com/ggml-org/llama.cpp) on four processor cores, with no graphics card, and given six sentences: the flat above, an office for six, a house with two storeys, a clinic, a bungalow with a garage and a school with four classrooms. It drew all six on the first try, each with every room that was asked for. An answer took about half a minute, and the very first one a minute and a half, because the model reads its instructions once. To try it:
+
+```bash
+llama-server -hf ibm-granite/granite-4.0-h-tiny-GGUF:Q4_K_M --alias granite --jinja --temp 0 -c 16384 --port 8095
+```
+
+Then open **⚙ AI model settings**, **Advanced settings**, and enter the address `http://127.0.0.1:8095/v1`, the model `granite` and any word as the key. `--temp 0` matters: with the usual setting the same model sometimes put floors on top that nobody had asked for.
+
+What makes it work is that the model only names rooms and sizes, and the page does the rest. It finds a place for every room. It counts the rooms and floors that were asked for and sends the plan back when one is missing or too many. It opens the kitchen to the living room when that was said. And when the same sentence ends with "take me to the kitchen", it leads the way by itself, because small models like to say that they did so and don't. What it can't do yet: a bathroom that belongs to one bedroom gets its door in the hall, unless the model names that door.
 
 ### From another website's assistant
 

@@ -116,6 +116,8 @@ test('rooms in words become the building on screen, which says so, can be drawn 
   expect(screen.getAllByText('Drawn by the assistant from your words · check it').length).toBeGreaterThan(0);
   expect(page().getState()).toMatchObject({ name: 'Cabin', drawn_from: ask, sample: null, read_from_a_drawing: false });
   expect(page().drawRooms({ ...ask, floors: [{ rooms: [room('Living room', 0, 5), room('Bedroom', 4, 3)] }] })).toEqual({ ok: false, reason: 'Nothing changed. Ground floor: Bedroom and Living room are in the same place, by 1 m along x and 4 m along y.' });
+  expect(run('drawRooms', { ...ask, asked: 'A cabin with one bedroom, and take me to the bedroom' })).toMatchObject({ shown: 'from inside, on foot, with arrows on the floor to Bedroom', taken_to: { to: 'Bedroom', metres: 7 } });
+  run('undo');
   run('changeNumbers', [{ at: 'levels.0.height', to: 3 }]);
   expect(page().getState()).not.toHaveProperty('drawn_from'); // drawn again from the words, it would lose that
   run('undo');

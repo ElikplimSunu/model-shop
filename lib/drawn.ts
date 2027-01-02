@@ -3,7 +3,7 @@
 import { area, outlineOf, pointOn, problems, wallsOf, type Building, type Fixture, type Level, type Opening, type Point } from './building.ts';
 import { floorsOf } from './edit.ts';
 import { add, boxesOf, CATALOG, placeFor, stands } from './furnish.ts';
-import { cutOff } from './find.ts';
+import { called, cutOff, roomsNamed } from './find.ts';
 import { laid } from './layout.ts';
 import { holds, roomsOf, type Room } from './rooms.ts';
 import { free, placeOf, putIn, stands as standsIn, type Box, type Place, type Spot } from './walk.ts';
@@ -267,11 +267,34 @@ const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eig
 const SORTS: [string, RegExp][] = [['bed ?rooms?', /bed/i], ['bath ?rooms?', /bath|shower|toilet|\bwc\b|en-?suite|wash/i], ['toilets?|wcs?', /toilet|\bwc\b|rest ?room|wash ?room|bath/i], ['kitchens?', /kitchen/i], ['offices?', /office/i], ['meeting rooms?', /meeting|conference/i], ['living rooms?', /living|lounge|sitting/i], ['class ?rooms?', /class/i], ['stud(?:y|ies)', /study/i], ['stores?|store ?rooms?', /stor/i]];
 /** Rooms that were asked for by number and are not all there. */
 function forgotten({ asked = '', floors }: Plan): string[] {
-  const names = floors.flatMap((f) => f.rooms.map((r) => r.name));
-  return SORTS.flatMap(([sort, is]) => {
+  const names = floors.flatMap((f) => f.rooms.map((r) => r.name)), tall = storeys(asked), high = tall && tall !== floors.length ? [`They asked for ${tall === 1 ? 'one floor' : `${tall} floors`}, and there ${floors.length === 1 ? 'is one' : `are ${floors.length}`}. Send all of it again with ${tall === 1 ? 'every room on that one' : 'that many'}.`] : [];
+  return high.length ? high : SORTS.flatMap(([sort, is]) => {
     const all = [...asked.matchAll(new RegExp(`\\b(\\d{1,2}|${COUNT.slice(1).join('|')})[ -]+(?:(?:big|small|large|double|single|private|more)[ -]+)?(${sort})\\b`, 'gi'))].map((m) => ({ said: `${m[1]} ${m[2]}`, n: Number(m[1]) || COUNT.indexOf(m[1].toLowerCase()) })), most = all.sort((p, q) => q.n - p.n)[0], has = names.filter((n) => is.test(n)).length;
     return most && has < most.n ? [`They asked for ${most.said}, and there ${has === 1 ? 'is' : 'are'} ${has}. Send all of it again, each room an entry of its own.`] : [];
   });
+}
+
+/** "A kitchen open to the living room": with the opening, also when the model forgot to send it. */
+function opened({ asked = '', floors }: Plan): Plan['floors'] {
+  const said = [...asked.matchAll(/\b([a-z]+)(?: room| area)?,? (?:(?:that|which) )?(?:is |are )?open(?:s|ing)? (?:on)?(?:in)?to (?:the |a |an )?([a-z]+)/gi)];
+  return floors.map((f) => {
+    const of = (word: string) => f.rooms.find((r) => r.name.toLowerCase().includes(word.toLowerCase()))?.name, has = (a: string, b: string) => f.doors?.some((d) => [d.from, d.to].every((n) => [a, b].some((x) => x.toLowerCase() === n.trim().toLowerCase())));
+    const more = said.flatMap(([, p, q]) => { const [from, to] = [of(p), of(q)]; return from && to && from !== to && !has(from, to) ? [{ from, to, open: true }] : []; });
+    return more.length ? { ...f, doors: [...(f.doors ?? []), ...more] } : f;
+  });
+}
+
+/** How many floors somebody asked for, if they said so: a flat has one. */
+function storeys(asked: string): number | undefined {
+  const said = asked.match(new RegExp(`\\b(\\d|${COUNT.slice(1).join('|')}|single)[ -](?:storey(?:ed|s)?|stor(?:y|ied|ies)|floors?|levels?)\\b`, 'i'))?.[1].toLowerCase(), flat = /\b(?:flat(?! roof)|apartment|bungalow|cabin|studio)\b/i.test(asked);
+  if (said) return flat ? undefined : said === 'single' ? 1 : Number(said) || COUNT.indexOf(said); // "make the two-storey house a flat", "a flat on two floors": either may be meant
+  return flat && !/\b(?:flats|apartments|block|loft|upstairs|duplex|maisonette|attic|basement|cellar|mezzanine|floors|storeys|stories)\b/i.test(asked) ? 1 : undefined;
+}
+
+/** "... and take me to the kitchen": that room, for a model that stops once the building stands, and may even say that it went there. */
+export function goingTo(asked: string | undefined, b: Building): string | undefined {
+  const to = asked?.match(/\b(?:take|lead|bring|guide|walk|show) (?:(?:me|us) )?(?:the way |how to get |around )?(?:in)?to (?:the |a |my |our )?([^.,;:!?]+)/i)?.[1].split(/ (?:and|then) /i)[0].trim(), room = to && roomsNamed(b, to).fits[0];
+  return room ? called(room.room) : undefined;
 }
 
 /** The building that these rooms make, or everything that is wrong with them. `notes`: what was assumed, and what could not be had. */
@@ -281,8 +304,7 @@ export function drawn(plan: Plan): { b?: Building; issues: string[]; notes: stri
   for (const [i, f] of plan.floors.entries()) for (const r of f.rooms) if (![r.x ?? 0, r.y ?? 0, r.width, r.depth].every(Number.isFinite) || r.width < 0.8 || r.depth < 0.8 || r.width > 200 || r.depth > 200) issues.push(`${titled(f, i)}: ${r.name} needs a width and a depth of 0.8 m or more.`);
   issues.push(...forgotten(plan));
   if (issues.length) return { issues, notes };
-  const { floors: all, issue } = laid(plan.floors, notes);
-  if (issue) return { issues: [issue], notes };
+  const { floors: all } = laid(opened(plan), notes);
   const asked = all.flatMap((f) => f.rooms.map((r) => ({ r })));
   const sx = together(asked.flatMap(({ r }) => [r.x, mm(r.x + r.width)])), sy = together(asked.flatMap(({ r }) => [r.y, mm(r.y + r.depth)])); // one grid for all floors, so that walls stand on walls
   const [xs, ys] = [asked.flatMap(({ r }) => [sx(r.x), sx(mm(r.x + r.width))]), asked.flatMap(({ r }) => [sy(r.y), sy(mm(r.y + r.depth))])].map((all) => [...new Set(all)].sort((a, z) => a - z));

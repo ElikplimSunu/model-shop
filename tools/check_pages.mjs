@@ -1390,7 +1390,7 @@ const checks = [
       { tool: ['website_draw_rooms', flat(2)] }, { tool: ['website_draw_rooms', flat(3)] }, { text: 'Drawn.' }, // the first leaves a place beside the kitchen empty, which is no fault: the hall is longer than the two
       { tool: ['website_take_to', { place: 'Kitchen' }] }, { text: 'Follow the arrows.' },
       { tool: ['website_undo', {}] }, { text: 'The other one is back.' },
-      { tool: ['website_draw_rooms', { asked: 'An office for six', name: 'Small office', floors: [{ rooms: [{ name: 'Office', width: 5, depth: 4 }, { name: 'Meeting room', width: 4, depth: 4 }, { name: 'Kitchen', width: 3, depth: 3 }, { name: 'Toilet', width: 1.6, depth: 2 }, { name: 'Store', width: 2, depth: 3 }] }] }] }, { text: 'Drawn.' },
+      { tool: ['website_draw_rooms', { asked: 'An office for six, and show me the way to the store', name: 'Small office', floors: [{ rooms: [{ name: 'Office', width: 5, depth: 4 }, { name: 'Meeting room', width: 4, depth: 4 }, { name: 'Kitchen', width: 3, depth: 3 }, { name: 'Toilet', width: 1.6, depth: 2 }, { name: 'Store', width: 2, depth: 3 }] }] }] }, { text: 'Drawn.' },
     ]);
     assert.equal(await ask('A flat for two with an open kitchen', 0), 'On the page: drew Flat for two, 5 rooms, then drew Flat for two, 5 rooms.');
     await p.getByRole('heading', { name: 'Flat for two' }).waitFor();
@@ -1405,8 +1405,10 @@ const checks = [
     await button('3D').click();
     assert.equal(await ask('Undo that', 2), 'On the page: undid the last change.');
     assert.equal(await p.getByText('What was assumed').count(), 0);
-    assert.equal(await ask('An office for six', 3), 'On the page: drew Small office, 5 rooms.'); // only which rooms and how large: their places are found
+    assert.equal(await ask('An office for six, and show me the way to the store', 3), 'On the page: drew Small office, 5 rooms, and showed the way to Store.'); // only which rooms and how large: their places are found, and the page leads the way by itself
     await p.locator('.assistant > summary').click();
+    await p.getByText(/^(Hall|Office), Ground floor/).first().waitFor();
+    await button('3D').click();
     await p.getByText('What was assumed').click();
     await p.getByText('Added to lead to the other rooms: a hall.').waitFor();
   }),

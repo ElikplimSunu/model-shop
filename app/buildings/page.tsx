@@ -22,7 +22,7 @@ import { readCodes, type Codes } from '@/lib/codes';
 import { asBuilt, takeOver } from '@/lib/as-built';
 import { compare, type Change, type Comparison } from '@/lib/compare';
 import { change as withChanges, checks as toLookAt, describe, levelFacts, PRIVATE, progress, read, type Reading } from '@/lib/agent';
-import { drawn as drawRooms, type Plan } from '@/lib/drawn';
+import { drawn as drawRooms, goingTo, type Plan } from '@/lib/drawn';
 import { exists, type Part } from '@/lib/edit';
 import { furnish } from '@/lib/furnish';
 import { EXTRAS, KINDS, type Extra, type Kind } from '@/lib/ifc';
@@ -203,9 +203,12 @@ export default function Buildings() {
           tab.undo.push(now.current);
           const text = pretty(b);
           tell({ text, ask, notes });
-          set({ pick: -1, view: `said-${tab.undo.length}-${b.name}`, text, good: b, roof: false, hidden: 0 }); // open from above: the rooms are what was asked for
-          setPlan(null); setPicked(null); setPart(null);
-          return { ok: true, name: b.name, floors: levelFacts(b), assumed: notes, shown: 'in 3D, with the roof off' };
+          flushSync(() => { // at once: the way is asked of the 3D view of the new building
+            set({ pick: -1, view: `said-${tab.undo.length}-${b.name}`, text, good: b, roof: false, hidden: 0 }); // open from above: the rooms are what was asked for
+            setPlan(null); setPicked(null); setPart(null);
+          });
+          const to = goingTo(asked, b), way = to ? hands.current?.walkTo(to) : undefined;
+          return { ok: true, name: b.name, floors: levelFacts(b), assumed: notes, ...(way?.ok ? { shown: `from inside, on foot, with arrows on the floor to ${way.to}`, taken_to: { to: way.to, floor: way.floor, metres: way.metres } } : { shown: 'in 3D, with the roof off' }) };
         },
         setBuilding: (json: string) => take(read(json)),
         changeNumbers: (changes: { at: string; to: number }[]) => (now.current.view.startsWith('drawing-lines-') ? state() : take(withChanges(now.current.good, changes))), // a refusal would tell what is in it

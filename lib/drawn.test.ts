@@ -1,7 +1,7 @@
 // Rooms in words make a building that stands, has the sizes that were asked for, and can be walked through. No browser needed.
 import { expect, it } from 'vitest';
 import { problems, type Building } from './building';
-import { drawn, type Asked, type Plan } from './drawn';
+import { drawn, goingTo, type Asked, type Plan } from './drawn';
 import { inventory } from './furnish';
 import { wayTo } from './find';
 import { roomsOf } from './rooms';
@@ -92,4 +92,17 @@ it('makes a building that can be walked through out of any rooms that fit togeth
     expect(roomsOf(b!, b!.levels[0]), said).toHaveLength(rooms.length);
     expect(cutOff(b!), said).toEqual([]);
   }
+});
+
+it('knows which room somebody wanted to be taken to', () => {
+  const b = drawn({ name: 'Flat', floors: [{ rooms: [{ name: 'Kitchen', width: 3, depth: 4 }, { name: 'Living room', width: 5, depth: 4 }] }] }).b!;
+  for (const asked of ['Draw a flat, and take me to the kitchen.', 'A flat. Show me the way to the kitchen and then stop', 'Draw it, then lead us into the Kitchen!']) expect(goingTo(asked, b), asked).toBe('Kitchen');
+  for (const asked of [undefined, 'Draw a flat with a kitchen open to the living room.', 'Draw a flat and take me to the moon.']) expect(goingTo(asked, b), asked).toBeUndefined();
+});
+
+it('counts the floors that were asked for, and a flat has one', () => {
+  const rooms = (...names: string[]) => ({ rooms: names.map((name) => ({ name, width: 4, depth: 4 })) }), of = (asked: string, n: number) => drawn({ asked, name: 'Home', floors: Array.from({ length: n }, () => rooms('Living room', 'Bedroom')) }).issues;
+  expect(of('Draw a flat with a bedroom.', 4)).toEqual(['They asked for one floor, and there are 4. Send all of it again with every room on that one.']);
+  expect(of('A two-storey house', 1)).toEqual(['They asked for 2 floors, and there is one. Send all of it again with that many.']);
+  for (const [asked, n] of [['A flat', 1], ['A house with a flat roof', 2], ['A flat on two floors', 2], ['A house', 2], ['A bungalow with a loft room', 2], ['A three-story office', 3]] as const) expect(of(asked, n), asked).toEqual([]);
 });

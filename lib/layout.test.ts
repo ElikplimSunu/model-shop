@@ -27,7 +27,7 @@ it('needs no hall for a room or three, and keeps to the places that were given',
   const r = make({ rooms: [R('Bedroom', 3, 4), R('Bathroom', 2, 4), R('Living room', 5, 4)] });
   expect(areas(r)).toEqual({ Bedroom: 12, 'Living room': 20, Bathroom: 8 });
   expect(roomsOf(r.b!, r.b!.levels[0]).sort((p, q) => p.at[0] - q.at[0])[1].name).toBe('Living room'); // between the other two
-  expect(make({ rooms: [{ ...R('One', 3, 4), x: 0, y: 0 }, R('Two', 2, 4)] }).issues).toEqual(['Give every room an x and a y, or none of them: then they are laid out on both sides of a hall.']);
+  expect(make({ rooms: [{ ...R('One', 3, 4), x: 0, y: 0 }, R('Two', 2, 4)] })).toMatchObject({ issues: [], notes: expect.arrayContaining(['Only some of the rooms came with a place. So all were laid out on both sides of a hall.']) });
 });
 
 it('counts the rooms that were asked for, and says which are missing', () => {
@@ -36,6 +36,25 @@ it('counts the rooms that were asked for, and says which are missing', () => {
   expect(ask('A flat with two bedrooms, a kitchen and 1 bathroom', [R('Main bedroom', 4, 4)])).toEqual([]);
   expect(ask('A small office for six people, with 3 meeting rooms')).toEqual(['They asked for 3 meeting rooms, and there are 0. Send all of it again, each room an entry of its own.']);
   expect(ask('Make the two-storey house a one bedroom flat with four desks')).toEqual([]);
+});
+
+it('lays a house out again when its upper floor would hang in the air', () => { // what a small model sent, word for word
+  const at = (name: string, width: number, depth: number, x: number, y: number) => ({ name, width, depth, x, y });
+  const down = [at('Living room', 5.5, 5.5, 0, 0), at('Kitchen', 4, 3, 5.5, 0), at('Toilet', 2.5, 2, 5.5, 3)], up = [at('Bedroom 1', 4, 4, 0, 6), at('Bedroom 2', 4, 4, 4, 6), at('Bedroom 3', 4, 4, 8, 6), at('Bathroom', 3.5, 3.5, 4, 10)];
+  const { b, issues, notes } = drawn({ name: 'House', floors: [{ rooms: down }, { rooms: up }] });
+  expect(issues).toEqual([]);
+  expect(notes.join(' ')).toMatch(/Floor 2 was put beside the floor under it, not on it/);
+  expect(b!.levels.map((lv) => lv.rooms!.map((r) => r.name).filter((n) => /hall|landing/i.test(n)))).toEqual([['Hall'], ['Landing']]);
+  expect(b!.levels[0].fixtures!.filter((f) => f.kind === 'stair')).toHaveLength(1);
+  expect(drawn({ name: 'House', floors: [{ rooms: down }, { rooms: [at('Bedroom', 5.5, 4, 0, 0)] }] }).notes.join(' ')).not.toMatch(/beside/);
+});
+
+it('opens the kitchen to the living room when that was said, sent along or not', () => {
+  const rooms = [R('Bedroom', 4, 4), R('Kitchen', 3, 4), R('Bathroom', 2, 2), R('Living room', 5, 4)], wide = (asked?: string, doors?: Plan['floors'][0]['doors']) => drawn({ asked, name: 'Flat', floors: [{ rooms, doors }] }).b!.levels[0].openings!.filter((o) => o.kind === 'door' && o.width > 1.5).length;
+  expect(wide()).toBe(0);
+  for (const asked of ['a kitchen open to the living room', 'The kitchen opens into the living room', 'A living room that is open to a kitchen']) expect(wide(asked), asked).toBe(1);
+  expect(wide('a kitchen open to the living room', [{ from: 'living room', to: 'Kitchen', open: true }])).toBe(1);
+  expect(wide('a kitchen open to the garden, and open to ideas')).toBe(0);
 });
 
 it('puts one floor on the other, with the stairs in the hall', () => {

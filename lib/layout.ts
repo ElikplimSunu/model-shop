@@ -52,11 +52,24 @@ function sides(rooms: Wanted[], links: [string, string][]): [Wanted[], Wanted[]]
   return [rooms.filter((r) => best.has(r)), rooms.filter((r) => !best.has(r))];
 }
 
-/** The same floors with a place for every room. Those that have one already stay as they are. */
-export function laid(floors: Floor[], notes: string[]): { floors: (Omit<Floor, 'rooms'> & { rooms: Asked[] })[]; issue?: string } {
+/** How much of a floor stands on the one under it, 0 to 1. */
+function carried(over: Asked[], under: Asked[]): number {
+  const both = (a: Asked, b: Asked) => Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.depth, b.y + b.depth) - Math.max(a.y, b.y));
+  return over.reduce((s, a) => s + under.reduce((t, b) => t + both(a, b), 0), 0) / over.reduce((s, a) => s + a.width * a.depth, 0);
+}
+
+const bare = (floors: Floor[]): Floor[] => floors.map((f) => ({ ...f, rooms: f.rooms.map((r) => ({ ...r, x: undefined, y: undefined })) }));
+
+/** The same floors with a place for every room. Those that have one already stay as they are, unless a floor would hang in the air. */
+export function laid(floors: Floor[], notes: string[]): { floors: (Omit<Floor, 'rooms'> & { rooms: Asked[] })[] } {
   const all = floors.flatMap((f) => f.rooms), placed = all.filter((r) => r.x !== undefined && r.y !== undefined);
-  if (placed.length === all.length) return { floors: floors as (Omit<Floor, 'rooms'> & { rooms: Asked[] })[] };
-  if (placed.length) return { floors: [], issue: 'Give every room an x and a y, or none of them: then they are laid out on both sides of a hall.' };
+  if (placed.length === all.length) {
+    const air = floors.findIndex((f, i) => i > 0 && carried(f.rooms as Asked[], floors[i - 1].rooms as Asked[]) < 0.5);
+    if (air < 0) return { floors: floors as (Omit<Floor, 'rooms'> & { rooms: Asked[] })[] };
+    notes.push(`${floors[air].name?.trim() || `Floor ${air + 1}`} was put beside the floor under it, not on it. So all rooms were laid out again, on both sides of a hall.`);
+    return laid(bare(floors), notes);
+  }
+  if (placed.length) { notes.push('Only some of the rooms came with a place. So all were laid out on both sides of a hall.'); return laid(bare(floors), notes); }
   const changed: string[] = [], plans = floors.map((f, i) => {
     const stairs = f.rooms.filter((r) => /stair/i.test(r.name)), hall = f.rooms.find((r) => IS.hall.test(r.name) && !stairs.includes(r)), rest = f.rooms.filter((r) => r !== hall && !(stairs.includes(r) && floors.length > 1));
     const links = (f.doors ?? []).map((d): [string, string] => [low(d.from), low(d.to)]);
