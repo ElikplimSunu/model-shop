@@ -36,6 +36,12 @@ export const levelFacts = (b: Building) => b.levels.map((lv) => {
     rooms: roomsOf(b, lv).map((r) => ({ name: r.name, number: r.number, area_m2: +r.area.toFixed(1) })) };
 });
 
+/** What was drawn, in sentences to pass on. It stands last in the answer: a small model left to itself gives the sizes it asked for, not those the rooms got when they were fitted together, and speaks of a link without giving it. */
+export const answer = (b: Building, link: string) => `Drawn: ${b.name}. ${levelFacts(b).map((f) => `${f.name}, ${f.area_m2} m² with its walls: ${f.rooms.map((r) => `${r.name} ${r.area_m2} m²`).join(', ')}.`).join(' ')} It opens at ${link}`;
+
+/** How "building" is written, for whoever sends one back. It comes with the numbers and not with every question: it is long too. */
+const FORMAT = 'Metres throughout. Each level has name, height (floor to ceiling), outline (exterior wall centrelines, corner by corner), optional walls ([[x, y], [x, y], thickness?] inside walls) and openings ({wall, at, width, height, sill?, kind}: wall counts the outline sides from 0, then the inside walls; at is the distance along that wall; windows have a sill; a door may say how it opens with door (single, double, sliding, folding), hinge (start or end: the jamb nearer that end of the wall) and opens (left or right of the wall, looking from its start), left out when not known; tag is its mark on the drawing), and optional rooms ({name, number?, at: [x, y]}: a label at a point inside each room; the walls make the rooms, so when walls move, keep each label inside its room), and optional curves ({wall, bow}: a wall that is part of a circle, bow metres to the left of the straight line from its start to its end at its middle, negative to the right). An optional roof makes it pitched: {eaves, ridge, overhang?} in metres, eaves and ridge above the ground floor\'s floor, with one of along ("x" or "y": one ridge that way, a gable at each end), hip true (a slope from every wall) or wings true (a ridge and a gable for each wing); without it the roof is flat. Levels stack from the ground up.';
+
 const FIRST = 10; // how many parts to check are named; the rest are counted
 const ROOMS = 40; // so many rooms are listed at once; a larger building's are asked for floor by floor
 
@@ -61,7 +67,7 @@ export function describe(b: Building, view: { roof: boolean; floors: number }, p
     sample: page.sample,
     read_from_a_drawing: page.fromDrawing,
     numbers_box_problems: page.issues, // what is wrong with the visitor's own typing; the 3D view keeps the last version that worked
-    ...(ask.numbers && { building }),
+    ...(ask.numbers && { building_format: FORMAT, building }),
   };
 }
 

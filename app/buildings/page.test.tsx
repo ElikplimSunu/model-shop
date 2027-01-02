@@ -12,7 +12,7 @@ beforeEach(() => { tab.open = null; tab.undo = []; }); // each test is a tab of 
 
 // The 3D view needs WebGL, which jsdom lacks: stand in with the props the page passes it.
 vi.mock('../components/BuildingViewer', () => ({
-  default: ({ b, roof, hidden, ref }: { b: { name: string }; roof: boolean; hidden: number; ref: React.RefObject<unknown> }) => <p data-testid="view" ref={() => { ref.current = { walkTo: (name: string) => ({ ok: true, to: name, floor: 'Kitchen floor', metres: 7 }), imagine: async (on: boolean) => ({ ok: true, imagined: on }) }; }}>{`${b.name}|roof ${roof}|hidden ${hidden}`}</p>,
+  default: ({ b, roof, hidden, ref }: { b: { name: string }; roof: boolean; hidden: number; ref: React.RefObject<unknown> }) => <p data-testid="view" ref={() => { ref.current = { walkTo: (name: string) => ({ ok: true, to: name, floor: 'Kitchen floor', metres: 7, of: b.name }), imagine: async (on: boolean) => ({ ok: true, imagined: on }) }; }}>{`${b.name}|roof ${roof}|hidden ${hidden}`}</p>,
 }));
 let read: (b: unknown, id: string) => void = () => {};
 let deleted: (id: string) => void = () => {};
@@ -32,6 +32,11 @@ test('the assistant shows the rooms imagined or plain, and passes on what is mad
   expect(said).toEqual({ view: { roof_on: false, floors_shown: 2, floors: 2 }, ok: true, imagined: true });
 });
 
+test('the way is asked of the building that was just shown, also by who asks before it is drawn', async () => {
+  render(<Buildings />);
+  await act(async () => { page().showSample(SAMPLES[2].name); expect(page().takeTo('Kitchen')).toMatchObject({ ok: true, of: SAMPLES[2].name }); });
+});
+
 test('the assistant works the Buildings page through its own rules, and can undo', () => {
   const { unmount } = render(<Buildings />);
   expect(page().getState()).toMatchObject({ sample: SAMPLES[FIRST].name, view: { roof_on: true, floors_shown: 2, floors: 2 } });
@@ -46,7 +51,7 @@ test('the assistant works the Buildings page through its own rules, and can undo
   run('setView', { roof: false, floors: 1 });
   expect(view()).toBe(`${SAMPLES[2].name}|roof false|hidden 1`);
   expect(page().setView({ floors: 3 })).toMatchObject({ ok: false });
-  expect(run('takeTo', 'Kitchen')).toEqual({ ok: true, to: 'Kitchen', floor: 'Kitchen floor', metres: 7 }); // what the view found is passed on as it is
+  expect(run('takeTo', 'Kitchen')).toEqual({ ok: true, to: 'Kitchen', floor: 'Kitchen floor', metres: 7, of: SAMPLES[2].name }); // what the view found is passed on as it is
 
   // new numbers pass the Numbers box's own check; a bad building changes nothing
   const taller = { ...SAMPLES[2], levels: SAMPLES[2].levels.map((l, i) => (i ? l : { ...l, height: 3.2 })) };
@@ -108,6 +113,25 @@ test('the assistant works the Buildings page through its own rules, and can undo
   expect((window as unknown as { ModelShop?: unknown }).ModelShop).toBeUndefined();
 });
 
+test('rooms in words become the building on screen, which says so, can be drawn again with a change, and goes back in one step', () => {
+  render(<Buildings />);
+  const room = (name: string, x: number, width: number) => ({ name, x, y: 0, width, depth: 4 }), ask = { name: 'Cabin', floors: [{ rooms: [room('Living room', 0, 5), room('Bedroom', 5, 3)] }] };
+  expect(run('drawRooms', ask)).toMatchObject({ ok: true, name: 'Cabin', floors: [{ doors: 2, windows: 2, rooms: [{ name: 'Bedroom', area_m2: 12 }, { name: 'Living room', area_m2: 20 }] }], assumed: expect.arrayContaining(['Front door: assumed in Living room.']) });
+  expect(view()).toBe('Cabin|roof false|hidden 0');
+  expect(screen.getAllByText('Drawn by the assistant from your words · check it').length).toBeGreaterThan(0);
+  expect(page().getState()).toMatchObject({ name: 'Cabin', drawn_from: ask, sample: null, read_from_a_drawing: false });
+  expect(page().drawRooms({ ...ask, floors: [{ rooms: [room('Living room', 0, 5), room('Bedroom', 4, 3)] }] })).toEqual({ ok: false, reason: 'Nothing changed. Ground floor: Bedroom and Living room are in the same place, by 1 m along x and 4 m along y.' });
+  expect(run('drawRooms', { ...ask, asked: 'A cabin with one bedroom, and take me to the bedroom' })).toMatchObject({ shown: 'from inside, on foot', way: { to: 'Bedroom', metres: 7 }, answer_to_give: 'Drawn: Cabin. Ground floor, 35.6 m² with its walls: Bedroom 12 m², Living room 20 m². It opens at https://elikplimsunu.github.io/model-shop/#draw=Cabin/Living+room,5,4,0,0;Bedroom,3,4,5,0' }); // the sizes that were built, and the link whole
+  run('undo');
+  run('changeNumbers', [{ at: 'levels.0.height', to: 3 }]);
+  expect(page().getState()).not.toHaveProperty('drawn_from'); // drawn again from the words, it would lose that
+  run('undo');
+  expect(page().getState()).toHaveProperty('drawn_from');
+  run('undo');
+  expect(view()).toBe(`${SAMPLES[FIRST].name}|roof true|hidden 0`);
+  expect(screen.queryByText(/Drawn by the assistant/)).toBeNull();
+});
+
 test('the sample drawing opens its saved reading, and the page says how it was read', async () => {
   const saved = JSON.parse(readFileSync('public/samples/clinic-drawing/building.json', 'utf8'));
   const fetched = vi.fn(async (url: string) => (url.endsWith('/samples/clinic-drawing/building.json') ? Response.json(saved) : new Response('', { status: 404 })));
@@ -138,10 +162,10 @@ test('a drawing that must not leave this computer is not shown to the assistant'
   // every action the assistant really has (public/site-actions.js), with good and bad arguments: none tells anything
   const actions: Record<string, (a: object) => unknown> = {};
   let samples: unknown, surfaces: unknown;
-  registerActions({ register: (a: { name: string; execute: (a: object) => unknown; inputSchema: { properties: { name?: { enum?: string[] }; surface?: { enum: string[]; description: string }; thing?: { description: string } } } }) => { actions[a.name] = a.execute; if (a.name === 'set_surface') surfaces = a.inputSchema.properties.surface; if (a.name === 'furnish') expect(a.inputSchema.properties.thing?.description).toBe(`${CATALOG.map((c) => c.name).join(', ')}, or one of your_objects.`); if (a.name === 'show_sample') samples = a.inputSchema.properties.name?.enum; } });
+  registerActions({ register: (a: { name: string; execute: (a: object) => unknown; inputSchema: { properties: { name?: { enum?: string[] }; surface?: { description: string }; thing?: { description: string } } } }) => { actions[a.name] = a.execute; if (a.name === 'set_surface') surfaces = a.inputSchema.properties.surface; if (a.name === 'furnish') expect(a.inputSchema.properties.thing?.description).toBe(`${CATALOG.map((c) => c.name).join(', ')}, or one of your_objects.`); if (a.name === 'show_sample') samples = a.inputSchema.properties.name?.enum; } });
   expect(samples).toEqual(SAMPLES.map((s) => s.name));
-  expect(surfaces).toEqual({ type: 'string', enum: [...new Set(SIDES.flatMap((s) => Object.keys(FINISHES[s]))), 'usual'], description: `${SIDES.map((s) => `${s}: ${Object.keys(FINISHES[s]).join(', ')}`).join('; ')}. usual: back to what is assumed.` });
-  expect(Object.keys(actions).sort()).toEqual(['change_numbers', 'furnish', 'get_building', 'get_reading', 'set_building', 'set_surface', 'set_view', 'show_sample', 'take_to', 'undo']);
+  expect(surfaces).toMatchObject({ type: 'string', description: `${SIDES.map((s) => `${s}: ${Object.keys(FINISHES[s]).join(', ')}`).join('; ')}. usual: back to what is assumed.` });
+  expect(Object.keys(actions).sort()).toEqual(['change_numbers', 'draw_rooms', 'furnish', 'get_building', 'get_reading', 'set_building', 'set_surface', 'set_view', 'show_sample', 'take_to', 'undo']);
   const ask = (name: string, args: object = {}) => { let out: unknown; act(() => { out = actions[name](args); }); return JSON.stringify(out); };
   for (const seen of [ask('get_building'), ask('set_view', { roof: false }), ask('set_view', { floors: 99 }), ask('take_to', { place: 'Kitchen' }), ask('set_surface', { room: 'Kitchen', side: 'floor', surface: 'oak' }), ask('set_surface', { room: 'Nowhere', side: 'floor', surface: 'oak' }), ask('furnish', { room: 'Kitchen', thing: 'Desk' }), ask('furnish', { room: 'Nowhere', thing: 'Desk' }), ask('undo'), ask('set_building', { building: '{}' }), ask('change_numbers', { changes: [{ at: 'levels.0.height', to: 3 }] }), ask('change_numbers', { changes: [{ at: 'levels.9.height', to: 3 }] }), ask('get_building', { numbers: true, floor: 1 }), ask('show_sample', { name: 'x' })])
     expect(seen).not.toMatch(/Secret|Kitchen|height_m|area_m2|from 1 to/);

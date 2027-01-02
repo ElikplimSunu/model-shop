@@ -58,7 +58,7 @@ async function app() {
     const [s, at] = await listen((q, r) => { // as GitHub Pages serves it: files under the folder's name, and nothing else
       const p = decodeURIComponent(new URL(q.url, 'http://x').pathname), f = path.join(ROOT, 'out', p.replace(/^\/model-shop/, ''), p.endsWith('/') ? 'index.html' : '');
       const there = p.startsWith('/model-shop/') && existsSync(f) && statSync(f).isFile();
-      r.writeHead(there ? 200 : 404, { 'Content-Type': TYPES[path.extname(f).slice(1)] ?? 'application/octet-stream' }).end(there ? readFileSync(f) : '');
+      r.writeHead(there ? 200 : 404, { 'Content-Type': TYPES[path.extname(f).slice(1)] ?? 'application/octet-stream', 'Access-Control-Allow-Origin': '*' }).end(there ? readFileSync(f) : '');
     });
     stop.push(() => s.close());
     return `${at}/model-shop`;
@@ -421,7 +421,7 @@ const checks = [
 
     // up the stairs, with nothing in the way: the assistant asks for the same thing
     const said = await p.evaluate(() => window.ModelShop.page.takeTo('open office'));
-    assert.ok(said.ok && said.to === '201 Open office' && said.floor === 'First floor' && said.metres > 14 && said.metres < 26, JSON.stringify(said));
+    assert.ok(said.ok && said.say === `The arrows on the floor lead from Waiting room to 201 Open office. Walk ${said.metres} m.` && said.floor === 'First floor' && said.metres > 14 && said.metres < 26, JSON.stringify(said));
     await trip.getByText('to 201 Open office').waitFor();
     assert.equal(await p.evaluate(() => window.ModelShop.page.takeTo('ballroom').ok), false);
     await p.waitForTimeout(500);
@@ -1376,10 +1376,77 @@ const checks = [
 
   () => check('asked on another page, the assistant opens Buildings and goes on', async (p) => {
     const { ask } = await standIn(p, '/how-it-works/', [{ tool: ['website_show_sample', { name: 'Two-bedroom bungalow, 12 by 8 m' }] }, { tool: ['website_take_to', { place: 'Kitchen' }] }, { text: 'Follow the arrows.' }]);
-    assert.equal(await ask('Show me the bungalow and take me to its kitchen', 0), 'On the page: opened Buildings, then showed Two-bedroom bungalow, 12 by 8 m, then showed the way to Kitchen.');
+    assert.match(await ask('Show me the bungalow and take me to its kitchen', 0), /^On the page: opened Buildings, then showed Two-bedroom bungalow, 12 by 8 m, then showed the way to Kitchen(, \d+ m along the arrows)?\.$/); // no metres when the walk starts in it
     await p.getByRole('heading', { name: 'Two-bedroom bungalow' }).waitFor();
     await p.locator('nav [aria-current=page]', { hasText: 'Buildings' }).waitFor();
     assert.equal(await p.locator('#ns-msgs').getByText('Show me the bungalow').count(), 1); // the chat is as it was
+  }),
+
+  () => check('a plan said in words is drawn, changed and walked', async (p, { button, tidy }) => {
+    const flat = (kitchen) => ({ asked: 'A flat for two with an open kitchen', name: 'Flat for two', floors: [{ rooms: [
+      { name: 'Living room', x: 0, y: 0, width: 5, depth: 4 }, { name: 'Kitchen', x: 5, y: 0, width: kitchen, depth: 4 }, { name: 'Hall', x: 0, y: 4, width: 8, depth: 1.4 }, { name: 'Bedroom', x: 0, y: 5.4, width: 5, depth: 3.5 }, { name: 'Bathroom', x: 5, y: 5.4, width: 3, depth: 3.5 },
+    ], doors: [{ from: 'Living room', to: 'Kitchen', open: true }] }] });
+    const { ask, sent } = await standIn(p, '/buildings/', [
+      { tool: ['website_draw_rooms', flat(2)] }, { tool: ['website_draw_rooms', flat(3)] }, { text: 'Drawn.' }, // the first leaves a place beside the kitchen empty, which is no fault: the hall is longer than the two
+      { tool: ['website_take_to', { place: 'Kitchen' }] }, { text: 'Follow the arrows.' },
+      { tool: ['website_undo', {}] }, { text: 'The other one is back.' },
+      { tool: ['website_draw_rooms', { asked: 'An office for six, and show me the way to the store', name: 'Small office', floors: [{ rooms: [{ name: 'Office', width: 5, depth: 4 }, { name: 'Meeting room', width: 4, depth: 4 }, { name: 'Kitchen', width: 3, depth: 3 }, { name: 'Toilet', width: 1.6, depth: 2 }, { name: 'Store', width: 2, depth: 3 }] }] }] }, { text: 'Drawn.' },
+    ]);
+    assert.equal(await ask('A flat for two with an open kitchen', 0), 'On the page: drew Flat for two, 5 rooms, then drew Flat for two, 5 rooms.');
+    await p.getByRole('heading', { name: 'Flat for two' }).waitFor();
+    assert.equal(await p.locator('.right').getByText('Drawn by the assistant from your words').count(), 1);
+    assert.match(await p.locator('.right').innerText(), /Kitchen\s+12\.\d m²[\s\S]*Living room\s+20\.\d m²/);
+    assert.match(JSON.stringify(sent.at(-1)), /Front door: assumed in Hall/); // the model can say what nobody asked for
+    await p.locator('.assistant > summary').click(); // the chat lies over the page on a screen of this width
+    await tidy('a building drawn from words');
+    await p.locator('.assistant > summary').click();
+    assert.match(await ask('Take me to the kitchen', 1), /^On the page: showed the way to Kitchen, \d+ m along the arrows\.$/);
+    assert.match(JSON.stringify(sent.at(-1)), /The arrows on the floor lead from (Living room|Hall) to Kitchen\. Walk \d+ m\./); // so that the model does not say they are in the kitchen already
+    await p.getByText(/Living room, Ground floor|Hall, Ground floor/).first().waitFor();
+    await button('3D').click();
+    assert.equal(await ask('Undo that', 2), 'On the page: undid the last change.');
+    assert.equal(await p.getByText('What was assumed').count(), 0);
+    assert.match(await ask('An office for six, and show me the way to the store', 3), /^On the page: drew Small office, 5 rooms, and showed the way to Store, \d+ m along the arrows\.$/); // only which rooms and how large: their places are found, and the page leads the way by itself
+    await p.locator('.assistant > summary').click();
+    await p.getByText(/^(Hall|Office), Ground floor/).first().waitFor();
+    await button('3D').click();
+    await p.getByText('What was assumed').click();
+    await p.getByText('Added to lead to the other rooms: a hall.').waitFor();
+  }),
+  () => check('a building goes into a link, and whoever opens it has the same one', async (p, { button, tidy }) => {
+    await p.addInitScript(() => { // what is copied, without asking this computer for its clipboard
+      let refuse = false;
+      Object.defineProperty(navigator, 'clipboard', { value: { write: async ([item]) => { const text = await (await item.getType('text/plain')).text(); if (refuse) throw new Error('not allowed'); window.copied = text; } } });
+      window.refuseCopy = () => { refuse = true; };
+    });
+    await p.goto(`${at}/`);
+    await button(/Two-storey house/).click();
+    await p.getByRole('heading', { name: 'Two-storey house' }).waitFor();
+    const copy = async () => { await p.locator('.menu > summary').click(); await button('Link to copy').click(); };
+    await copy();
+    await p.getByText('The link is copied.').waitFor();
+    await tidy('a link is copied');
+    const link = await p.evaluate(() => window.copied), hash = link.slice(link.indexOf('#'));
+    assert.ok(link.startsWith(STATIC ? `${at}/#b=` : 'https://elikplimsunu.github.io/model-shop/#b='), link.slice(0, 80)); // nobody else can open an address on this computer
+    await p.evaluate(() => window.refuseCopy());
+    await copy();
+    assert.equal(await p.getByLabel('The link', { exact: true }).inputValue(), link); // a browser that does not allow it: to be copied by hand
+    const rooms = () => p.locator('.right .rooms, .right .outlines').first().innerText(), was = await rooms();
+    await p.goto(`${at}/objects/`);
+    await p.goto(`${at}/${hash}`);
+    await p.getByText('From a link that somebody sent').first().waitFor();
+    assert.match(await p.getByRole('heading', { level: 1 }).innerText(), /^Two-storey house/);
+    assert.equal(await rooms(), was);
+    await button(/^Two-bedroom bungalow/).click(); // another building is chosen: the address lets go of the one that was sent
+    await p.waitForFunction(() => location.hash === '');
+    await p.evaluate((h) => { location.hash = h; }, `${hash.slice(0, -60)}`);
+    await p.getByRole('alert').getByText('This link is not whole').waitFor();
+    await tidy('a link that was cut off');
+    await p.evaluate(() => { location.hash = '#draw=Flat+for+two/Living+room,5,4;Kitchen,3,4;Bedroom,4,3.5;Bathroom,2,3.5;open:Kitchen,Living+room'; });
+    await p.getByRole('heading', { name: 'Flat for two' }).waitFor();
+    await p.getByText('Added to lead to the other rooms: a hall.').waitFor(); // whoever opens it reads at once what nobody asked for
+    assert.equal(await p.getByText('This link is not whole').count(), 0);
+    await tidy('a plan that came in a link');
   }),
 ];
 
@@ -1393,6 +1460,55 @@ const readByApp = (from) => {
   return { ...b, source: { ...source, read: '' } };
 };
 if (STATIC) checks.push(
+  () => check('the assistant of another website has a building drawn here, and hands on the link', async (p) => {
+    const page = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Plot for sale</title><main><h1>Plot for sale</h1><details class="assistant"><summary>Ask</summary><section id="agent-app"></section></details></main>
+      <script type="module">const { boot } = await import('./runtime/index.js'); await boot('#agent-app', { originUrl: new URL('./', location).href, sandboxWorkerUrl: new URL('runtime/sandbox-worker.js', location).href }); document.title = 'ready';</script>`;
+    const ours = `${at}/model_shop`, own = { // a seller of land, with an assistant of its own that knows ours
+      '/': page,
+      '/agent-manifest.json': { brand: 'Plot for sale', networks: [{ name: 'plot', front_man: 'seller', hocon: './plot.network.json', description: 'Ask about the plot.', sample_queries: [] }], llm_router: { base_url: 'https://model.test/v1', mock: false, byok_router: 'https://model.test/v1' }, allowed_peers: [new URL(at).origin], peer_policy: { mode: 'closed', deny_origins: [] }, deployment: { mode: 'static', direct_byok: true } },
+      '/plot.network.json': { metadata: { description: 'A plot' }, llm_config: { model_name: 'stand-in' }, max_steps: 6, cruse: { version: 1 }, link_labels: { [ours]: 'Model Shop' }, tools: [{ name: 'seller', function: { description: 'Answers about the plot.' }, instructions: 'You sell a plot. Ask model_shop_model_shop to draw what somebody would build on it.', tools: [ours] }] },
+    };
+    const [s, there] = await listen((q, r) => { const at = new URL(q.url, 'http://x').pathname, f = path.join(ROOT, 'public', at), mine = own[at]; if (mine) return r.writeHead(200, { 'Content-Type': at === '/' ? 'text/html' : 'application/json' }).end(at === '/' ? mine : JSON.stringify(mine)); const ok = at.startsWith('/runtime/') && existsSync(f); r.writeHead(ok ? 200 : 204, { 'Content-Type': 'text/javascript' }).end(ok ? readFileSync(f) : ''); });
+    stop.push(() => s.close());
+    const site = there.replace('127.0.0.1', 'localhost'), asks = [], link = `${at}/#draw=Cabin/Living+room,5,4;Bedroom,3.5,4;Bathroom,2,4`;
+    const says = [
+      { tool: ['model_shop_model_shop', { request: 'Draw a cabin: living room, one bedroom, a bathroom.' }] },
+      { tool: ['website_draw_rooms', { asked: 'Draw a cabin: living room, one bedroom, a bathroom.', name: 'Cabin', floors: [{ rooms: [{ name: 'Living room', width: 5, depth: 4 }, { name: 'Bedroom', width: 3.5, depth: 4 }, { name: 'Bathroom', width: 2, depth: 4 }] }] }] },
+      { text: `A cabin of 11 by 4.5 m: ${link}` }, { text: `It fits on the plot. [See it in 3D](${link})` },
+    ];
+    await p.route('https://model.test/**', (r) => {
+      const head = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+      if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: head });
+      if (!r.request().url().endsWith('/chat/completions')) return r.fulfill({ headers: head, json: { data: [{ id: 'stand-in' }] } });
+      asks.push(r.request().postDataJSON());
+      const { tool, text = '' } = says[asks.length - 1];
+      return r.fulfill({ headers: head, contentType: 'text/event-stream', body: `data: ${JSON.stringify({ model: 'stand-in', choices: [{ index: 0, finish_reason: tool ? 'tool_calls' : 'stop', delta: { role: 'assistant', content: text, ...(tool && { tool_calls: [{ index: 0, id: `call-${asks.length}`, type: 'function', function: { name: tool[0], arguments: JSON.stringify(tool[1]) } }] }) } }] })}\n\ndata: [DONE]\n\n` });
+    });
+    const ready = async () => { await p.waitForFunction(() => document.title === 'ready'); await p.locator('.assistant > summary').click(); };
+    await p.evaluate((to) => { location.href = to; }, `${site}/`);
+    await ready();
+    await p.getByText('Advanced settings (optional)').click();
+    await p.locator('#ns-key').fill('stand-in');
+    await p.locator('#ns-router').fill('https://model.test/v1');
+    await p.locator('#ns-model').fill('stand-in');
+    await Promise.all([p.waitForEvent('load'), p.locator('#ns-apply').click()]);
+    await ready();
+    const before = [];
+    p.on('request', (r) => before.push(r.url()));
+    await p.locator('#ns-input').fill('What could I build there?');
+    await p.locator('#ns-input').press('Enter');
+    await p.getByText('Contact Model Shop on your behalf?').waitFor();
+    assert.ok(!before.some((u) => u.startsWith(at)), 'it asked before it contacted us');
+    await p.locator('.ns-consent').getByRole('button', { name: /^Allow/ }).first().click();
+    const a = p.getByRole('link', { name: 'See it in 3D' });
+    await a.waitFor();
+    const told = JSON.stringify(asks[2].messages);
+    assert.ok(told.includes(link), told.slice(-1500)); // the link is from us, not from the model
+    assert.deepEqual(asks[1].tools.map((t) => t.function.name).filter((n) => n.startsWith('website_')), ['website_draw_rooms']); // and that is all that anybody else can use
+    assert.equal(await a.getAttribute('href'), link);
+    await p.goto(link);
+    await p.getByRole('heading', { name: 'Cabin' }).waitFor();
+  }),
   () => check('a drawing is read inside the tab with the internet off, as the app on a computer reads it', async (p, { button, tidy }) => {
     const dxf = path.join(tmp, 'clinic.dxf'), choose = p.locator('.left .drop input'), said = p.locator('.left .reader');
     execFileSync('uv', ['run', '--quiet', 'tools/draw_building.py', 'public/samples/clinic.json', dxf], { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] });

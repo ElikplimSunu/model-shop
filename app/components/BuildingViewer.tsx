@@ -34,7 +34,8 @@ import { energyOf, toGbXml } from '@/lib/gbxml';
 import { doubtOf } from '@/lib/outlines';
 import { tablesOf } from '@/lib/quantities';
 import { roomsOf, type Room, type Rule } from '@/lib/rooms';
-import { STATIC } from '@/lib/site';
+import { linkTo } from '@/lib/link';
+import { home, STATIC } from '@/lib/site';
 import { free, openPieces, placeOf, roomAt, stands, type Stand } from '@/lib/walk';
 import { without as bareOf } from '@/lib/furnish';
 import { solidOf, startIn, together } from '@/lib/capture';
@@ -254,7 +255,7 @@ const TOOLS = { wall: 'Drag from one end of the wall to the other. It jumps to w
 
 /** Captures of the real building in this view, whether the model is shown with them, and the tape that measures both. */
 export type Real = { all: Held[]; model: boolean; tape: Tape | null; setTape: Dispatch<SetStateAction<Tape | null>> };
-export type Hands = { walkIn: (capture: number) => unknown; walkTo: (name: string) => { ok: boolean; reason?: string; to?: string; floor?: string; metres?: number }; /** Go in, and show the rooms as they could look, or plain. */ imagine: (on: boolean) => Promise<{ ok: boolean; reason?: string; [k: string]: unknown }> };
+export type Hands = { walkIn: (capture: number) => unknown; walkTo: (name: string) => { ok: boolean; reason?: string; say?: string; floor?: string; metres?: number }; /** Go in, and show the rooms as they could look, or plain. */ imagine: (on: boolean) => Promise<{ ok: boolean; reason?: string; [k: string]: unknown }> };
 
 export default function BuildingViewer({ ref, tour = false, onTour, real, b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, comparing, onChange, onFiles, undo = null, without = [], schema = 'IFC2X3', codes = null, stays = false }: { ref?: Ref<Hands>; /** Go in at once, and show the rooms as they could look. */ tour?: boolean; onTour?: () => void; real: Real; b: Building; /** Its drawing must not leave this computer. */ stays?: boolean; without?: Extra[]; schema?: Kind; codes?: Codes | null;  reading: Reading | null; comparing?: { changes: Change[]; on?: Change; dots?: Point[]; level?: number } | null; onChange: (b: Building) => void; /** Show what can be set about the files. */ onFiles?: () => void; undo?: (() => void) | null } & Look & Above) {
   const [tool, setTool] = useState<Tool>(null);
@@ -322,8 +323,9 @@ export default function BuildingViewer({ ref, tour = false, onTour, real, b, roo
     const { place, all } = inside ?? worldOf(), goal = goalFor(goalsOf(b, place, all), name);
     if (!goal) return { ok: false, reason: `There is no room or door called "${name}" that one can walk to. website_get_building lists the rooms.` };
     if (!walk) enter();
-    const found = ask(goal, place), end = goal.at.find((g) => g.at === found?.at(-1)?.at);
-    return found ? { ok: true, to: goal.name, floor: b.levels[(end ?? goal.at[0]).level].name, metres: Math.round(longOf(found)) } : { ok: false, reason: `No way on foot leads to ${goal.name}: a door may be missing in the drawing.` };
+    const found = ask(goal, place), end = goal.at.find((g) => g.at === found?.at(-1)?.at), from = found && roomAt(all, found[0])?.room.name;
+    const far = Math.round(longOf(found ?? [])); // the way in one sentence and no "to": a small model that reads { to: 'Kitchen' } says that one stands there
+    return found ? { ok: true, say: from === goal.name || far < 1 ? `They are at ${goal.name} already.` : `The arrows on the floor lead ${from ? `from ${from} ` : ''}to ${goal.name}. Walk ${far} m.`, floor: b.levels[(end ?? goal.at[0]).level].name, metres: far } : { ok: false, reason: `No way on foot leads to ${goal.name}: a door may be missing in the drawing.` };
   };
   const imagine: Hands['imagine'] = async (on) => { // for the assistant too
     if (!can3D) return { ok: false, reason: 'This browser has no 3D view, so nobody can walk in it.' };
@@ -376,6 +378,13 @@ export default function BuildingViewer({ ref, tour = false, onTour, real, b, roo
   });
   const long = tape && lengthOf(tape);
   const save = (what: Parameters<typeof download>[0], ext: FileKind) => download(what, slug(b.name), ext);
+  const [link, setLink] = useState<{ said: string; whole?: string } | null>(null); // what came of copying one; `whole` when the browser would not
+  const copyLink = async () => {
+    const made = linkTo(b, home());
+    const put = navigator.clipboard?.write(typeof ClipboardItem === 'undefined' ? [] : [new ClipboardItem({ 'text/plain': made.then((r) => new Blob([r.link ?? ''], { type: 'text/plain' })) })]); // asked for at once: Safari allows it only while the press lasts
+    const [{ link: whole, note, reason }, copied] = await Promise.all([made, Promise.resolve(put ?? Promise.reject()).then(() => typeof ClipboardItem !== 'undefined', () => false)]);
+    setLink(!whole ? { said: reason! } : { said: `${copied ? 'The link is copied. Whoever opens it gets' : 'Copy this link. Whoever opens it gets'} this building, to walk through and measure. All of it is in the link, and nothing was uploaded.${note ? ` ${note}` : ''}`, ...(!copied && { whole }) });
+  };
   const saveScene = () => {
     const done = objectOf(parts, mats, b.name).add(surfacesFor(b, levels, open)), things = modelsOf(b, levels);
     const empty = () => { done.remove(things); done.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); }); }; // the models are on the screen too
@@ -438,6 +447,7 @@ export default function BuildingViewer({ ref, tour = false, onTour, real, b, roo
             <File of="Energy" kind=".gbxml" onClick={() => { save(toGbXml(b), 'gbxml'); const { doubts } = energyOf(b); setIfc(doubts.length ? `Check in the .gbxml file. ${doubts.join('. ')}.` : null); }} what="Closed rooms, their walls, floors, roofs, doors and windows. No materials: a drawing does not give them." />
             <File of="3D" kind=".glb" off={!can3D} onClick={saveScene} what="The building as it looks here, for Blender, PowerPoint and other programs that open 3D models." />
           </ul>
+          {!stays && <ul><File of="Link" kind="to copy" onClick={() => void copyLink()} what="The whole building in one address, for somebody who will look at it in a browser. Nothing is uploaded." /></ul>}
           {onFiles && <button type="button" className="linkish" onClick={onFiles}>What goes into them, room outlines and handover</button>}
         </Menu>
       </div>
@@ -553,6 +563,7 @@ export default function BuildingViewer({ ref, tour = false, onTour, real, b, roo
         <p className="sizes"><b>{b.levels[plan].name}</b>{comparing?.dots ? comparing.level === plan ? <>, with the scan on it. <span className="key"><i data-kind="dots" />scan <i data-kind="was" />drawn <i data-kind="now" />as it stands</span></> : ', to scale. The scan is of another floor.' : comparing ? <>, and what changed. <span className="key"><i data-kind="was" />before <i data-kind="now" />now</span></> : ', to scale. Pick a room here or in the list.'}</p>
       ) : <p className="sizes">W <b className="num">{e.width.toFixed(2)}</b> D <b className="num">{e.depth.toFixed(2)}</b> H <b className="num">{(e.height - e.ground).toFixed(2)}</b> m outside, ground to roof top{under > 0 && `, lowest floor ${under.toFixed(2)} m below ground`}. <span>Grid: 1 m squares, a heavier line every 5 m</span></p>}
       {ifc && ifc !== 'busy' && <p className="sizes" role="alert">{ifc}</p>}
+      {link && <p className="sizes" role="status">{link.said}{link.whole && <input aria-label="The link" readOnly value={link.whole} onFocus={(e) => e.target.select()} />} <button type="button" className="linkish" onClick={() => setLink(null)}>Close</button></p>}
     </section>
   );
 }

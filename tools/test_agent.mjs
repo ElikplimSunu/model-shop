@@ -13,7 +13,8 @@ import { registerActions } from "../public/site-actions.js";
 
 const BASE = "http://127.0.0.1:8080";
 const NETWORK = "model_shop";
-const TOOLS = ["get_building", "get_reading", "show_sample", "change_numbers", "set_building", "set_view", "set_surface", "furnish", "take_to", "undo"];
+const TOOLS = ["get_building", "show_sample", "draw_rooms", "change_numbers", "set_building", "set_view", "set_surface", "furnish", "take_to", "undo"];
+// of the front agent; the drawings specialist has website_get_reading alone
 const CALL_BUDGET = 16000; // most characters of system prompt plus tool definitions per model call (the skill's limit)
 const json = async (name) => JSON.parse(await readFile(new URL(`../public/${name}`, import.meta.url), "utf8"));
 
@@ -145,9 +146,9 @@ test("asked to read a drawing, no agent has anything to start it with", async ()
     await runAgent(ctx, ctx.frontMan, "Read all the floors now", null, []);
     assert.deepEqual(stub.calls, []);
     assert.match(model.calls[2].messages.at(-1).content, /unknown tool/);
-    for (const call of model.calls) { // the list of tools is the whole of what an agent can do
-      const names = call.tools.map((t) => t.function.name).filter((n) => n.startsWith("website_")).sort();
-      assert.deepEqual(names, TOOLS.map((n) => `website_${n}`).sort());
+    for (const [i, call] of model.calls.entries()) { // the list of tools is the whole of what an agent can do, and the specialist can only read
+      const names = call.tools.map((t) => t.function.name).filter((n) => n.startsWith("website_")).sort(), front = i === 0 || i === 3;
+      assert.deepEqual(names, (front ? TOOLS : ["get_reading"]).map((n) => `website_${n}`).sort());
     }
     for (const i of [0, 1]) assert.match(model.calls[i].messages[0].content, /cannot[^.]*start/i);
   } finally { globalThis.fetch = fetched; }

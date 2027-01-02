@@ -72,6 +72,45 @@ const SURFACES = {
 /** The things of lib/furnish.ts that can be put into a room, compared in the same test too. */
 const THINGS = ["Desk", "Table", "Chair", "Armchair", "Sofa", "Cabinet", "Shelves", "Wardrobe", "Bed", "Single bed", "Worktop", "Sink", "Fridge", "Toilet", "Washbasin", "Plant"];
 
+/** Rooms on a plan, as lib/drawn.ts takes them. The bridge has it too. */
+const text = (maxLength, description) => ({ type: "string", minLength: 1, maxLength, ...(description && { description }) });
+const metres = (minimum, maximum, description) => ({ type: "number", minimum, maximum, ...(description && { description }) });
+export const DRAW = {
+  type: "object",
+  additionalProperties: false,
+  required: ["asked", "name", "floors"],
+  properties: {
+    asked: text(600, "Their own words."),
+    name: text(80),
+    roof: { type: "string", enum: ["flat", "gable", "hip"] },
+    empty: { type: "boolean", description: "true: no furniture." },
+    floors: {
+      type: "array", minItems: 1, maxItems: 12, description: "From the bottom up, all on the same plan.",
+      items: {
+        type: "object", additionalProperties: false, required: ["rooms"],
+        properties: {
+          name: text(40),
+          height: metres(2, 12),
+          rooms: {
+            type: "array", minItems: 1, maxItems: 80, description: "Without x and y they are laid out along a hall. Give x and y only for a plan that the visitor has: the next room starts where its neighbour ends, and stairs need a hall in the same place on both floors.",
+            items: {
+              type: "object", additionalProperties: false, required: ["name", "width", "depth"],
+              properties: {
+                name: text(40), x: metres(-500, 500, "Its left side."), y: metres(-500, 500, "Its front side."),
+                width: metres(0.1, 200), depth: metres(0.1, 200), windows: { type: "integer", minimum: 0, maximum: 8, description: "Only if asked for." },
+              },
+            },
+          },
+          doors: {
+            type: "array", maxItems: 120, description: "Only those asked for. \"outside\": the front door. open: a wide opening, no door.",
+            items: { type: "object", additionalProperties: false, required: ["from", "to"], properties: { from: text(40), to: text(40), open: { type: "boolean" } } },
+          },
+        },
+      },
+    },
+  },
+};
+
 const NO_ARGS = { type: "object", properties: {}, additionalProperties: false };
 
 /**
@@ -82,7 +121,7 @@ const NO_ARGS = { type: "object", properties: {}, additionalProperties: false };
 export function registerActions(actions) {
   actions.register({
     name: "get_building",
-    description: "Read the building on the Buildings page, in metres: the outside size, each floor's height, area, walls, doors and windows, its rooms with their areas and furniture, what to check about the rooms, and what the 3D view shows. Call it before answering about the building or changing it, and again in each turn: the visitor can also change the page. Ask with numbers true only to change something: that adds \"building\", every number the page is made of, which is long.",
+    description: "Read the building on the Buildings page, in metres: the outside size, each floor's height, area, walls, doors and windows, its rooms with their areas and furniture, what to check, and what the 3D view shows. Call it before answering about the building or changing it, and again in each turn: the visitor can also change the page. Numbers true, only to change something, adds \"building\", every number the page is made of.",
     effect: "read",
     inputSchema: {
       type: "object",
@@ -114,8 +153,15 @@ export function registerActions(actions) {
     execute: doing((page, args) => page.showSample(args.name), ({ name }) => `showed ${name}`),
   });
   actions.register({
+    name: "draw_rooms",
+    description: "Draw a new building from rooms and their inside sizes, in metres. Their places, walls, a hall, a way into every room, windows, stairs and furniture are added by rules; \"assumed\" in the answer says what nobody asked for. Refused, with the reason, when rooms overlap or stand apart. To change one, send \"drawn_from\" of website_get_building with the change.",
+    effect: "write",
+    inputSchema: DRAW,
+    execute: doing((page, args) => page.drawRooms(args), ({ name, floors }, { way }) => `drew ${name}, ${floors.reduce((n, f) => n + f.rooms.length, 0)} rooms${way ? `, and showed the way to ${way.to}${way.metres ? `, ${way.metres} m along the arrows` : ""}` : ""}`),
+  });
+  actions.register({
     name: "change_numbers",
-    description: "Change some of the building's numbers and keep the rest: a floor's height, a wall's thickness or place, a door's or window's size. Each change names a number by its place in \"building\" (website_get_building with numbers true), such as levels.0.height, wallThickness, levels.0.outline.1.0 or levels.1.openings.2.width, all counted from 0, and gives its new value in metres. Several changes are made together or not at all. Returns the new state, or ok false with the reason and nothing changed. website_undo reverses it.",
+    description: "Change some of the building's numbers and keep the rest: a floor's height, a wall's thickness or place, a door's or window's size. Each change names a number by its place in \"building\" (website_get_building with numbers true), such as levels.0.height, wallThickness or levels.1.openings.2.width, counted from 0. All are made or none. Returns the new state, or why not. website_undo reverses it.",
     effect: "write",
     inputSchema: {
       type: "object",
@@ -135,7 +181,7 @@ export function registerActions(actions) {
   });
   actions.register({
     name: "set_building",
-    description: "Replace the whole building, to add or take away a wall, door, window, room or floor; for other changes use website_change_numbers. Start from \"building\" in website_get_building with numbers true, change only what the visitor asked, and send the whole building back as JSON text. Metres throughout. Each level has name, height (floor to ceiling), outline (exterior wall centrelines, corner by corner), optional walls ([[x, y], [x, y], thickness?] inside walls) and openings ({wall, at, width, height, sill?, kind}: wall counts the outline sides from 0, then the inside walls; at is the distance along that wall; windows have a sill; a door may say how it opens with door (single, double, sliding, folding), hinge (start or end: the jamb nearer that end of the wall) and opens (left or right of the wall, looking from its start), left out when not known; tag is its mark on the drawing), and optional rooms ({name, number?, at: [x, y]}: a label at a point inside each room; the walls make the rooms, so when walls move, keep each label inside its room), and optional curves ({wall, bow}: a wall that is part of a circle, bow metres to the left of the straight line from its start to its end at its middle, negative to the right). An optional roof makes it pitched: {eaves, ridge, overhang?} in metres, eaves and ridge above the ground floor's floor, with one of along (\"x\" or \"y\": one ridge that way, a gable at each end), hip true (a slope from every wall) or wings true (a ridge and a gable for each wing); without it the roof is flat. Levels stack from the ground up. Returns the new state, or ok false with the reason and nothing changed. website_undo reverses it.",
+    description: "Replace the whole building, to add or take away a wall, door, window, room or floor; for other changes use website_change_numbers. Start from \"building\" in website_get_building with numbers true, change only what the visitor asked, keep to \"building_format\" there, and send the whole building back as JSON text. Returns the new state, or why not. website_undo reverses it.",
     effect: "write",
     inputSchema: {
       type: "object",
@@ -172,7 +218,7 @@ export function registerActions(actions) {
       properties: {
         room: { type: "string", minLength: 1, maxLength: 80, description: "Its number or name, such as 201." },
         side: { type: "string", enum: Object.keys(SURFACES) },
-        surface: { type: "string", enum: [...new Set(Object.values(SURFACES).flat()), "usual"], description: `${Object.entries(SURFACES).map(([side, all]) => `${side}: ${all.join(", ")}`).join("; ")}. usual: back to what is assumed.` },
+        surface: { type: "string", minLength: 1, maxLength: 20, description: `${Object.entries(SURFACES).map(([side, all]) => `${side}: ${all.join(", ")}`).join("; ")}. usual: back to what is assumed.` },
         all: { type: "boolean", description: "true: every room of the same kind, such as all offices." },
       },
     },
@@ -198,7 +244,7 @@ export function registerActions(actions) {
   });
   actions.register({
     name: "take_to",
-    description: "Stand the visitor inside the building and show them the way to a room or a door: arrows on the floor, and how far it is. For \"take me to\", \"where is\" and \"how do I get to\".",
+    description: "Show the visitor the way on foot to a room or a door, with arrows on the floor. For \"take me to\", \"where is\", \"how do I get to\". They still have to walk there.",
     effect: "write",
     inputSchema: {
       type: "object",
@@ -206,7 +252,7 @@ export function registerActions(actions) {
       required: ["place"],
       properties: { place: { type: "string", minLength: 1, maxLength: 80, description: "A room's number or name, or a door's mark, such as 201, Open office or Door D4. For a name that several rooms have, the nearest." } },
     },
-    execute: doing((page, args) => page.takeTo(args.place), ({ place }) => `showed the way to ${place}`),
+    execute: doing((page, args) => page.takeTo(args.place), ({ place }, { metres }) => `showed the way to ${place}${metres ? `, ${metres} m along the arrows` : ""}`),
   });
   actions.register({
     name: "undo",

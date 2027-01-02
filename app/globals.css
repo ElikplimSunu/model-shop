@@ -308,14 +308,14 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 1
 .menu > summary { display: flex; align-items: center; gap: 12px; min-height: 34px; padding: 0 12px; border: 1px solid var(--edge); font-weight: 500; white-space: nowrap; }
 .menu > summary::after { content: ''; width: 6px; height: 6px; margin-top: -4px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); }
 .menu > summary:hover { border-color: var(--ink); } .menu[open] > summary { background: var(--ink); border-color: var(--ink); color: var(--paper); }
-.menu > div { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; width: min(350px, calc(100vw - 24px)); max-height: 70dvh; overflow-y: auto; background: var(--sheet); border: 1px solid var(--ink); box-shadow: 0 10px 30px rgb(0 0 0 / 0.16); }
+.menu > div { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; width: min(350px, calc(100vw - 24px)); max-height: 80dvh; overflow-y: auto; background: var(--sheet); border: 1px solid var(--ink); box-shadow: 0 10px 30px rgb(0 0 0 / 0.16); }
 .menu ul { margin: 0; padding: 0; list-style: none; }
 .menu li { border-bottom: 1px solid var(--rule); }
 .viewbar .menu li button { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; width: 100%; height: auto; padding: 10px 14px 11px; background: none; border: 0; text-align: left; font-weight: 500; white-space: normal; }
 .viewbar .menu li button:hover:not(:disabled) { background: var(--paper); color: var(--accent); }
 .menu li small { font-family: var(--font-mono), monospace; font-size: 12px; font-weight: 400; color: var(--ink-3); }
 .menu li button > span { flex-basis: 100%; margin-top: 2px; font-size: 12.5px; font-weight: 400; line-height: 1.4; color: var(--ink-3); }
-.viewbar .menu > div > .linkish { padding: 11px 14px; margin: 0; border: 0; min-height: 0; background: none; font-size: 13px; }
+.viewbar .menu > div > .linkish { position: sticky; bottom: 0; width: 100%; padding: 11px 14px; margin: 0; border: 0; min-height: 0; background: var(--sheet); font-size: 13px; text-align: left; } /* in reach on a low screen too */
 .outlines { margin: 0 0 18px; padding: 0; list-style: none; border-top: 1px solid var(--rule); }
 .outlines .files { flex-wrap: nowrap; margin: 0; padding: 7px 0; border-bottom: 1px solid var(--rule); color: var(--ink); } .outlines span { margin-right: auto; overflow-wrap: anywhere; }
 #panel-files > h2 { margin-top: 22px; }
