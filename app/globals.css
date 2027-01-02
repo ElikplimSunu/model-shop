@@ -1042,5 +1042,6 @@ body > dialog button { margin-right: 8px; height: 34px; padding: 0 14px; border:
 @media (pointer: coarse), (max-width: 899px) { /* a finger needs 44px here too, and 16px keeps an iPhone from zooming in */
   #agent-app :is(button, select, summary, input:not([type="checkbox"], [type="radio"])) { min-height: 44px; }
   #agent-app :is(select, textarea, input:not([type="checkbox"], [type="radio"])) { font-size: 16px; }
-  #agent-app a[href*="key"] { display: inline-flex; align-items: center; min-height: 44px; }
+  #agent-app a[href*="key"] { display: inline-flex; align-items: center; gap: 0 4px; min-height: 44px; }
+  #agent-app .ns-key-providers a { flex-wrap: wrap; align-content: center; } #agent-app .ns-key-providers small { flex-basis: 100%; }
 }

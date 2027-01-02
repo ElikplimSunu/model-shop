@@ -10,7 +10,7 @@ import { BASE } from '@/lib/site';
 const PANEL = `
 <summary>Ask Model Shop</summary>
 <section aria-label="Ask Model Shop">
-  <p class="intro">Reads and changes the building on the Buildings page: its sizes, the samples, the roof, single floors, and undo. It can also say what to check in a drawing that was read. Your messages, the building’s numbers and the reader’s notes go to the AI provider you pick in the settings below.</p>
+  <p class="intro">Draws a building from your words and leads you through it. It also changes the one on the Buildings page (sizes, roof, surfaces, furniture) and says what to check in a drawing that was read. Your messages, the building’s numbers and the reader’s notes go to the AI provider you pick in the settings below.</p>
   <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
   <div id="agent-app">
     <div data-ns-slot="header"></div>
