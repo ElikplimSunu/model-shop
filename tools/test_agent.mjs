@@ -193,3 +193,19 @@ test("away from the Buildings page every action refuses with a reason", async ()
   assert.equal(receipt.result.ok, false);
   assert.match(receipt.result.reason, /Buildings page is not open/);
 });
+
+test("asked on another page, an action opens the Buildings page first and then does its work", async () => {
+  delete globalThis.ModelShop;
+  const { ctx, tool } = await setup(new ScriptedModel([])), heard = [];
+  globalThis.dispatchEvent = (event) => {
+    heard.push(event.type === "modelshop:done" ? event.detail : event.type);
+    if (event.type !== "modelshop:open") return true;
+    setTimeout(() => { globalThis.ModelShop = { page: { setView: () => ({ view: { roof_on: false } }) } }; }, 50); // the page comes a moment later
+    return false; // the header took the call
+  };
+  try {
+    const receipt = await dispatchToolCall(ctx, tool("set_view"), { roof: false }, null, []);
+    assert.deepEqual(receipt.result, { view: { roof_on: false } });
+    assert.deepEqual(heard, ["modelshop:open", "opened Buildings", "took the roof off"]);
+  } finally { delete globalThis.dispatchEvent; delete globalThis.ModelShop; }
+});
