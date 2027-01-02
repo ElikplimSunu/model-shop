@@ -1392,7 +1392,8 @@ const checks = [
       { tool: ['website_undo', {}] }, { text: 'The other one is back.' },
       { tool: ['website_draw_rooms', { asked: 'An office for six, and show me the way to the store', name: 'Small office', floors: [{ rooms: [{ name: 'Office', width: 5, depth: 4 }, { name: 'Meeting room', width: 4, depth: 4 }, { name: 'Kitchen', width: 3, depth: 3 }, { name: 'Toilet', width: 1.6, depth: 2 }, { name: 'Store', width: 2, depth: 3 }] }] }] }, { text: 'Drawn.' },
     ]);
-    assert.equal(await ask('A flat for two with an open kitchen', 0), 'On the page: drew Flat for two, 5 rooms, then drew Flat for two, 5 rooms.');
+    assert.equal(await ask('A flat for two with an open kitchen', 0), 'On the page: drew Flat for two, 5 rooms, then drew Flat for two, 5 rooms. Link to this building');
+    assert.match(await p.getByRole('link', { name: 'Link to this building' }).getAttribute('href'), /#draw=Flat\+for\+two\/Living\+room,5,4,0,0;Kitchen,3,4,5,0;/); // the second, and from the page: a model forgets it, or makes one up
     await p.getByRole('heading', { name: 'Flat for two' }).waitFor();
     assert.equal(await p.locator('.right').getByText('Drawn by the assistant from your words').count(), 1);
     assert.match(await p.locator('.right').innerText(), /Kitchen\s+12\.\d m²[\s\S]*Living room\s+20\.\d m²/);
@@ -1406,7 +1407,7 @@ const checks = [
     await button('3D').click();
     assert.equal(await ask('Undo that', 2), 'On the page: undid the last change.');
     assert.equal(await p.getByText('What was assumed').count(), 0);
-    assert.match(await ask('An office for six, and show me the way to the store', 3), /^On the page: drew Small office, 5 rooms, and showed the way to Store, \d+ m along the arrows\.$/); // only which rooms and how large: their places are found, and the page leads the way by itself
+    assert.match(await ask('An office for six, and show me the way to the store', 3), /^On the page: drew Small office, 6 rooms, and showed the way to Store, \d+ m along the arrows\. Link to this building$/); // with the hall that was added; only which rooms and how large: their places are found, and the page leads the way by itself
     await p.locator('.assistant > summary').click();
     await p.getByText(/^(Hall|Office), Ground floor/).first().waitFor();
     await button('3D').click();

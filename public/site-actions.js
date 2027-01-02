@@ -157,7 +157,7 @@ export function registerActions(actions) {
     description: "Draw a new building from rooms and their inside sizes, in metres. Their places, walls, a hall, a way into every room, windows, stairs and furniture are added by rules; \"assumed\" in the answer says what nobody asked for. Refused, with the reason, when rooms overlap or stand apart. To change one, send \"drawn_from\" of website_get_building with the change.",
     effect: "write",
     inputSchema: DRAW,
-    execute: doing((page, args) => page.drawRooms(args), ({ name, floors }, { way }) => `drew ${name}, ${floors.reduce((n, f) => n + f.rooms.length, 0)} rooms${way ? `, and showed the way to ${way.to}${way.metres ? `, ${way.metres} m along the arrows` : ""}` : ""}`),
+    execute: doing((page, args) => page.drawRooms(args), ({ name }, { floors, way }) => `drew ${name}, ${floors.reduce((n, f) => n + f.rooms.length, 0)} rooms${way ? `, and showed the way to ${way.to}${way.metres ? `, ${way.metres} m along the arrows` : ""}` : ""}`),
   });
   actions.register({
     name: "change_numbers",
