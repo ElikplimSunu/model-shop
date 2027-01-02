@@ -58,7 +58,7 @@ function carried(over: Asked[], under: Asked[]): number {
   return over.reduce((s, a) => s + under.reduce((t, b) => t + both(a, b), 0), 0) / over.reduce((s, a) => s + a.width * a.depth, 0);
 }
 
-const bare = (floors: Floor[]): Floor[] => floors.map((f) => ({ ...f, rooms: f.rooms.map((r) => ({ ...r, x: undefined, y: undefined })) }));
+export const bare = (floors: Floor[]): Floor[] => floors.map((f) => ({ ...f, rooms: f.rooms.map((r) => ({ ...r, x: undefined, y: undefined })) }));
 
 /** The same floors with a place for every room. Those that have one already stay as they are, unless a floor would hang in the air. */
 export function laid(floors: Floor[], notes: string[]): { floors: (Omit<Floor, 'rooms'> & { rooms: Asked[] })[] } {
@@ -70,8 +70,10 @@ export function laid(floors: Floor[], notes: string[]): { floors: (Omit<Floor, '
     return laid(bare(floors), notes);
   }
   if (placed.length) { notes.push('Only some of the rooms came with a place. So all were laid out on both sides of a hall.'); return laid(bare(floors), notes); }
+  const ways = (r: Wanted) => IS.hall.test(r.name) || /stair/i.test(r.name), real = floors.filter((f) => !f.rooms.every(ways)); // a hall and stairs alone are no floor: every floor gets a hall anyway
+  if (real.length && real.length < floors.length) return laid(real, notes);
   const changed: string[] = [], plans = floors.map((f, i) => {
-    const stairs = f.rooms.filter((r) => /stair/i.test(r.name)), hall = f.rooms.find((r) => IS.hall.test(r.name) && !stairs.includes(r)), rest = f.rooms.filter((r) => r !== hall && !(stairs.includes(r) && floors.length > 1));
+    const stairs = f.rooms.filter((r) => /stair/i.test(r.name)), hall = real.length ? f.rooms.find((r) => IS.hall.test(r.name) && !stairs.includes(r)) : undefined, rest = f.rooms.filter((r) => r !== hall && !(stairs.includes(r) && real.length && floors.length > 1));
     const links = (f.doors ?? []).map((d): [string, string] => [low(d.from), low(d.to)]);
     return { f, hall, links, rest, lone: floors.length === 1 && !hall && rest.length <= 3, rows: sides(rest, links), name: hall?.name ?? (i ? 'Landing' : 'Hall') };
   });

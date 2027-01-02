@@ -116,7 +116,7 @@ test('rooms in words become the building on screen, which says so, can be drawn 
   expect(screen.getAllByText('Drawn by the assistant from your words · check it').length).toBeGreaterThan(0);
   expect(page().getState()).toMatchObject({ name: 'Cabin', drawn_from: ask, sample: null, read_from_a_drawing: false });
   expect(page().drawRooms({ ...ask, floors: [{ rooms: [room('Living room', 0, 5), room('Bedroom', 4, 3)] }] })).toEqual({ ok: false, reason: 'Nothing changed. Ground floor: Bedroom and Living room are in the same place, by 1 m along x and 4 m along y.' });
-  expect(run('drawRooms', { ...ask, asked: 'A cabin with one bedroom, and take me to the bedroom' })).toMatchObject({ shown: 'from inside, on foot', way: { to: 'Bedroom', metres: 7 } });
+  expect(run('drawRooms', { ...ask, asked: 'A cabin with one bedroom, and take me to the bedroom' })).toMatchObject({ shown: 'from inside, on foot', way: { to: 'Bedroom', metres: 7 }, link: 'https://elikplimsunu.github.io/model-shop/#draw=Cabin/Living+room,5,4,0,0;Bedroom,3,4,5,0' });
   run('undo');
   run('changeNumbers', [{ at: 'levels.0.height', to: 3 }]);
   expect(page().getState()).not.toHaveProperty('drawn_from'); // drawn again from the words, it would lose that

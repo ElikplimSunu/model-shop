@@ -97,7 +97,7 @@ export const DRAW = {
               type: "object", additionalProperties: false, required: ["name", "width", "depth"],
               properties: {
                 name: text(40), x: metres(-500, 500, "Its left side."), y: metres(-500, 500, "Its front side."),
-                width: metres(0.8, 200), depth: metres(0.8, 200), windows: { type: "integer", minimum: 0, maximum: 8, description: "Only if asked for." },
+                width: metres(0.1, 200), depth: metres(0.1, 200), windows: { type: "integer", minimum: 0, maximum: 8, description: "Only if asked for." },
               },
             },
           },

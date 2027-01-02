@@ -4,7 +4,7 @@ import { area, outlineOf, pointOn, problems, wallsOf, type Building, type Fixtur
 import { floorsOf } from './edit.ts';
 import { add, boxesOf, CATALOG, placeFor, stands } from './furnish.ts';
 import { called, cutOff, roomsNamed } from './find.ts';
-import { laid } from './layout.ts';
+import { bare, laid } from './layout.ts';
 import { holds, roomsOf, type Room } from './rooms.ts';
 import { free, placeOf, putIn, stands as standsIn, type Box, type Place, type Spot } from './walk.ts';
 
@@ -264,14 +264,58 @@ function filled(b: Building): Building {
 }
 
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
-const SORTS: [string, RegExp][] = [['bed ?rooms?', /bed/i], ['bath ?rooms?', /bath|shower|toilet|\bwc\b|en-?suite|wash/i], ['toilets?|wcs?', /toilet|\bwc\b|rest ?room|wash ?room|bath/i], ['kitchens?', /kitchen/i], ['offices?', /office/i], ['meeting rooms?', /meeting|conference/i], ['living rooms?', /living|lounge|sitting/i], ['class ?rooms?', /class/i], ['stud(?:y|ies)', /study/i], ['stores?|store ?rooms?', /stor/i]];
-/** Rooms that were asked for by number and are not all there. */
-function forgotten({ asked = '', floors }: Plan): string[] {
-  const names = floors.flatMap((f) => f.rooms.map((r) => r.name)), tall = storeys(asked), high = tall && tall !== floors.length ? [`They asked for ${tall === 1 ? 'one floor' : `${tall} floors`}, and there ${floors.length === 1 ? 'is one' : `are ${floors.length}`}. Send all of it again with ${tall === 1 ? 'every room on that one' : 'that many'}.`] : [];
-  return high.length ? high : SORTS.flatMap(([sort, is]) => {
-    const all = [...asked.matchAll(new RegExp(`\\b(\\d{1,2}|${COUNT.slice(1).join('|')})[ -]+(?:(?:big|small|large|double|single|private|more)[ -]+)?(${sort})\\b`, 'gi'))].map((m) => ({ said: `${m[1]} ${m[2]}`, n: Number(m[1]) || COUNT.indexOf(m[1].toLowerCase()) })), most = all.sort((p, q) => q.n - p.n)[0], has = names.filter((n) => is.test(n)).length;
-    return most && has < most.n ? [`They asked for ${most.said}, and there ${has === 1 ? 'is' : 'are'} ${has}. Send all of it again, each room an entry of its own.`] : [];
+/** How a room is asked for, how its name is known, and one of usual size. */
+const SORTS: [string, RegExp, string, number, number][] = [
+  ['bed ?rooms?', /bed/i, 'Bedroom', 3.5, 3.5], ['bath ?rooms?', /bath|shower|toilet|\bwc\b|en-?suite|wash/i, 'Bathroom', 2.2, 2.2], ['toilets?|wcs?', /toilet|\bwc\b|rest ?room|wash ?room|bath/i, 'Toilet', 1.5, 2],
+  ['kitchens?', /kitchen/i, 'Kitchen', 3, 3.5], ['living rooms?', /living|lounge|sitting/i, 'Living room', 5, 4.5], ['stud(?:y|ies)', /study/i, 'Study', 3, 3], ['garages?', /garage|carport/i, 'Garage', 3, 6], ['stores?|store ?rooms?', /stor/i, 'Store', 2, 2.5],
+  ['offices?', /office/i, 'Office', 3, 4], ['meeting rooms?', /meeting|conference/i, 'Meeting room', 4, 5], ['receptions?', /recep/i, 'Reception', 4, 4], ['waiting rooms?', /wait/i, 'Waiting room', 4, 4], ['class ?rooms?', /class/i, 'Classroom', 7, 8], ['librar(?:y|ies)', /librar/i, 'Library', 6, 6],
+];
+/** Rooms that were asked for, by number or as "a garage", and are not all there. */
+function lacking({ asked = '', floors }: Plan) {
+  const names = floors.flatMap((f) => f.rooms.map((r) => r.name)), all = asked.replace(/\b(?:without|no)\b[^,.;:]*/gi, ' '), rooms = all.replace(/^.*?\ban? [\w-]+/i, ''); // "an office for six" is the building, "... with an office" a room
+  return SORTS.flatMap(([words, is, name, width, depth]) => {
+    const one = [...rooms.matchAll(new RegExp(`\\ban? (?:[\\w-]+ ){0,2}?(${words})\\b`, 'gi'))].map((m) => ({ said: m[0], n: 1 }));
+    const many = [...all.matchAll(new RegExp(`\\b(\\d{1,2}|${COUNT.slice(1).join('|')})[ -]+(?:(?:big|small|large|double|single|private|more)[ -]+)?(${words})\\b`, 'gi'))].map((m) => ({ said: `${m[1]} ${m[2]}`, n: Number(m[1]) || COUNT.indexOf(m[1].toLowerCase()) }));
+    const most = [...one, ...many].sort((p, q) => q.n - p.n)[0], has = names.filter((n) => is.test(n)).length;
+    return most && has < most.n ? [{ ...most, has, name, width, depth }] : [];
   });
+}
+const there = (n: number) => (n === 0 ? 'there is none' : n === 1 ? 'there is 1' : `there are ${n}`);
+function forgotten(plan: Plan): string[] {
+  const tall = storeys(plan.asked ?? ''), n = plan.floors.length;
+  if (tall && tall !== n) return [`They asked for ${tall === 1 ? 'one floor' : `${tall} floors`}, and ${there(n)}. Send all of it again with ${tall === 1 ? 'every room on that one' : 'that many'}.`];
+  return lacking(plan).map((l) => `They asked for ${l.said}, and ${there(l.has)}. Send all of it again, each room an entry of its own.`);
+}
+
+/** The plan with as many floors as were asked for. */
+function levelled(plan: Plan): { plan: Plan; notes: string[] } {
+  const tall = storeys(plan.asked ?? ''), notes: string[] = [], isStair = (n: string) => /stair/i.test(n);
+  let floors = plan.floors;
+  if (tall && floors.length > tall) { // those on top are kept as rooms of the last floor that was asked for
+    const over = floors.slice(tall - 1), seen = new Set(floors.slice(0, tall - 1).flatMap((f) => f.rooms.map((r) => r.name.trim().toLowerCase())));
+    const rooms = over.flatMap((f) => f.rooms).filter((r) => { const n = r.name.trim().toLowerCase(), is = !seen.has(n) && !(tall === 1 && isStair(n)); seen.add(n); return is; });
+    floors = [...floors.slice(0, tall - 1), { ...over[0], rooms, doors: over.flatMap((f) => f.doors ?? []).filter((d) => [d.from, d.to].every((n) => rooms.some((r) => r.name.trim().toLowerCase() === n.trim().toLowerCase()))) }];
+    notes.push(`The plan had ${plan.floors.length} floors, and ${tall === 1 ? 'one was' : `${tall} were`} asked for: ${tall === 1 ? 'all its rooms are on that one' : 'the rooms above are on the last one'}.`);
+  } else if (tall === 2 && floors.length === 1) { // as in most houses: the bedrooms upstairs
+    const up = floors[0].rooms.filter((r) => IS.bed.test(r.name) || /bath|shower|en-?suite/i.test(r.name)), down = floors[0].rooms.filter((r) => !up.includes(r));
+    if (up.length && down.length) { floors = [{ ...floors[0], rooms: down, doors: undefined }, { rooms: up }]; notes.push('The plan had one floor, and two were asked for: the bedrooms and bathrooms are upstairs.'); }
+  }
+  return { plan: { ...plan, floors }, notes };
+}
+
+/** The plan with what forgotten() misses put right, for a model that sends the same again. */
+function completed(asked: Plan): { plan: Plan; notes: string[] } {
+  const { plan, notes } = levelled(asked);
+  let floors = plan.floors;
+  const thin = floors.flatMap((f) => f.rooms.filter((r) => Math.min(r.width, r.depth) < 0.8).map((r) => r.name));
+  if (thin.length) { floors = floors.map((f) => ({ ...f, rooms: f.rooms.map((r) => ({ ...r, width: Math.max(1, r.width), depth: Math.max(1, r.depth) })) })); notes.push(`Too narrow to go into, so made 1 m wide: ${thin.join(', ')}.`); }
+  const added = lacking({ ...plan, floors }).flatMap((l) => Array.from({ length: l.n - l.has }, (_, k) => ({ name: l.n > 1 ? `${l.name} ${l.has + k + 1}` : l.name, width: l.width, depth: l.depth })));
+  if (added.length) {
+    const top = floors.length - 1;
+    floors = floors.map((f, i) => ({ ...f, rooms: [...f.rooms, ...added.filter((r) => (IS.bed.test(r.name) || r.name.startsWith('Bathroom') ? top : 0) === i)] }));
+    notes.push(`Asked for, and missing from the plan, so added at a usual size: ${added.map((r) => `${r.name} ${r.width} by ${r.depth} m`).join('; ')}.`);
+  }
+  return { plan: { ...plan, floors }, notes };
 }
 
 /** "A kitchen open to the living room": with the opening, also when the model forgot to send it. */
@@ -326,4 +370,31 @@ export function drawn(plan: Plan): { b?: Building; issues: string[]; notes: stri
   for (let k = 0; k + 1 < b.levels.length; k++) b = climb(b, k, notes);
   if (!plan.empty) { b = filled(b); notes.push('The furniture is a suggestion: what such rooms usually hold, where it fits.'); }
   return { b, issues, notes };
+}
+
+const THING = /^(?:(?:(?:single|double) )?bed|sofa|couch|desk|table|(?:arm)?chair|wardrobe|tv|stove|oven|sink|fridge|(?:book)?shelf|rug|lamp)s?(?: \d+)?$/i; // what a small model sometimes sends among the rooms
+
+/**
+ * The same for an assistant, with the plan that was drawn in the end, for a link to it. `again`: its last plan was refused. A small model then sends the very same once more,
+ * so what was asked for is put right here, and said, and rooms that lie on each other are laid out anew.
+ */
+export function drawnFor(asked: Plan, again = false): ReturnType<typeof drawn> & { plan: Plan } {
+  const things: string[] = [], rooms = (f: Plan['floors'][number]) => ({ ...f, rooms: (f.rooms ?? []).filter((r) => !THING.test(r.name.trim()) || !things.push(r.name.trim())) });
+  const extra = (f: Plan['floors'][number]) => asked.asked && f.rooms.every((r) => /^(?:attic|loft|basement|cellar)$/i.test(r.name.trim())) && !/attic|loft|basement|cellar/i.test(asked.asked);
+  let floors = (asked.floors ?? []).map(rooms).filter((f) => f.rooms.length), more = floors.filter(extra);
+  if (floors.length === more.length) { floors = asked.floors ?? []; things.length = 0; more = []; }
+  floors = floors.filter((f) => !more.includes(f));
+  const flat = floors.length > 1 && /\b(?:flat|apartment|bungalow|studio)\b/i.test(asked.asked ?? '') && storeys(asked.asked ?? '') === 1 ? levelled({ ...asked, floors }) : undefined; // nothing to ask back: a flat has one floor
+  if (flat) floors = flat.plan.floors;
+  const plan = { ...asked, floors: floors.length ? opened({ ...asked, floors }) : floors }, first = drawn(plan);
+  if (flat) first.notes.unshift(...flat.notes);
+  if (things.length) first.notes.unshift(`Left out, because it is furniture and no room: ${[...new Set(things)].join(', ')}.`);
+  if (more.length) first.notes.unshift(`Left out, because nobody asked for it: ${more.flatMap((f) => f.rooms.map((r) => r.name)).join(', ')}.`);
+  if (first.b || !again || !plan.floors?.length || plan.floors.some((f) => !f.rooms?.length)) return { ...first, plan };
+  const { plan: full, notes } = completed(plan);
+  for (const next of [full, { ...full, floors: bare(full.floors) }]) {
+    const r = drawn(next);
+    if (r.b) return { ...r, plan: next, notes: [...notes, ...(next === full ? [] : ['The places of the rooms did not fit together, so all were laid out on both sides of a hall.']), ...r.notes] };
+  }
+  return { ...first, plan };
 }

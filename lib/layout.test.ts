@@ -34,7 +34,7 @@ it('counts the rooms that were asked for, and says which are missing', () => {
   const rooms = [R('Bedroom', 4, 4), R('Kitchen', 3, 3), R('Living room', 5, 4), R('Shower', 2, 2)], ask = (asked: string, more: Rooms = []) => drawn({ asked, name: 'Flat', floors: [{ rooms: [...rooms, ...more] }] }).issues;
   expect(ask('A flat with two bedrooms, a kitchen and 1 bathroom')).toEqual(['They asked for two bedrooms, and there is 1. Send all of it again, each room an entry of its own.']);
   expect(ask('A flat with two bedrooms, a kitchen and 1 bathroom', [R('Main bedroom', 4, 4)])).toEqual([]);
-  expect(ask('A small office for six people, with 3 meeting rooms')).toEqual(['They asked for 3 meeting rooms, and there are 0. Send all of it again, each room an entry of its own.']);
+  expect(ask('A small office for six people, with 3 meeting rooms')).toEqual(['They asked for 3 meeting rooms, and there is none. Send all of it again, each room an entry of its own.']);
   expect(ask('Make the two-storey house a one bedroom flat with four desks')).toEqual([]);
 });
 

@@ -22,14 +22,14 @@ import { readCodes, type Codes } from '@/lib/codes';
 import { asBuilt, takeOver } from '@/lib/as-built';
 import { compare, type Change, type Comparison } from '@/lib/compare';
 import { change as withChanges, checks as toLookAt, describe, levelFacts, PRIVATE, progress, read, type Reading } from '@/lib/agent';
-import { drawn as drawRooms, goingTo, type Plan } from '@/lib/drawn';
+import { drawnFor, goingTo, type Plan } from '@/lib/drawn';
 import { exists, type Part } from '@/lib/edit';
 import { furnish } from '@/lib/furnish';
 import { EXTRAS, KINDS, type Extra, type Kind } from '@/lib/ifc';
-import { fromLink } from '@/lib/link';
+import { fromLink, planLink } from '@/lib/link';
 import { RULES } from '@/lib/outlines';
 import type { Rule } from '@/lib/rooms';
-import { BASE, STATIC } from '@/lib/site';
+import { BASE, home, STATIC } from '@/lib/site';
 import { filesFrom } from '@/lib/save';
 import { toView } from '@/lib/to-view';
 import { choose as chooseSurface, type Side } from '@/lib/surfaces';
@@ -181,6 +181,7 @@ export default function Buildings() {
     const replace = (next: Partial<Shown>) => { tab.undo.push(now.current); return state(set(next)); };
     // the same view key, as when the visitor types: the camera stays where they put it
     const take = (r: ReturnType<typeof read>) => (r.b ? replace({ pick: -1, text: pretty(r.b), good: r.b }) : { ok: false, reason: `Nothing changed. ${r.issues.join(' ')}` });
+    let refused = false; // the last plan in words
     const w = window as unknown as { ModelShop?: object };
     w.ModelShop = {
       page: {
@@ -197,8 +198,9 @@ export default function Buildings() {
           if (i < 0) return { ok: false, reason: `There is no sample called "${name}". The samples are: ${SAMPLES.map((s) => s.name).join('; ')}.` };
           return replace({ pick: i, view: String(i), text: pretty(SAMPLES[i]), good: SAMPLES[i], roof: true, hidden: 0 });
         },
-        drawRooms: ({ asked, ...ask }: Plan) => { // the words are for this once: whoever then wants one bedroom less may have it
-          const { b, issues, notes } = drawRooms({ ...ask, asked });
+        drawRooms: (wanted: Plan) => {
+          const { b, issues, notes, plan: { asked, ...ask } } = drawnFor(wanted, refused); // the words are for this once: whoever then wants one bedroom less may have it
+          refused = !b;
           if (!b) return { ok: false, reason: `Nothing changed. ${issues.join(' ')}` };
           tab.undo.push(now.current);
           const text = pretty(b);
@@ -208,7 +210,7 @@ export default function Buildings() {
             setPlan(null); setPicked(null); setPart(null);
           });
           const to = goingTo(asked, b), way = to ? hands.current?.walkTo(to) : undefined;
-          return { ok: true, name: b.name, floors: levelFacts(b), assumed: notes, ...(way?.ok ? { shown: 'from inside, on foot', way: { to, ...way, ok: undefined } } : { shown: 'in 3D beside this chat, with the roof off. There is no address for it: Link, in the Download menu, makes one' }) };
+          return { ok: true, name: b.name, floors: levelFacts(b), assumed: notes, ...(way?.ok ? { shown: 'from inside, on foot', way: { to, ...way, ok: undefined } } : { shown: 'in 3D beside this chat, with the roof off' }), link: planLink(ask, home()) };
         },
         setBuilding: (json: string) => take(read(json)),
         changeNumbers: (changes: { at: string; to: number }[]) => (now.current.view.startsWith('drawing-lines-') ? state() : take(withChanges(now.current.good, changes))), // a refusal would tell what is in it

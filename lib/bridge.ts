@@ -2,12 +2,12 @@
 // of this site that has no page and sees nothing of what somebody does here. tools/build_bridge.mjs puts it into one file for the static copy.
 import { describe, levelFacts } from './agent.ts';
 import { extents } from './building.ts';
-import { drawn, type Plan } from './drawn.ts';
+import { drawnFor, type Plan } from './drawn.ts';
 import { planLink } from './link.ts';
 
 /** The building out of these rooms, measured, and a link that opens it here. Or why not, as on the page. */
-export function draw(plan: Plan, home: string) {
-  const { b, issues, notes } = drawn(plan);
+export function draw(asked: Plan, home: string) {
+  const { b, issues, notes, plan } = drawnFor(asked);
   if (!b) return { ok: false as const, reason: issues.join(' ') };
   const e = extents(b), { furniture, rooms_to_check } = describe(b, { roof: true, floors: b.levels.length }, { sample: null, fromDrawing: false, issues: [] }) as { furniture?: object; rooms_to_check?: object };
   return {
