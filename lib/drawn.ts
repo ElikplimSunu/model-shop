@@ -120,7 +120,7 @@ type Rect = [x: Point, y: Point];
 const touch = (a: Rect, b: Rect) => [0, 1].every((k) => a[k][0] < b[k][1] && b[k][0] < a[k][1]);
 
 /** One floor as the page knows it: walls in their places, and the doors and windows in them. */
-function levelOf(f: Floor, i: number, { rooms, at, stretches, ring }: Grid, real: [number[], number[]], notes: string[]): Level {
+function levelOf(f: Floor, i: number, { rooms, at, stretches, ring }: Grid, real: [number[], number[]], notes: string[], issues: string[]): Level {
   const where = titled(f, i);
   const pt = ([x, y]: [number, number]): Point => [real[0][x], real[1][y]];
   const outline = ring.filter((p, k) => { const a = ring[(k + ring.length - 1) % ring.length], z = ring[(k + 1) % ring.length]; return (a[0] === p[0]) !== (p[0] === z[0]); }).map(pt);
@@ -185,7 +185,7 @@ function levelOf(f: Floor, i: number, { rooms, at, stretches, ring }: Grid, real
     door(best, q); links.push([p, q]); guessed.push(`${rooms[p].name} to ${rooms[q].name}`);
   }
   const shut = rooms.filter((_, k) => !joined.has(k)).map((r) => r.name);
-  if (shut.length) notes.push(`No way into ${shut.join(', ')}: no wall is long enough for a door.`);
+  if (shut.length) issues.push(`${titled(f, i)}: no way into ${shut.join(', ')}. A room needs ${m(LEAST)} of wall with a room that one can get to, for a door.`);
 
   let assumed = 0;
   rooms.forEach((r, k) => {
@@ -289,7 +289,8 @@ export function drawn(plan: Plan): { b?: Building; issues: string[]; notes: stri
   const grids = all.map((f, i) => gridOf(f, i, xs, ys, sx, sy, issues));
   if (issues.length) return { issues, notes };
   const every = grids as Grid[], real: [number[], number[]] = [placed(every, xs, 1), placed(every, ys, 0)];
-  let b: Building = { name: plan.name.trim() || 'Building', wallThickness: OUT, slab: SLAB, levels: all.map((f, i) => levelOf(f, i, every[i], real, notes)) };
+  let b: Building = { name: plan.name.trim() || 'Building', wallThickness: OUT, slab: SLAB, levels: all.map((f, i) => levelOf(f, i, every[i], real, notes, issues)) };
+  if (issues.length) return { issues, notes };
   const top = b.levels.at(-1)!;
   if (b.levels.length > 1) b.levels.forEach((lv, k) => { if (k && area(outlineOf(lv)) > area(outlineOf(b.levels[k - 1])) * 1.02) notes.push(`${lv.name} is larger than the floor under it.`); });
   if (plan.roof && plan.roof !== 'flat') { // 30 degrees, over the shorter side

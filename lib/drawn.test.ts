@@ -66,6 +66,7 @@ it('takes sizes that are a wall off, and refuses rooms that cannot be', () => {
   expect(why(R('A', 0, 0, 9, 3), R('B', 0, 6, 9, 3), R('C', 0, 3, 3, 3), R('D', 6, 3, 3, 3))).toMatch(/nothing is said about 9 square metres in the middle, at x 3, y 3/);
   expect(why(R('A', 0, 0, 0.2, 3))).toMatch(/width and a depth of 0.8 m or more/);
   expect(why()).toMatch(/at least one room/);
+  expect(drawn({ name: 'x', floors: [{ rooms: [{ name: 'Living room', x: 0, y: 0, width: 4, depth: 4 }, { name: 'Closet', x: 4, y: 0, width: 2, depth: 0.9 }] }] }).issues).toEqual(['Ground floor: no way into Closet. A room needs 1.06 m of wall with a room that one can get to, for a door.']);
 });
 
 it('turns a pitched roof round a corner, and leaves it flat where none fits', () => {
