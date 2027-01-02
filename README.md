@@ -626,7 +626,7 @@ llama-server -hf ibm-granite/granite-4.0-h-tiny-GGUF:Q4_K_M --alias granite --ji
 
 Then open **⚙ AI model settings**, **Advanced settings**, and enter the address `http://127.0.0.1:8095/v1`, the model `granite` and any word as the key. `--temp 0` matters: with the usual setting the same model sometimes put floors on top that nobody had asked for.
 
-What makes it work is that the model only names rooms and sizes, and the page does the rest. It finds a place for every room. It counts the rooms and floors that were asked for and sends the plan back when one is missing or too many. It opens the kitchen to the living room when that was said. And when the same sentence ends with "take me to the kitchen", it leads the way by itself, because small models like to say that they did so and don't. What it can't do yet: a bathroom that belongs to one bedroom gets its door in the hall, unless the model names that door.
+What makes it work is that the model only names rooms and sizes, and the page does the rest. It finds a place for every room. It counts the rooms and floors that were asked for and sends the plan back when one is missing or too many. It opens the kitchen to the living room when that was said. And when the same sentence ends with "take me to the kitchen", it leads the way by itself, because small models like to say that they did so and don't. What it can't do yet: a bathroom that belongs to one bedroom gets its door in the hall, unless the model names that door. And in a longer chat a model this small now and then repeats its last answer without doing anything. The line under each answer comes from the page and not from the model, so it says what really happened.
 
 ### From another website's assistant
 

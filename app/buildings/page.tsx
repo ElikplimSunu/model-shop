@@ -208,7 +208,7 @@ export default function Buildings() {
             setPlan(null); setPicked(null); setPart(null);
           });
           const to = goingTo(asked, b), way = to ? hands.current?.walkTo(to) : undefined;
-          return { ok: true, name: b.name, floors: levelFacts(b), assumed: notes, ...(way?.ok ? { shown: `from inside, on foot, with arrows on the floor to ${way.to}`, taken_to: { to: way.to, floor: way.floor, metres: way.metres } } : { shown: 'in 3D, with the roof off' }) };
+          return { ok: true, name: b.name, floors: levelFacts(b), assumed: notes, ...(way?.ok ? { shown: 'from inside, on foot', way: { to, ...way, ok: undefined } } : { shown: 'in 3D beside this chat, with the roof off. There is no address for it: Link, in the Download menu, makes one' }) };
         },
         setBuilding: (json: string) => take(read(json)),
         changeNumbers: (changes: { at: string; to: number }[]) => (now.current.view.startsWith('drawing-lines-') ? state() : take(withChanges(now.current.good, changes))), // a refusal would tell what is in it

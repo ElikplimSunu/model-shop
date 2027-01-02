@@ -157,7 +157,7 @@ export function registerActions(actions) {
     description: "Draw a new building from rooms and their inside sizes, in metres. Their places, walls, a hall, a way into every room, windows, stairs and furniture are added by rules; \"assumed\" in the answer says what nobody asked for. Refused, with the reason, when rooms overlap or stand apart. To change one, send \"drawn_from\" of website_get_building with the change.",
     effect: "write",
     inputSchema: DRAW,
-    execute: doing((page, args) => page.drawRooms(args), ({ name, floors }, { taken_to: way }) => `drew ${name}, ${floors.reduce((n, f) => n + f.rooms.length, 0)} rooms${way ? `, and showed the way to ${way.to}` : ""}`),
+    execute: doing((page, args) => page.drawRooms(args), ({ name, floors }, { way }) => `drew ${name}, ${floors.reduce((n, f) => n + f.rooms.length, 0)} rooms${way ? `, and showed the way to ${way.to}${way.metres ? `, ${way.metres} m along the arrows` : ""}` : ""}`),
   });
   actions.register({
     name: "change_numbers",
@@ -244,7 +244,7 @@ export function registerActions(actions) {
   });
   actions.register({
     name: "take_to",
-    description: "Stand the visitor inside the building and show them the way to a room or a door: arrows on the floor, and how far it is. For \"take me to\", \"where is\" and \"how do I get to\".",
+    description: "Show the visitor the way on foot to a room or a door, with arrows on the floor. For \"take me to\", \"where is\", \"how do I get to\". They still have to walk there.",
     effect: "write",
     inputSchema: {
       type: "object",
@@ -252,7 +252,7 @@ export function registerActions(actions) {
       required: ["place"],
       properties: { place: { type: "string", minLength: 1, maxLength: 80, description: "A room's number or name, or a door's mark, such as 201, Open office or Door D4. For a name that several rooms have, the nearest." } },
     },
-    execute: doing((page, args) => page.takeTo(args.place), ({ place }) => `showed the way to ${place}`),
+    execute: doing((page, args) => page.takeTo(args.place), ({ place }, { metres }) => `showed the way to ${place}${metres ? `, ${metres} m along the arrows` : ""}`),
   });
   actions.register({
     name: "undo",

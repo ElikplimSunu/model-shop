@@ -1376,7 +1376,7 @@ const checks = [
 
   () => check('asked on another page, the assistant opens Buildings and goes on', async (p) => {
     const { ask } = await standIn(p, '/how-it-works/', [{ tool: ['website_show_sample', { name: 'Two-bedroom bungalow, 12 by 8 m' }] }, { tool: ['website_take_to', { place: 'Kitchen' }] }, { text: 'Follow the arrows.' }]);
-    assert.equal(await ask('Show me the bungalow and take me to its kitchen', 0), 'On the page: opened Buildings, then showed Two-bedroom bungalow, 12 by 8 m, then showed the way to Kitchen.');
+    assert.equal(await ask('Show me the bungalow and take me to its kitchen', 0), 'On the page: opened Buildings, then showed Two-bedroom bungalow, 12 by 8 m, then showed the way to Kitchen.'); // the walk starts in it
     await p.getByRole('heading', { name: 'Two-bedroom bungalow' }).waitFor();
     await p.locator('nav [aria-current=page]', { hasText: 'Buildings' }).waitFor();
     assert.equal(await p.locator('#ns-msgs').getByText('Show me the bungalow').count(), 1); // the chat is as it was
@@ -1400,12 +1400,13 @@ const checks = [
     await p.locator('.assistant > summary').click(); // the chat lies over the page on a screen of this width
     await tidy('a building drawn from words');
     await p.locator('.assistant > summary').click();
-    assert.equal(await ask('Take me to the kitchen', 1), 'On the page: showed the way to Kitchen.');
+    assert.match(await ask('Take me to the kitchen', 1), /^On the page: showed the way to Kitchen, \d+ m along the arrows\.$/);
+    assert.match(JSON.stringify(sent.at(-1)), /The arrows on the floor lead from (Living room|Hall) to Kitchen\. Walk \d+ m\./); // so that the model does not say they are in the kitchen already
     await p.getByText(/Living room, Ground floor|Hall, Ground floor/).first().waitFor();
     await button('3D').click();
     assert.equal(await ask('Undo that', 2), 'On the page: undid the last change.');
     assert.equal(await p.getByText('What was assumed').count(), 0);
-    assert.equal(await ask('An office for six, and show me the way to the store', 3), 'On the page: drew Small office, 5 rooms, and showed the way to Store.'); // only which rooms and how large: their places are found, and the page leads the way by itself
+    assert.match(await ask('An office for six, and show me the way to the store', 3), /^On the page: drew Small office, 5 rooms, and showed the way to Store, \d+ m along the arrows\.$/); // only which rooms and how large: their places are found, and the page leads the way by itself
     await p.locator('.assistant > summary').click();
     await p.getByText(/^(Hall|Office), Ground floor/).first().waitFor();
     await button('3D').click();

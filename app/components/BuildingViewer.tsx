@@ -255,7 +255,7 @@ const TOOLS = { wall: 'Drag from one end of the wall to the other. It jumps to w
 
 /** Captures of the real building in this view, whether the model is shown with them, and the tape that measures both. */
 export type Real = { all: Held[]; model: boolean; tape: Tape | null; setTape: Dispatch<SetStateAction<Tape | null>> };
-export type Hands = { walkIn: (capture: number) => unknown; walkTo: (name: string) => { ok: boolean; reason?: string; to?: string; floor?: string; metres?: number }; /** Go in, and show the rooms as they could look, or plain. */ imagine: (on: boolean) => Promise<{ ok: boolean; reason?: string; [k: string]: unknown }> };
+export type Hands = { walkIn: (capture: number) => unknown; walkTo: (name: string) => { ok: boolean; reason?: string; say?: string; floor?: string; metres?: number }; /** Go in, and show the rooms as they could look, or plain. */ imagine: (on: boolean) => Promise<{ ok: boolean; reason?: string; [k: string]: unknown }> };
 
 export default function BuildingViewer({ ref, tour = false, onTour, real, b, roof, setRoof, hidden, setHidden, rule, plan, setPlan, picked, setPicked, reading, comparing, onChange, onFiles, undo = null, without = [], schema = 'IFC2X3', codes = null, stays = false }: { ref?: Ref<Hands>; /** Go in at once, and show the rooms as they could look. */ tour?: boolean; onTour?: () => void; real: Real; b: Building; /** Its drawing must not leave this computer. */ stays?: boolean; without?: Extra[]; schema?: Kind; codes?: Codes | null;  reading: Reading | null; comparing?: { changes: Change[]; on?: Change; dots?: Point[]; level?: number } | null; onChange: (b: Building) => void; /** Show what can be set about the files. */ onFiles?: () => void; undo?: (() => void) | null } & Look & Above) {
   const [tool, setTool] = useState<Tool>(null);
@@ -323,8 +323,9 @@ export default function BuildingViewer({ ref, tour = false, onTour, real, b, roo
     const { place, all } = inside ?? worldOf(), goal = goalFor(goalsOf(b, place, all), name);
     if (!goal) return { ok: false, reason: `There is no room or door called "${name}" that one can walk to. website_get_building lists the rooms.` };
     if (!walk) enter();
-    const found = ask(goal, place), end = goal.at.find((g) => g.at === found?.at(-1)?.at);
-    return found ? { ok: true, to: goal.name, floor: b.levels[(end ?? goal.at[0]).level].name, metres: Math.round(longOf(found)) } : { ok: false, reason: `No way on foot leads to ${goal.name}: a door may be missing in the drawing.` };
+    const found = ask(goal, place), end = goal.at.find((g) => g.at === found?.at(-1)?.at), from = found && roomAt(all, found[0])?.room.name;
+    const far = Math.round(longOf(found ?? [])); // the way in one sentence and no "to": a small model that reads { to: 'Kitchen' } says that one stands there
+    return found ? { ok: true, say: from === goal.name || far < 1 ? `They are at ${goal.name} already.` : `The arrows on the floor lead ${from ? `from ${from} ` : ''}to ${goal.name}. Walk ${far} m.`, floor: b.levels[(end ?? goal.at[0]).level].name, metres: far } : { ok: false, reason: `No way on foot leads to ${goal.name}: a door may be missing in the drawing.` };
   };
   const imagine: Hands['imagine'] = async (on) => { // for the assistant too
     if (!can3D) return { ok: false, reason: 'This browser has no 3D view, so nobody can walk in it.' };
