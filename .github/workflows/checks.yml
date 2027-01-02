@@ -49,6 +49,8 @@ jobs:
         run: sudo apt-get install -y --no-install-recommends libegl1 libgl1 libgl1-mesa-dri ${{ matrix.browser == 'firefox' && 'xvfb xauth' || '' }} # a graphics driver made of software, and for Firefox a screen
       - run: ${{ matrix.browser == 'firefox' && 'xvfb-run -a' || '' }} node tools/check_pages.mjs ${{ matrix.script == 'build:static' && 'static' || '' }} # each page, used in a real browser
         env: { BROWSER: '${{ matrix.browser }}', PART: '${{ matrix.part }}' }
+      - if: matrix.script == 'build:static' && matrix.browser == 'chromium'
+        run: node tools/check_agentic.mjs # the Open Agentic Web Challenge's own check of a site
       - if: matrix.script == 'build' && matrix.browser == 'chromium'
         run: uv run --quiet tools/test_api.py # other programs and agents get what the page gets, and no more than their key allows
       - if: failure()

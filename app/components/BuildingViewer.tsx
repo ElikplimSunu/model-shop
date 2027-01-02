@@ -14,6 +14,7 @@ import { go, newWay, InRoom, Pad, Rooms, useFinger, useFull, useMouse, useStill,
 import { Aim, Find, FloorMap, Trail, useTrip } from './Finding';
 import { Finishes, Surfaces, surfacesFor } from './Surfaces';
 import { Furnish, Hand, useFurnish, type Use } from './Furnish';
+import { useAssistantThere } from '../assistant-there';
 import { tab } from '../tab';
 import { useObjects } from '../workshop';
 import { boxOnly, Models, modelsOf, shapesFor, useModels } from './Models';
@@ -283,6 +284,7 @@ export default function BuildingViewer({ ref, tour = false, onTour, real, b, roo
     return { place: solid.length ? together(model ? own : null, solid.flat()) : own, all: model || !solid.length ? stands(bare, own) : [], solid };
   };
   const inside = useMemo(() => (walk ? worldOf() : null), [bare, walk, captured, model]); // eslint-disable-line react-hooks/exhaustive-deps -- worldOf reads just these
+  const there = useAssistantThere(); // the first picture can keep a computer busy for a second or two: the assistant goes first
   const look = useLook(bare, inside?.all, stays);
   const films = useFilm(), filming = !!films.take;
   const [trip, ask] = useTrip(b, inside?.place ?? null, way);
@@ -465,7 +467,7 @@ export default function BuildingViewer({ ref, tour = false, onTour, real, b, roo
         : plan !== null && <FloorPlan b={b} level={plan} rule={rule} picked={picked} onPick={setPicked} zoom={zoom} furnish={doing === 'furnish' ? furnish : undefined} part={part} onPart={reading?.setPart} changes={comparing?.changes} change={comparing?.on} dots={comparing?.level === plan ? comparing?.dots : undefined} />}
       <div className="solid" inert={plan !== null}>{/* kept under the plan, at rest, so the camera stays where it was */}
       <In3D instead={<><p>The plan, the rooms and the other downloads work as usual.</p><button type="button" className="second" onClick={() => setPlan(0)}>Show the plan</button></>}>
-      <Canvas gl={{ stencil: true }} events={pointers} frameloop={plan === null ? 'always' : 'never'} dpr={[1, 2]} shadows camera={{ fov: 35, position: [20, 15, 20] }} raycaster={RAYS}
+      <Canvas gl={{ stencil: true }} events={pointers} frameloop={plan === null && there ? 'always' : 'never'} dpr={[1, 2]} shadows camera={{ fov: 35, position: [20, 15, 20] }} raycaster={RAYS}
         onCreated={(s) => { s.gl.toneMapping = THREE.NeutralToneMapping; gl.current = s.gl; }}>
         <Studio />
         {walk && <hemisphereLight args={['#ffffff', '#d8d2c8', 1.15]} />}{/* a roof keeps the sun out: some light of its own, as from lamps */}

@@ -1351,7 +1351,7 @@ const checks = [
     await p.locator('#ns-model').fill('stand-in');
     await Promise.all([p.waitForEvent('load'), p.locator('#ns-apply').click()]); // it keeps the setup and starts the page again
     await p.getByText('Assistant connected').waitFor({ state: 'attached' });
-    await p.locator('.assistant > summary').click();
+    await p.locator('#ns-input').waitFor(); // the panel is still open: the next thing one wants is to ask
     const ask = async (words, nth) => { await p.locator('#ns-input').fill(words); await p.locator('#ns-input').press('Enter'); const line = p.locator('.assistant-receipt').nth(nth); await line.waitFor(); return line.textContent(); };
     assert.equal(await ask('Take the roof off', 0), 'On the page: took the roof off.');
     await p.locator('button[aria-pressed=true]', { hasText: 'Lift roof' }).waitFor();

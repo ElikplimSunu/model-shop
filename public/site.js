@@ -1,8 +1,8 @@
 // Mounts the assistant inside the existing page. Load it with:
 //   <script type="module" src="site.js"></script>
 // The page needs the mount markup from assistant-section.html.
-// Model Shop: app/assistant.tsx loads this once React has drawn the page. The site has no
-// irreversible action, so DIALOGS is empty and reviewDetails() has nothing to add.
+// Model Shop: app/assistant.tsx puts this in the page's own HTML, so it runs before React. The
+// site has no irreversible action, so DIALOGS is empty and reviewDetails() has nothing to add.
 
 /**
  * Boots the browser runtime in the page's assistant section.
@@ -25,6 +25,28 @@ export class AssistantMount {
   static DIALOGS = {};
 
   /**
+   * Where this tab remembers that the panel is open.
+   */
+  static OPEN = "modelshop-assistant-open";
+
+  /**
+   * Keep the panel open when the page is loaded again. "Save and start" in the settings
+   * loads it again, and the next thing one wants is to ask.
+   */
+  static stayOpen() {
+    const panel = document.querySelector("details.assistant");
+    if (!panel) {
+      return;
+    }
+    try {
+      panel.open = panel.open || sessionStorage.getItem(AssistantMount.OPEN) === "yes";
+      panel.addEventListener("toggle", () => sessionStorage.setItem(AssistantMount.OPEN, panel.open ? "yes" : "no"));
+    } catch {
+      // Storage blocked: the panel starts closed each time.
+    }
+  }
+
+  /**
    * Boot the runtime and report the result in the status line.
    *
    * :return: The runtime engine, or null when boot failed.
@@ -32,6 +54,7 @@ export class AssistantMount {
   static async start() {
     const status = document.querySelector("#assistant-status");
     const siteBase = new URL("./", import.meta.url).href;
+    AssistantMount.stayOpen();
     try {
       // Load the runtime here, so a missing or broken runtime is reported too.
       const { boot } = await import("./runtime/index.js");
@@ -64,6 +87,10 @@ export class AssistantMount {
       status.textContent = "The assistant could not load. You can still use the page directly.";
       console.error("Assistant startup failed", error);
       return null;
+    } finally {
+      // The 3D view waits for this a moment (app/assistant-there.ts).
+      document.querySelector("#agent-app").dataset.settled = "";
+      window.dispatchEvent(new Event("modelshop:assistant"));
     }
   }
 

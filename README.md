@@ -721,6 +721,12 @@ node --test tools/test_agent.mjs
 This runs the assistant's network with the real browser runtime and a scripted model in place of an AI provider, so it sends nothing anywhere: the front agent gets all ten page actions within the skill's size limit per call, a scripted turn reaches the page exactly as asked, a question about a drawing goes to the drawings specialist and changes nothing, neither agent has anything to start a paid reading with, arguments outside an action's rules never reach the page, and every action refuses with a reason away from the Buildings page.
 
 ```bash
+pnpm run build:static && node tools/check_agentic.mjs
+```
+
+This runs the Open Agentic Web Challenge's own check of a site (its `conformance/check_site.mjs`, fetched at one fixed commit) on the static copy. It reads the published files as another site would, then opens the page in Chrome, saves a made-up key, sends the assistant two messages and answers for the model, so nothing leaves your computer. Every pull request is checked with it.
+
+```bash
 pnpm run lint
 pnpm exec tsc --noEmit
 ```
@@ -736,7 +742,8 @@ Every pull request runs all of these on GitHub by itself, plus both builds (`.gi
 ```text
 app/
   layout.tsx                    Page frame: fonts, tab titles, the shared header, the assistant
-  assistant.tsx                 The Ask Model Shop panel, where the browser runtime mounts the chat
+  assistant.tsx                 The Ask Model Shop panel, where the browser runtime mounts the chat: part of the page's own HTML, so it is there first
+  assistant-there.ts            Lets the 3D view draw its first picture once the assistant is there, or after two seconds
   workshop.tsx                  Header and page links; holds the objects made and the GPU job across pages
   tab.ts                        What the Buildings page has open, for as long as the tab is
   page.tsx, buildings/page.tsx  Buildings page, where the app opens: samples, the numbers editor, the floor summary, the assistant's page object
@@ -851,6 +858,7 @@ tools/measure_objects.py        How near a model made from photos comes to the r
 tools/record_pages.mjs          Records the three moving pictures at the top of this file: the Buildings page, and the Objects page from real runs
 tools/check_outlines.py         Opens the room outline files with other programs and compares
 tools/test_agent.mjs            Runs the assistant's network with a scripted model
+tools/check_agentic.mjs         Runs the Open Agentic Web Challenge's own check of a site on the static copy
 trellis_modal.py                TRELLIS.2 on Modal, with Draft and High
 trellis1_modal.py               TRELLIS v1 on Modal (and the unused text model)
 hunyuan3d_modal.py              Hunyuan3D-2.1 on Modal
@@ -864,7 +872,7 @@ public/samples/clinic-look/     Its rooms painted beforehand for the imagined lo
 public/model_shop.hocon         The assistant's agent network (source); model_shop.network.json is built from it
 public/openapi.json             The API described for tools that generate a client
 public/agent-manifest.json      The assistant's manifest: network, default AI router, actions
-public/site-actions.js          The six actions the assistant can take on the Buildings page
+public/site-actions.js          The ten actions the assistant can take on the Buildings page
 public/site.js                  Boots the browser runtime in the Ask Model Shop panel
 public/draco/                   Opens .glb files packed with Draco (from three.js, Apache 2.0)
 public/runtime/                 The browser runtime, copied unchanged from the agentify-website skill (Apache 2.0)
