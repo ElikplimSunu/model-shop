@@ -40,7 +40,9 @@ export class AssistantMount {
     }
     try {
       panel.open = panel.open || sessionStorage.getItem(AssistantMount.OPEN) === "yes";
-      panel.addEventListener("toggle", () => sessionStorage.setItem(AssistantMount.OPEN, panel.open ? "yes" : "no"));
+      const keep = () => sessionStorage.setItem(AssistantMount.OPEN, panel.open ? "yes" : "no");
+      if (panel.open) keep(); // somebody was quicker than this script
+      panel.addEventListener("toggle", keep);
     } catch {
       // Storage blocked: the panel starts closed each time.
     }

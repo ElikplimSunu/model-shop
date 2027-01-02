@@ -12,7 +12,7 @@ beforeEach(() => { tab.open = null; tab.undo = []; }); // each test is a tab of 
 
 // The 3D view needs WebGL, which jsdom lacks: stand in with the props the page passes it.
 vi.mock('../components/BuildingViewer', () => ({
-  default: ({ b, roof, hidden, ref }: { b: { name: string }; roof: boolean; hidden: number; ref: React.RefObject<unknown> }) => <p data-testid="view" ref={() => { ref.current = { walkTo: (name: string) => ({ ok: true, to: name, floor: 'Kitchen floor', metres: 7 }), imagine: async (on: boolean) => ({ ok: true, imagined: on }) }; }}>{`${b.name}|roof ${roof}|hidden ${hidden}`}</p>,
+  default: ({ b, roof, hidden, ref }: { b: { name: string }; roof: boolean; hidden: number; ref: React.RefObject<unknown> }) => <p data-testid="view" ref={() => { ref.current = { walkTo: (name: string) => ({ ok: true, to: name, floor: 'Kitchen floor', metres: 7, of: b.name }), imagine: async (on: boolean) => ({ ok: true, imagined: on }) }; }}>{`${b.name}|roof ${roof}|hidden ${hidden}`}</p>,
 }));
 let read: (b: unknown, id: string) => void = () => {};
 let deleted: (id: string) => void = () => {};
@@ -32,6 +32,11 @@ test('the assistant shows the rooms imagined or plain, and passes on what is mad
   expect(said).toEqual({ view: { roof_on: false, floors_shown: 2, floors: 2 }, ok: true, imagined: true });
 });
 
+test('the way is asked of the building that was just shown, also by who asks before it is drawn', async () => {
+  render(<Buildings />);
+  await act(async () => { page().showSample(SAMPLES[2].name); expect(page().takeTo('Kitchen')).toMatchObject({ ok: true, of: SAMPLES[2].name }); });
+});
+
 test('the assistant works the Buildings page through its own rules, and can undo', () => {
   const { unmount } = render(<Buildings />);
   expect(page().getState()).toMatchObject({ sample: SAMPLES[FIRST].name, view: { roof_on: true, floors_shown: 2, floors: 2 } });
@@ -46,7 +51,7 @@ test('the assistant works the Buildings page through its own rules, and can undo
   run('setView', { roof: false, floors: 1 });
   expect(view()).toBe(`${SAMPLES[2].name}|roof false|hidden 1`);
   expect(page().setView({ floors: 3 })).toMatchObject({ ok: false });
-  expect(run('takeTo', 'Kitchen')).toEqual({ ok: true, to: 'Kitchen', floor: 'Kitchen floor', metres: 7 }); // what the view found is passed on as it is
+  expect(run('takeTo', 'Kitchen')).toEqual({ ok: true, to: 'Kitchen', floor: 'Kitchen floor', metres: 7, of: SAMPLES[2].name }); // what the view found is passed on as it is
 
   // new numbers pass the Numbers box's own check; a bad building changes nothing
   const taller = { ...SAMPLES[2], levels: SAMPLES[2].levels.map((l, i) => (i ? l : { ...l, height: 3.2 })) };

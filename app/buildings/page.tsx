@@ -224,7 +224,7 @@ export default function Buildings() {
           if (floors !== undefined && !(Number.isInteger(floors) && floors >= 1 && floors <= n)) return { ok: false, reason: `floors must be a whole number from 1 to ${n}, the floors this building has.` };
           const { view: shown } = state(set({ ...(on !== undefined && { roof: on }), ...(floors !== undefined && { hidden: n - floors }) }));
           if (imagined === undefined) return { view: shown }; // nothing else changed
-          if (imagined) setPlan(null);
+          if (imagined) flushSync(() => setPlan(null));
           return hands.current?.imagine(imagined).then((r) => ({ view: shown, ...r })) ?? { ok: false, reason: 'The 3D view is not there yet.' };
         },
         setSurface: (ask: { room: string; side: Side; surface: string; all?: boolean }) => {
@@ -249,7 +249,7 @@ export default function Buildings() {
         },
         takeTo: (place: string) => {
           if (now.current.view.startsWith('drawing-lines-')) return state(); // whether a room is there would tell what is in it
-          setPlan(null);
+          flushSync(() => setPlan(null)); // at once: a building shown a moment ago may not be drawn yet, and the way would be asked of the one before it
           return hands.current?.walkTo(place) ?? { ok: false, reason: 'The 3D view is not there yet.' };
         },
       },

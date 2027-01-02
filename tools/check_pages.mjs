@@ -421,7 +421,7 @@ const checks = [
 
     // up the stairs, with nothing in the way: the assistant asks for the same thing
     const said = await p.evaluate(() => window.ModelShop.page.takeTo('open office'));
-    assert.ok(said.ok && said.to === '201 Open office' && said.floor === 'First floor' && said.metres > 14 && said.metres < 26, JSON.stringify(said));
+    assert.ok(said.ok && said.say === `The arrows on the floor lead from Waiting room to 201 Open office. Walk ${said.metres} m.` && said.floor === 'First floor' && said.metres > 14 && said.metres < 26, JSON.stringify(said));
     await trip.getByText('to 201 Open office').waitFor();
     assert.equal(await p.evaluate(() => window.ModelShop.page.takeTo('ballroom').ok), false);
     await p.waitForTimeout(500);
@@ -1376,7 +1376,7 @@ const checks = [
 
   () => check('asked on another page, the assistant opens Buildings and goes on', async (p) => {
     const { ask } = await standIn(p, '/how-it-works/', [{ tool: ['website_show_sample', { name: 'Two-bedroom bungalow, 12 by 8 m' }] }, { tool: ['website_take_to', { place: 'Kitchen' }] }, { text: 'Follow the arrows.' }]);
-    assert.equal(await ask('Show me the bungalow and take me to its kitchen', 0), 'On the page: opened Buildings, then showed Two-bedroom bungalow, 12 by 8 m, then showed the way to Kitchen.'); // the walk starts in it
+    assert.match(await ask('Show me the bungalow and take me to its kitchen', 0), /^On the page: opened Buildings, then showed Two-bedroom bungalow, 12 by 8 m, then showed the way to Kitchen(, \d+ m along the arrows)?\.$/); // no metres when the walk starts in it
     await p.getByRole('heading', { name: 'Two-bedroom bungalow' }).waitFor();
     await p.locator('nav [aria-current=page]', { hasText: 'Buildings' }).waitFor();
     assert.equal(await p.locator('#ns-msgs').getByText('Show me the bungalow').count(), 1); // the chat is as it was
