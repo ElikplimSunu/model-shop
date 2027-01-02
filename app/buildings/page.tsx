@@ -21,7 +21,7 @@ import { FIRST, pretty, problems, SAMPLES, type Building, type Fixture } from '@
 import { readCodes, type Codes } from '@/lib/codes';
 import { asBuilt, takeOver } from '@/lib/as-built';
 import { compare, type Change, type Comparison } from '@/lib/compare';
-import { change as withChanges, checks as toLookAt, describe, levelFacts, PRIVATE, progress, read, type Reading } from '@/lib/agent';
+import { answer, change as withChanges, checks as toLookAt, describe, levelFacts, PRIVATE, progress, read, type Reading } from '@/lib/agent';
 import { drawnFor, goingTo, type Plan } from '@/lib/drawn';
 import { exists, type Part } from '@/lib/edit';
 import { furnish } from '@/lib/furnish';
@@ -210,7 +210,7 @@ export default function Buildings() {
             setPlan(null); setPicked(null); setPart(null);
           });
           const to = goingTo(asked, b), way = to ? hands.current?.walkTo(to) : undefined;
-          return { ok: true, name: b.name, floors: levelFacts(b), assumed: notes, ...(way?.ok ? { shown: 'from inside, on foot', way: { to, ...way, ok: undefined } } : { shown: 'in 3D beside this chat, with the roof off' }), link: planLink(ask, home()) };
+          return { ok: true, name: b.name, floors: levelFacts(b), assumed: notes, ...(way?.ok ? { shown: 'from inside, on foot', way: { to, ...way, ok: undefined } } : { shown: 'in 3D beside this chat, with the roof off' }), answer_to_give: answer(b, planLink(ask, home())) };
         },
         setBuilding: (json: string) => take(read(json)),
         changeNumbers: (changes: { at: string; to: number }[]) => (now.current.view.startsWith('drawing-lines-') ? state() : take(withChanges(now.current.good, changes))), // a refusal would tell what is in it

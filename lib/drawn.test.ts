@@ -118,12 +118,13 @@ it('puts right what was asked for when the same mistake comes a second time', ()
   const house = { asked: 'A bungalow with three bedrooms, a large living room with a kitchen, and a garage.', name: 'Bungalow', floors: [{ rooms: [R('Living room', 6, 5), R('Kitchen', 4, 3), R('Bedroom 1', 4, 4), R('Bedroom 2', 4, 4)] }] };
   expect(drawnFor(house).b).toBeUndefined();
   const mended = drawnFor(house, true);
-  expect(names(mended)).toEqual(['Living room, Kitchen, Bedroom 1, Bedroom 2, Bedroom 3, Garage']);
+  expect(names(mended)).toEqual(['Living room, Kitchen, Bedroom 1, Bedroom 2, Bathroom, Bedroom 3, Garage']);
   expect(mended.notes[0]).toBe('Asked for, and missing from the plan, so added at a usual size: Bedroom 3 3.5 by 3.5 m; Garage 3 by 6 m.');
+  expect(mended.notes[1]).toBe('Missing from the plan, and a home has one, so added at a usual size: Bathroom 2.2 by 2.2 m.');
   const flat = drawnFor({ asked: 'Draw a flat with a bedroom and a kitchen open to the living room', name: 'Flat', floors: [{ rooms: [R('Living room', 5, 4), R('Kitchen', 3, 3), R('Bedroom', 3, 3)] }, { rooms: [R('Hall', 3, 3), R('Staircase', 1, 1, 5, 2)] }, { rooms: [R('Kitchen', 3, 3)] }] }); // at once: there is nothing to ask back
-  expect([names(flat), flat.notes[0]]).toEqual([['Living room, Kitchen, Bedroom, Hall'], 'All rooms are on one floor, as asked.']);
+  expect([names(flat), flat.notes[0]]).toEqual([['Living room, Kitchen, Bedroom, Hall, Bathroom'], 'All rooms are on one floor, as asked.']);
   expect(flat.plan.floors[0].doors).toEqual([{ from: 'Kitchen', to: 'Living room', open: true }]); // and the link to it has the opening too
-  expect(names(drawnFor({ asked: 'A two-storey house with a bedroom', name: 'House', floors: [{ rooms: [R('Living room', 5, 4), R('Kitchen', 3, 4), R('Bedroom', 4, 4)] }] }, true))).toEqual(['Living room, Kitchen', 'Bedroom']);
+  expect(names(drawnFor({ asked: 'A two-storey house with a bedroom', name: 'House', floors: [{ rooms: [R('Living room', 5, 4), R('Kitchen', 3, 4), R('Bedroom', 4, 4)] }] }, true))).toEqual(['Living room, Kitchen', 'Bedroom, Bathroom']);
   const heap = { name: 'Heap', floors: [{ rooms: [R('One', 4, 4, 0, 0), R('Two', 4, 4, 1, 1)] }] };
   expect(drawnFor(heap).issues[0]).toMatch(/are in the same place/);
   expect(drawnFor(heap, true).notes[0]).toMatch(/did not fit together, so all were laid out/);
@@ -133,7 +134,10 @@ it('puts right what was asked for when the same mistake comes a second time', ()
 
 it('takes a sofa for what it is', () => {
   const R = (name: string, width: number, depth: number) => ({ name, width, depth }), { b, notes, plan } = drawnFor({ asked: 'A studio flat for a student', name: 'Studio', floors: [{ rooms: [R('Living room', 6, 4), R('Desk', 1, 0.6)] }, { rooms: [R('Sofa', 2, 0.8)] }, { rooms: [R('Bed', 1, 0.8)] }] });
-  expect([plan.floors.length, b!.levels[0].rooms!.map((r) => r.name), notes[0]]).toEqual([1, ['Living room'], 'Left out, because it is furniture and no room: Desk, Sofa, Bed.']);
+  expect([plan.floors.length, b!.levels[0].rooms!.map((r) => r.name).sort(), notes[0]]).toEqual([1, ['Bathroom', 'Kitchen', 'Living room'], 'Left out, because that is no room: Desk, Sofa, Bed.']);
+  // and the model that sent a window and shelves among the rooms of a student's flat
+  const student = drawnFor({ asked: 'A studio flat for a student', name: 'Studio', floors: [{ rooms: [{ name: 'Bedroom', width: 6, depth: 4 }, { name: 'Shelves', width: 1.2, depth: 0.6, x: 6, y: 3 }, { name: 'Window', width: 0.9, depth: 0.6, x: 6, y: 1 }] }, { rooms: [{ name: 'Kitchenette', width: 3, depth: 2, x: 3, y: 0 }] }] });
+  expect([student.issues, student.b!.levels.map((l) => l.rooms!.map((r) => r.name).sort()), student.notes[0]]).toEqual([[], [['Bathroom', 'Bedroom', 'Kitchenette']], 'Left out, because that is no room: Shelves, Window.']);
 });
 
 it('takes a hall with stairs for no floor, and leaves out a cellar that nobody asked for', () => { // a small model's guest house
@@ -142,4 +146,14 @@ it('takes a hall with stairs for no floor, and leaves out a cellar that nobody a
   expect([issues, b!.levels.length, notes[0]]).toEqual([[], 1, 'Left out, because nobody asked for it: Basement.']);
   expect(drawnFor({ asked: 'A guest house with a cellar', name: 'Guest house', floors }).b!.levels).toHaveLength(2);
   expect(drawnFor({ name: 'Hall', floors: [{ rooms: [R('Hall', 6, 4)] }] }).b!.levels[0].rooms!.map((r) => r.name)).toEqual(['Hall']);
+});
+
+it('puts a kitchen and a bathroom into a home when nobody spoke of them, and into nothing else', () => {
+  const R = (name: string, width = 4, depth = 4) => ({ name, width, depth }), rooms = (asked: string, ...floors: { name: string; width: number; depth: number; x?: number; y?: number }[][]) => drawnFor({ asked, name: 'It', floors: floors.map((rooms) => ({ rooms })) }).plan.floors.map((f) => f.rooms.map((r) => r.name));
+  expect(rooms('A house with a bedroom upstairs', [R('Living room')], [R('Bedroom')])).toEqual([['Living room', 'Kitchen'], ['Bedroom', 'Bathroom']]);
+  expect(rooms('A one-bedroom flat', [R('Living and kitchen'), R('Bedroom'), R('Shower room', 2, 2)])).toEqual([['Living and kitchen', 'Bedroom', 'Shower room']]);
+  expect(rooms('A flat without a kitchen', [R('Living room'), R('Bedroom')])).toEqual([['Living room', 'Bedroom', 'Bathroom']]);
+  for (const other of ['An office with a flat roof', 'A guest house with a bedroom', 'Only the bedroom of my house', 'A warehouse']) expect(rooms(other, [R('Office'), R('Bedroom')])).toEqual([['Office', 'Bedroom']]);
+  expect(rooms('My flat', [{ ...R('Living room'), x: 0, y: 0 }, { ...R('Bedroom'), x: 4, y: 0 }])).toEqual([['Living room', 'Bedroom']]); // each in its place: as it was sent
+  expect(drawnFor({ asked: 'A flat', name: 'It', floors: [{ rooms: [R('Bedroom')] }] }).notes[0]).toBe('Missing from the plan, and a home has one, so added at a usual size: Kitchen 3 by 3.5 m; Bathroom 2.2 by 2.2 m.');
 });
