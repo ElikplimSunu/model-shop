@@ -137,11 +137,14 @@ const barriers = async (p, inside) => {
   return p.evaluate(async (on) => (await window.axe.run(on, { resultTypes: ['violations'], rules: { 'landmark-complementary-is-top-level': { enabled: false } } })).violations.flatMap((v) => v.nodes.map((n) => `${v.help}: ${n.html.slice(0, 120)}`)), inside);
 };
 
-/** A page as it stands is laid out well and says what it is to everyone. A colour takes a moment to change, longer on a slow computer, so what is wrong must stay wrong. */
+/** When every colour that is changing has changed: a colour halfway is nobody's choice, and while a 3D picture is being drawn without a graphics card it can stay halfway for seconds. */
+const coloured = () => Promise.race([Promise.allSettled(document.getAnimations().filter((a) => a.transitionProperty?.includes('color')).map((a) => a.finished)), new Promise((ok) => setTimeout(ok, 10_000))]).then(() => {});
+
+/** A page as it stands is laid out well and says what it is to everyone. What is wrong must stay wrong. */
 const fits = async (p, what, inside = 'body') => {
   for (const [look, name] of [[() => p.evaluate(layout, inside), 'the layout'], [() => barriers(p, inside), 'for a screen reader or the keys']]) {
     let wrong;
-    for (let i = 0; i < 5; i++) { await p.waitForTimeout(i ? 500 : 300); wrong = await look(); if (!wrong.length) break; }
+    for (let i = 0; i < 5; i++) { await p.waitForTimeout(i ? 500 : 300); await p.evaluate(coloured); wrong = await look(); if (!wrong.length) break; }
     assert.deepEqual(wrong, [], `${name}, ${what}`);
   }
 };
@@ -203,6 +206,34 @@ async function check(name, work, { size = 'desktop', colorScheme = 'light', stil
 }
 
 const numbers = (p) => p.getByRole('textbox', { name: 'The building as numbers' });
+
+/**
+ * A page with the assistant open and a stand-in for the visitor's own model, which answers with `says`, one after another:
+ * { tool: [name, arguments] } calls an action, { text } is what it says. `ask` sends a message and gives the line under the nth answer.
+ */
+async function standIn(p, page, says) {
+  const sent = [];
+  await p.route('https://model.test/**', (r) => {
+    const head = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+    if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: head });
+    if (!r.request().url().endsWith('/chat/completions')) return r.fulfill({ headers: head, json: { data: [{ id: 'stand-in' }] } });
+    sent.push(r.request().postDataJSON());
+    const { tool, text = '' } = says[sent.length - 1];
+    const line = { model: 'stand-in', choices: [{ index: 0, finish_reason: tool ? 'tool_calls' : 'stop', delta: { role: 'assistant', content: text, ...(tool && { tool_calls: [{ index: 0, id: `call-${sent.length}`, type: 'function', function: { name: tool[0], arguments: JSON.stringify(tool[1]) } }] }) } }] };
+    return r.fulfill({ headers: head, contentType: 'text/event-stream', body: `data: ${JSON.stringify(line)}\n\ndata: [DONE]\n\n` });
+  });
+  await p.goto(`${at}${page}`);
+  await p.locator('.assistant > summary').click();
+  await p.getByText('Advanced settings (optional)').click();
+  await p.locator('#ns-key').fill('stand-in');
+  await p.locator('#ns-router').fill('https://model.test/v1');
+  await p.locator('#ns-model').fill('stand-in');
+  await Promise.all([p.waitForEvent('load'), p.locator('#ns-apply').click()]); // it keeps the setup and starts the page again
+  await p.getByText('Assistant connected').waitFor({ state: 'attached' });
+  await p.locator('#ns-input').waitFor(); // the panel is still open: the next thing one wants is to ask
+  return { sent, ask: async (words, nth) => { await p.locator('#ns-input').fill(words); await p.locator('#ns-input').press('Enter'); const line = p.locator('.assistant-receipt').nth(nth); await line.waitFor(); return line.textContent(); } };
+}
+
 const drawn = (p) => p.waitForFunction(() => { const c = document.querySelector('.view canvas'); return c && c.width > 300; });
 
 /** Waits until that many seconds are filmed, or until the page says `or`. A picture can take a second on a slow computer, so what counts is that the film goes on: each second of it has its own time. */
@@ -1333,26 +1364,7 @@ const checks = [
 
   // a stand-in for the visitor's own model: it does the first thing it is asked, and only says that it did the second
   () => check('the line under an answer says what the assistant really did', async (p) => {
-    const says = [{ tool: ['website_set_view', { roof: false }] }, { text: 'The roof is off.' }, { text: 'I have put the roof back on.' }, { tool: ['website_get_building', {}] }, { text: 'It is a studio.' }, { text: 'It has 2 doors.' }], sent = [];
-    await p.route('https://model.test/**', (r) => {
-      const head = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
-      if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: head });
-      if (!r.request().url().endsWith('/chat/completions')) return r.fulfill({ headers: head, json: { data: [{ id: 'stand-in' }] } });
-      sent.push(r.request().postDataJSON());
-      const { tool, text = '' } = says[sent.length - 1];
-      const line = { model: 'stand-in', choices: [{ index: 0, finish_reason: tool ? 'tool_calls' : 'stop', delta: { role: 'assistant', content: text, ...(tool && { tool_calls: [{ index: 0, id: 'one', type: 'function', function: { name: tool[0], arguments: JSON.stringify(tool[1]) } }] }) } }] };
-      return r.fulfill({ headers: head, contentType: 'text/event-stream', body: `data: ${JSON.stringify(line)}\n\ndata: [DONE]\n\n` });
-    });
-    await p.goto(`${at}/buildings/`);
-    await p.locator('.assistant > summary').click();
-    await p.getByText('Advanced settings (optional)').click();
-    await p.locator('#ns-key').fill('stand-in');
-    await p.locator('#ns-router').fill('https://model.test/v1');
-    await p.locator('#ns-model').fill('stand-in');
-    await Promise.all([p.waitForEvent('load'), p.locator('#ns-apply').click()]); // it keeps the setup and starts the page again
-    await p.getByText('Assistant connected').waitFor({ state: 'attached' });
-    await p.locator('.assistant > summary').click();
-    const ask = async (words, nth) => { await p.locator('#ns-input').fill(words); await p.locator('#ns-input').press('Enter'); const line = p.locator('.assistant-receipt').nth(nth); await line.waitFor(); return line.textContent(); };
+    const { sent, ask } = await standIn(p, '/buildings/', [{ tool: ['website_set_view', { roof: false }] }, { text: 'The roof is off.' }, { text: 'I have put the roof back on.' }, { tool: ['website_get_building', {}] }, { text: 'It is a studio.' }, { text: 'It has 2 doors.' }]);
     assert.equal(await ask('Take the roof off', 0), 'On the page: took the roof off.');
     await p.locator('button[aria-pressed=true]', { hasText: 'Lift roof' }).waitFor();
     assert.equal(await ask('Put it back', 1), 'On the page: nothing changed, and nothing was looked up for this answer.');
@@ -1360,6 +1372,14 @@ const checks = [
     assert.equal(await ask('How many doors?', 3), 'On the page: nothing changed, and nothing was looked up for this answer. Its numbers may be guesses: ask again, or look at the page.');
     assert.equal(await p.locator('#ns-msgs > :last-child').getAttribute('class'), 'assistant-receipt'); // under the answer, not over it
     assert.equal(sent.length, 6);
+  }),
+
+  () => check('asked on another page, the assistant opens Buildings and goes on', async (p) => {
+    const { ask } = await standIn(p, '/how-it-works/', [{ tool: ['website_show_sample', { name: 'Two-bedroom bungalow, 12 by 8 m' }] }, { tool: ['website_take_to', { place: 'Kitchen' }] }, { text: 'Follow the arrows.' }]);
+    assert.equal(await ask('Show me the bungalow and take me to its kitchen', 0), 'On the page: opened Buildings, then showed Two-bedroom bungalow, 12 by 8 m, then showed the way to Kitchen.');
+    await p.getByRole('heading', { name: 'Two-bedroom bungalow' }).waitFor();
+    await p.locator('nav [aria-current=page]', { hasText: 'Buildings' }).waitFor();
+    assert.equal(await p.locator('#ns-msgs').getByText('Show me the bungalow').count(), 1); // the chat is as it was
   }),
 ];
 

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { Engine, GenerationInput, GenerateModelResponse } from '@/types/3d-model';
 import { AccountMenu, Gate, useAccount } from './account';
@@ -66,6 +66,12 @@ export default function Workshop({ children }: { children: React.ReactNode }) {
   const lastDone = useRef<Partial<Record<Engine, number>>>({}); // per engine: each model has its own GPU
   const path = usePathname().replace(/(.)\/$/, '$1').replace(/^\/projects\/.*/, '/projects'); // the static copy's paths end in a slash (trailingSlash)
   const home = path === '/buildings' ? path : '/'; // two addresses of one page: going from one to the other would put away the drawing that is open
+  const router = useRouter();
+  useEffect(() => { // the assistant was asked about the building on another page (public/site-actions.js): it opens this one and goes on
+    const open = (e: Event) => { e.preventDefault(); router.push(home); };
+    window.addEventListener('modelshop:open', open);
+    return () => window.removeEventListener('modelshop:open', open);
+  }, [router, home]);
 
   const account = useAccount(), who = STATIC || account?.signIn === false ? '' : account?.me?.id ?? null; // null: not known yet
   useEffect(() => { // what was made on an earlier visit

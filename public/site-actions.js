@@ -9,14 +9,27 @@ const NOT_OPEN = {
 };
 
 /**
- * Wrap a page operation so it refuses, instead of failing, when the Buildings page is not open.
+ * Open the Buildings page for the visitor, who asked about the building on another page. The header (app/workshop.tsx)
+ * takes the call and turns the page; the chat stays as it is, and so does a model that is being made on Objects.
+ *
+ * :return: A promise of the page object, or of undefined when nobody took the call or the page did not come.
+ */
+const opened = async () => {
+  if (typeof CustomEvent === "undefined" || globalThis.dispatchEvent?.(new CustomEvent("modelshop:open", { cancelable: true })) !== false) return undefined;
+  for (let tries = 0; tries < 100 && !globalThis.ModelShop?.page; tries++) await new Promise((ok) => setTimeout(ok, 100));
+  if (globalThis.ModelShop?.page) globalThis.dispatchEvent(new CustomEvent("modelshop:done", { detail: "opened Buildings" }));
+  return globalThis.ModelShop?.page;
+};
+
+/**
+ * Wrap a page operation so that it opens the Buildings page first when that is not open, and refuses when it cannot.
  *
  * :param run: Takes the page object and the validated arguments.
  * :return: The action's execute function.
  */
 const onPage = (run) => (args) => {
   const page = globalThis.ModelShop?.page;
-  return page ? run(page, args ?? {}) : NOT_OPEN;
+  return page ? run(page, args ?? {}) : opened().then((now) => (now ? run(now, args ?? {}) : NOT_OPEN));
 };
 
 /**
