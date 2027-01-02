@@ -121,7 +121,7 @@ it('puts right what was asked for when the same mistake comes a second time', ()
   expect(names(mended)).toEqual(['Living room, Kitchen, Bedroom 1, Bedroom 2, Bedroom 3, Garage']);
   expect(mended.notes[0]).toBe('Asked for, and missing from the plan, so added at a usual size: Bedroom 3 3.5 by 3.5 m; Garage 3 by 6 m.');
   const flat = drawnFor({ asked: 'Draw a flat with a bedroom and a kitchen open to the living room', name: 'Flat', floors: [{ rooms: [R('Living room', 5, 4), R('Kitchen', 3, 3), R('Bedroom', 3, 3)] }, { rooms: [R('Hall', 3, 3), R('Staircase', 1, 1, 5, 2)] }, { rooms: [R('Kitchen', 3, 3)] }] }); // at once: there is nothing to ask back
-  expect([names(flat), flat.notes[0]]).toEqual([['Living room, Kitchen, Bedroom, Hall'], 'The plan had 3 floors, and one was asked for: all its rooms are on that one.']);
+  expect([names(flat), flat.notes[0]]).toEqual([['Living room, Kitchen, Bedroom, Hall'], 'All rooms are on one floor, as asked.']);
   expect(flat.plan.floors[0].doors).toEqual([{ from: 'Kitchen', to: 'Living room', open: true }]); // and the link to it has the opening too
   expect(names(drawnFor({ asked: 'A two-storey house with a bedroom', name: 'House', floors: [{ rooms: [R('Living room', 5, 4), R('Kitchen', 3, 4), R('Bedroom', 4, 4)] }] }, true))).toEqual(['Living room, Kitchen', 'Bedroom']);
   const heap = { name: 'Heap', floors: [{ rooms: [R('One', 4, 4, 0, 0), R('Two', 4, 4, 1, 1)] }] };

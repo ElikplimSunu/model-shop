@@ -295,7 +295,7 @@ function levelled(plan: Plan): { plan: Plan; notes: string[] } {
     const over = floors.slice(tall - 1), seen = new Set(floors.slice(0, tall - 1).flatMap((f) => f.rooms.map((r) => r.name.trim().toLowerCase())));
     const rooms = over.flatMap((f) => f.rooms).filter((r) => { const n = r.name.trim().toLowerCase(), is = !seen.has(n) && !(tall === 1 && isStair(n)); seen.add(n); return is; });
     floors = [...floors.slice(0, tall - 1), { ...over[0], rooms, doors: over.flatMap((f) => f.doors ?? []).filter((d) => [d.from, d.to].every((n) => rooms.some((r) => r.name.trim().toLowerCase() === n.trim().toLowerCase()))) }];
-    notes.push(`The plan had ${plan.floors.length} floors, and ${tall === 1 ? 'one was' : `${tall} were`} asked for: ${tall === 1 ? 'all its rooms are on that one' : 'the rooms above are on the last one'}.`);
+    notes.push(tall === 1 ? 'All rooms are on one floor, as asked.' : `It has ${tall} floors, as asked: what the plan had above them is on the last one.`); // no other number: a small model would pass that one on
   } else if (tall === 2 && floors.length === 1) { // as in most houses: the bedrooms upstairs
     const up = floors[0].rooms.filter((r) => IS.bed.test(r.name) || /bath|shower|en-?suite/i.test(r.name)), down = floors[0].rooms.filter((r) => !up.includes(r));
     if (up.length && down.length) { floors = [{ ...floors[0], rooms: down, doors: undefined }, { rooms: up }]; notes.push('The plan had one floor, and two were asked for: the bedrooms and bathrooms are upstairs.'); }
