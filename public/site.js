@@ -111,22 +111,27 @@ export class AssistantMount {
    * Put a line under each answer that says what was really done on the page, from the
    * page itself (the event of public/site-actions.js) and not from the model: a small
    * model can say that it took the roof off when it did not, or answer without looking.
+   * A building drawn from words has a link, which is given here too: a small model speaks
+   * of "the link provided" and forgets to give it.
    *
    * :param trace: The runtime's trace, where each message is a span of kind "run".
    */
   static receipts(trace) {
     let done = [];
     let looked = false;
+    let link = null;
+    window.addEventListener("modelshop:link", (event) => { link = event.detail; });
     window.addEventListener("modelshop:done", (event) => done.push(event.detail));
     window.addEventListener("modelshop:looked", () => { looked = true; });
     trace.addEventListener("event", ({ detail: span }) => {
       if (span.kind !== "run" || !globalThis.ModelShop?.page) return;
-      if (span.phase === "start") [done, looked] = [[], false];
+      if (span.phase === "start") [done, looked, link] = [[], false, null];
       if (span.phase !== "end") return;
       const line = document.createElement("p");
       line.className = "assistant-receipt";
       const unread = !done.length && !looked;
       line.textContent = done.length ? `On the page: ${done.join(", then ")}.` : `On the page: nothing changed${unread ? ", and nothing was looked up for this answer" : ""}.`;
+      if (link) line.append(" ", Object.assign(document.createElement("a"), { href: link, target: "_blank", rel: "noopener", textContent: "Link to this building" }));
       // The answer itself is drawn just after the run has ended.
       setTimeout(() => {
         const messages = document.querySelector("#ns-msgs");

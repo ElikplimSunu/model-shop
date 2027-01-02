@@ -209,8 +209,9 @@ export default function Buildings() {
             set({ pick: -1, view: `said-${tab.undo.length}-${b.name}`, text, good: b, roof: false, hidden: 0 }); // open from above: the rooms are what was asked for
             setPlan(null); setPicked(null); setPart(null);
           });
-          const to = goingTo(asked, b), way = to ? hands.current?.walkTo(to) : undefined;
-          return { ok: true, name: b.name, floors: levelFacts(b), assumed: notes, ...(way?.ok ? { shown: 'from inside, on foot', way: { to, ...way, ok: undefined } } : { shown: 'in 3D beside this chat, with the roof off' }), answer_to_give: answer(b, planLink(ask, home())) };
+          const to = goingTo(asked, b), way = to ? hands.current?.walkTo(to) : undefined, link = planLink(ask, home());
+          dispatchEvent(new CustomEvent('modelshop:link', { detail: link })); // for the line under the answer (public/site.js)
+          return { ok: true, name: b.name, floors: levelFacts(b), assumed: notes, ...(way?.ok ? { shown: 'from inside, on foot', way: { to, ...way, ok: undefined } } : { shown: 'in 3D beside this chat, with the roof off' }), answer_to_give: answer(b, link) };
         },
         setBuilding: (json: string) => take(read(json)),
         changeNumbers: (changes: { at: string; to: number }[]) => (now.current.view.startsWith('drawing-lines-') ? state() : take(withChanges(now.current.good, changes))), // a refusal would tell what is in it
