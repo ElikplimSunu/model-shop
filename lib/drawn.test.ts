@@ -1,0 +1,94 @@
+// Rooms in words make a building that stands, has the sizes that were asked for, and can be walked through. No browser needed.
+import { expect, it } from 'vitest';
+import { problems, type Building } from './building';
+import { drawn, type Asked, type Plan } from './drawn';
+import { inventory } from './furnish';
+import { wayTo } from './find';
+import { roomsOf } from './rooms';
+import { placeOf, stands } from './walk';
+
+const R = (name: string, x: number, y: number, width: number, depth: number, windows?: number): Asked => ({ name, x, y, width, depth, ...(windows !== undefined && { windows }) });
+const flat: Plan = { name: 'Flat', floors: [{ rooms: [R('Living room', 0, 0, 5, 4), R('Kitchen', 5, 0, 3, 4), R('Hall', 0, 4, 8, 1.5), R('Bedroom', 0, 5.5, 4, 3.5), R('Bathroom', 4, 5.5, 2, 3.5), R('Bedroom', 6, 5.5, 2, 3.5)] }] };
+const house: Plan = { name: 'House', roof: 'gable', floors: [
+  { rooms: [R('Living room', 0, 0, 5, 7), R('Hall', 5, 0, 2.2, 7), R('Kitchen', 7.2, 0, 4, 4), R('Toilet', 7.2, 4, 1.6, 3), R('Store', 8.8, 4, 2.4, 3)], doors: [{ from: 'Hall', to: 'outside' }, { from: 'Living room', to: 'Hall' }] },
+  { rooms: [R('Bedroom 1', 0, 0, 5, 7), R('Landing', 5, 0, 2.2, 7), R('Bedroom 2', 7.2, 0, 4, 4), R('Bathroom', 7.2, 4, 4, 3)] },
+] };
+const sizes = (b: Building, level = 0) => Object.fromEntries(roomsOf(b, b.levels[level]).map((r) => { const [w, d] = [0, 1].map((k) => { const v = r.outline.map((p) => p[k]); return +(Math.max(...v) - Math.min(...v)).toFixed(2); }); return [r.name, [w, d]]; }));
+/** The rooms that nobody can walk to from the first one. */
+const cutOff = (b: Building) => { const place = placeOf(b), all = stands(b, place); return all.filter((s) => s !== all[0] && !wayTo(place, all[0], [s])).map((s) => s.room.name); };
+
+it('makes rooms of the sizes that were asked for, with walls between them, a way into each and a window in those that have an outside wall', () => {
+  const { b, issues, notes } = drawn(flat);
+  expect(issues).toEqual([]);
+  expect(problems(b!)).toEqual([]);
+  expect(sizes(b!)).toEqual({ 'Living room': [5, 4], Kitchen: [3.12, 4], Hall: [8.24, 1.5], 'Bedroom 1': [4, 3.5], Bathroom: [2, 3.5], 'Bedroom 2': [2, 3.5] }); // three rooms and two walls cannot be as wide as two rooms and one wall: the kitchen takes it
+  const open = b!.levels[0].openings!;
+  expect(open.filter((o) => o.kind === 'door')).toHaveLength(6);
+  expect(open.filter((o) => o.kind === 'window')).toHaveLength(5); // none in the hall
+  expect(cutOff(b!)).toEqual([]);
+  expect(notes.join(' ')).toMatch(/Front door: assumed in Hall.*Hall to Kitchen.*5 windows assumed.*furniture is a suggestion/);
+  expect(inventory(b!).map((t) => t.name)).toEqual(expect.arrayContaining(['Bed', 'Single bed', 'Toilet', 'Worktop', 'Sofa']));
+  expect(drawn({ ...flat, empty: true }).b!.levels[0].fixtures).toBeUndefined();
+});
+
+it('stands one floor on the other, with stairs between them that can be walked up, under a roof', () => {
+  const { b, issues, notes } = drawn(house);
+  expect(issues).toEqual([]);
+  expect(b!.roof).toMatchObject({ along: 'x', overhang: 0.4 });
+  expect(b!.levels[0].outline).toEqual(b!.levels[1].outline);
+  expect(b!.levels[0].fixtures!.filter((f) => f.kind === 'stair')).toHaveLength(1);
+  expect(cutOff(b!)).toEqual([]);
+  expect(notes.join(' ')).not.toMatch(/Front door|No stairs/);
+  expect(notes).toContain('Doors assumed: Hall to Kitchen; Hall to Toilet; Kitchen to Store.');
+  const small = drawn({ name: 'Narrow', floors: [{ rooms: [R('Room', 0, 0, 4, 4)] }, { rooms: [R('Loft', 0, 0, 4, 4)] }] });
+  expect(small.notes.join(' ')).toMatch(/No stairs from Ground floor to Floor 2: give both a room called Stairs/);
+});
+
+it('does what was said about doors and windows, and says what could not be done', () => {
+  const { b, notes } = drawn({ name: 'Flat', floors: [{ rooms: [R('Living room', 0, 0, 5, 4, 3), R('Kitchen', 5, 0, 3, 4, 0), R('Bath', 5, 4, 3, 2), R('Study', 0, 4, 5, 2, 9)],
+    doors: [{ from: 'living', to: 'Kitchen', open: true }, { from: 'outside', to: 'Living room' }, { from: 'Living room', to: 'Bath' }, { from: 'Study', to: 'Cellar' }] }] });
+  const lv = b!.levels[0], ways = lv.openings!.filter((o) => o.kind === 'door');
+  expect(ways.filter((o) => !o.door)).toEqual([expect.objectContaining({ width: 3, height: 2.4 })]);
+  expect(ways.filter((o) => o.width === 1)).toHaveLength(1);
+  expect(cutOff(b!)).toEqual([]);
+  expect(notes).toContain('No door between Living room and Bath: they share no wall.');
+  expect(notes).toContain('No door between Study and Cellar: there is no room called Cellar.');
+  expect(notes.join(' ')).toMatch(/Study has room for \d of its 9 windows/);
+  expect(notes.join(' ')).not.toMatch(/Front door/);
+});
+
+it('takes sizes that are a wall off, and refuses rooms that cannot be', () => {
+  expect(sizes(drawn({ name: 'Two', floors: [{ rooms: [R('One', 0, 0, 4, 3), R('Two', 4.15, 0.1, 3, 3)] }] }).b!)).toEqual({ One: [4, 3], Two: [3.15, 3] }); // someone who left room for the wall
+  const why = (...rooms: Asked[]) => { const r = drawn({ name: 'No', floors: [{ rooms }] }); expect(r.b).toBeUndefined(); return r.issues.join(' '); };
+  expect(why(R('Hall', 0, 0, 4, 3), R('Office', 3, 1, 4, 4))).toBe('Ground floor: Office and Hall are in the same place, by 1 m along x and 2 m along y.');
+  expect(why(R('Hall', 0, 0, 4, 3), R('Office', 6, 0, 4, 3))).toBe('Ground floor: Office touches no other room. Hall is nearest, 2 m away along x. Rooms side by side share an edge.');
+  expect(why(R('Hall', 0, 0, 4, 3), R('Office', 4, 3, 4, 3))).toMatch(/Office touches no other room. Hall is nearest, but only at a corner/);
+  expect(why(R('A', 0, 0, 9, 3), R('B', 0, 6, 9, 3), R('C', 0, 3, 3, 3), R('D', 6, 3, 3, 3))).toMatch(/nothing is said about 9 square metres in the middle, at x 3, y 3/);
+  expect(why(R('A', 0, 0, 0.2, 3))).toMatch(/width and a depth of 0.8 m or more/);
+  expect(why()).toMatch(/at least one room/);
+});
+
+it('turns a pitched roof round a corner, and leaves it flat where none fits', () => {
+  const L: Plan = { name: 'L', roof: 'gable', floors: [{ rooms: [R('Living', 0, 0, 12, 5), R('Bedroom', 0, 5, 5, 5)] }] };
+  expect(drawn(L).b!.roof).toMatchObject({ wings: true });
+  expect(drawn({ ...L, roof: 'hip' }).b!.roof).toMatchObject({ hip: true });
+  expect(drawn({ ...L, roof: 'flat' }).b!.roof).toBeUndefined();
+});
+
+it('makes a building that can be walked through out of any rooms that fit together', () => {
+  let seed = 7;
+  const dice = () => (seed = (seed * 16807) % 2147483647) / 2147483647, names = ['Hall', 'Office', 'Bedroom', 'Kitchen', 'Bathroom', 'Store', 'Living room', 'Meeting room', 'Studio'];
+  for (let n = 0; n < 25; n++) {
+    const rooms: Asked[] = [], split = (x: number, y: number, w: number, d: number) => { // one rectangle, cut until the rooms are small enough
+      const wide = w > d, long = wide ? w : d;
+      if (long < 5 || w * d < 14 + dice() * 20) { rooms.push(R(names[Math.floor(dice() * names.length)], +x.toFixed(2), +y.toFixed(2), +w.toFixed(2), +d.toFixed(2))); return; }
+      const at = long * (0.35 + 0.3 * dice());
+      if (wide) { split(x, y, at, d); split(x + at, y, w - at, d); } else { split(x, y, w, at); split(x, y + at, w, d - at); }
+    };
+    split(0, 0, 8 + dice() * 10, 6 + dice() * 8);
+    const { b, issues } = drawn({ name: `Plan ${n}`, roof: 'hip', floors: [{ rooms }] }), said = JSON.stringify(rooms);
+    expect(issues, said).toEqual([]);
+    expect(roomsOf(b!, b!.levels[0]), said).toHaveLength(rooms.length);
+    expect(cutOff(b!), said).toEqual([]);
+  }
+});

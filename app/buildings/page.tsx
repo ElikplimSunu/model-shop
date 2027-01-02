@@ -22,9 +22,11 @@ import { readCodes, type Codes } from '@/lib/codes';
 import { asBuilt, takeOver } from '@/lib/as-built';
 import { compare, type Change, type Comparison } from '@/lib/compare';
 import { change as withChanges, checks as toLookAt, describe, levelFacts, PRIVATE, progress, read, type Reading } from '@/lib/agent';
+import { drawn as drawRooms, type Plan } from '@/lib/drawn';
 import { exists, type Part } from '@/lib/edit';
 import { furnish } from '@/lib/furnish';
 import { EXTRAS, KINDS, type Extra, type Kind } from '@/lib/ifc';
+import { fromLink } from '@/lib/link';
 import { RULES } from '@/lib/outlines';
 import type { Rule } from '@/lib/rooms';
 import { BASE, STATIC } from '@/lib/site';
@@ -139,6 +141,25 @@ export default function Buildings() {
   // with the redraw and not after it: a call in between would build on what was there before the last one
   useLayoutEffect(() => { now.current = { pick, view, text, good, roof, hidden }; objects.current = shop; });
   const panel = useRef<{ r: Reading; id: string } | null>(null); // the drawing in the upload panel, and how far it is
+  const [said, setSaid] = useState(tab.said), tell = useCallback((s: NonNullable<typeof said>) => { tab.said = s; setSaid(s); }, []); // the rooms in words that the building on screen was drawn from
+  const [broken, setBroken] = useState<string | null>(null), came = useRef(false); // what is wrong with the link somebody opened; whether one is in the address
+  useEffect(() => {
+    const open = async () => {
+      const got = await fromLink(location.hash);
+      if (!got) return;
+      came.current = true;
+      setBroken(got.reason ?? null);
+      if (got.b) { fromDrawing(got.b, ''); if (got.ask) tell({ text: pretty(got.b), ask: got.ask, notes: got.notes ?? [] }); setView(`link-${location.hash.slice(-24)}`); setSide('rooms'); }
+    };
+    void open();
+    window.addEventListener('hashchange', open); // another one, put into the address of this tab
+    return () => window.removeEventListener('hashchange', open);
+  }, [fromDrawing, tell]);
+  useEffect(() => { // another building is chosen: loaded again, the page must not go back to the one of the link
+    if (view.startsWith('link-') || !came.current) return;
+    came.current = false;
+    history.replaceState(history.state, '', location.pathname + location.search);
+  }, [view]);
   const onStatus = useCallback((r: Reading | null, id: string | null) => { panel.current = id ? { r: r ?? {}, id } : null; }, []);
   const dropDrawing = (id: string) => { // a deleted drawing leaves the screen too, and undo cannot bring it back
     forget(id);
@@ -155,8 +176,8 @@ export default function Buildings() {
       return c;
     };
     // a drawing that must not leave this computer is not shown to the assistant either: its model runs in a cloud
-    const state = (c = now.current, ask: { numbers?: boolean; floor?: number } = {}): Record<string, unknown> => c.view.startsWith('drawing-lines-') ? { private: true, note: 'The building on screen comes from a drawing its owner marked as not leaving this computer, so nothing about it can be read here. Say so.' } : describe(c.good, { roof: c.roof, floors: Math.max(1, c.good.levels.length - c.hidden) },
-      { sample: c.pick >= 0 ? SAMPLES[c.pick].name : null, fromDrawing: c.view.startsWith('drawing'), issues: read(c.text).issues, objects: [...byName(objects.current?.runs ?? []).keys()] }, ask);
+    const state = (c = now.current, ask: { numbers?: boolean; floor?: number } = {}): Record<string, unknown> => c.view.startsWith('drawing-lines-') ? { private: true, note: 'The building on screen comes from a drawing its owner marked as not leaving this computer, so nothing about it can be read here. Say so.' } : ({ ...(tab.said?.text === c.text && { drawn_from: tab.said.ask }), ...describe(c.good, { roof: c.roof, floors: Math.max(1, c.good.levels.length - c.hidden) },
+      { sample: c.pick >= 0 ? SAMPLES[c.pick].name : null, fromDrawing: c.view.startsWith('drawing'), issues: read(c.text).issues, objects: [...byName(objects.current?.runs ?? []).keys()] }, ask) });
     const replace = (next: Partial<Shown>) => { tab.undo.push(now.current); return state(set(next)); };
     // the same view key, as when the visitor types: the camera stays where they put it
     const take = (r: ReturnType<typeof read>) => (r.b ? replace({ pick: -1, text: pretty(r.b), good: r.b }) : { ok: false, reason: `Nothing changed. ${r.issues.join(' ')}` });
@@ -175,6 +196,16 @@ export default function Buildings() {
           const i = SAMPLES.findIndex((s) => s.name === name);
           if (i < 0) return { ok: false, reason: `There is no sample called "${name}". The samples are: ${SAMPLES.map((s) => s.name).join('; ')}.` };
           return replace({ pick: i, view: String(i), text: pretty(SAMPLES[i]), good: SAMPLES[i], roof: true, hidden: 0 });
+        },
+        drawRooms: ({ asked, ...ask }: Plan) => { // the words are for this once: whoever then wants one bedroom less may have it
+          const { b, issues, notes } = drawRooms({ ...ask, asked });
+          if (!b) return { ok: false, reason: `Nothing changed. ${issues.join(' ')}` };
+          tab.undo.push(now.current);
+          const text = pretty(b);
+          tell({ text, ask, notes });
+          set({ pick: -1, view: `said-${tab.undo.length}-${b.name}`, text, good: b, roof: false, hidden: 0 }); // open from above: the rooms are what was asked for
+          setPlan(null); setPicked(null); setPart(null);
+          return { ok: true, name: b.name, floors: levelFacts(b), assumed: notes, shown: 'in 3D, with the roof off' };
         },
         setBuilding: (json: string) => take(read(json)),
         changeNumbers: (changes: { at: string; to: number }[]) => (now.current.view.startsWith('drawing-lines-') ? state() : take(withChanges(now.current.good, changes))), // a refusal would tell what is in it
@@ -219,14 +250,15 @@ export default function Buildings() {
       },
     };
     return () => { delete w.ModelShop; };
-  }, []);
+  }, [tell]);
 
-  const method = sampled || kept ? 'Read from a drawing\'s lines · no AI · check it' : drawn ? 'Read from a drawing by AI · check it' : `${pick < 0 ? 'Built' : 'An example, built'} from measurements · no AI`;
+  const method = sampled || kept ? 'Read from a drawing\'s lines · no AI · check it' : drawn ? 'Read from a drawing by AI · check it' : view.startsWith('said-') ? 'Drawn by the assistant from your words · check it' : view.startsWith('link-') ? 'From a link that somebody sent · check it' : `${pick < 0 ? 'Built' : 'An example, built'} from measurements · no AI`;
   return (
     <div className="shop">
       <main className="bench builds">
         <div className="intro">
           <p>Turn a building&apos;s floor plans into the building: in 3D at true size, with every room, wall, door and window measured, ready for {STATIC ? 'Excel' : 'Revit, Excel'} and energy programs.</p>
+          {broken && !view.startsWith('link-') && <div className="err" role="alert"><p>{broken}</p></div>}
           <a className="second" href="#open">Open a drawing</a>{/* on a phone, where that is far down the page */}
         </div>
         <aside className="rail left" id="open" aria-label="Open a building">
@@ -279,6 +311,7 @@ export default function Buildings() {
                 <FloorRooms b={good} level={i} rule={rule} open={good.levels.length < 4 || i === 0} picked={picked} onPick={pickRow} />
               </section>
             ))}
+            {said?.text === text && <details className="about" open={view.startsWith('link-')}><summary>What was assumed</summary><ul>{said.notes.map((n) => <li key={n}>{n}</li>)}</ul></details>}
           </div>
 
           {checks && (

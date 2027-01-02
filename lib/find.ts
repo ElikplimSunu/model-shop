@@ -199,6 +199,24 @@ function* search(place: Place, from: Spot[], to: Spot[], G: number): Generator<u
   return null;
 }
 
+/** Which of these places nobody can walk to from there without leaving the room. */
+export function cutOff(place: Place, room: Room, from: Spot, to: Spot[]): Spot[] {
+  let left = to;
+  for (const G of [0.2, 0.1]) { // as in wayTo
+    const been = new Set<string>(), next: [number, number][] = [[0, 0]], [x, y] = from.at;
+    for (let n = next.pop(); n && left.length; n = next.pop()) {
+      const [i, j] = n, p: Point = [x + i * G, y + j * G], k = `${i},${j}`;
+      if (been.has(k)) continue;
+      been.add(k);
+      if ((i || j) && !(holds(room, p) && floorAt(place, p, from.feet) === from.feet && free(place, { at: p, feet: from.feet }))) continue;
+      left = left.filter((g) => Math.hypot(g.at[0] - p[0], g.at[1] - p[1]) >= 0.2);
+      next.push([i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]);
+    }
+    if (!left.length) break;
+  }
+  return left;
+}
+
 /** Fewer corners: of the places a way goes through, those that one cannot walk straight past. On stairs every step stays. */
 function straighten(place: Place, path: Spot[]): Spot[] {
   const clear = (a: Spot, z: Spot) => {
