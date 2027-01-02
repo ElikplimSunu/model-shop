@@ -137,11 +137,14 @@ const barriers = async (p, inside) => {
   return p.evaluate(async (on) => (await window.axe.run(on, { resultTypes: ['violations'], rules: { 'landmark-complementary-is-top-level': { enabled: false } } })).violations.flatMap((v) => v.nodes.map((n) => `${v.help}: ${n.html.slice(0, 120)}`)), inside);
 };
 
-/** A page as it stands is laid out well and says what it is to everyone. A colour takes a moment to change, longer on a slow computer, so what is wrong must stay wrong. */
+/** When every colour that is changing has changed: a colour halfway is nobody's choice, and while a 3D picture is being drawn without a graphics card it can stay halfway for seconds. */
+const coloured = () => Promise.race([Promise.allSettled(document.getAnimations().filter((a) => a.transitionProperty?.includes('color')).map((a) => a.finished)), new Promise((ok) => setTimeout(ok, 10_000))]).then(() => {});
+
+/** A page as it stands is laid out well and says what it is to everyone. What is wrong must stay wrong. */
 const fits = async (p, what, inside = 'body') => {
   for (const [look, name] of [[() => p.evaluate(layout, inside), 'the layout'], [() => barriers(p, inside), 'for a screen reader or the keys']]) {
     let wrong;
-    for (let i = 0; i < 5; i++) { await p.waitForTimeout(i ? 500 : 300); wrong = await look(); if (!wrong.length) break; }
+    for (let i = 0; i < 5; i++) { await p.waitForTimeout(i ? 500 : 300); await p.evaluate(coloured); wrong = await look(); if (!wrong.length) break; }
     assert.deepEqual(wrong, [], `${name}, ${what}`);
   }
 };
